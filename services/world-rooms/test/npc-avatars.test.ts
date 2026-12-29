@@ -256,6 +256,52 @@ const EXPECTED_PIP: ResolvedNpcDefinition = {
   schedule: [{ from: 0, to: 86400, activity: "trading", route: [{ x: 11.5, z: 1.5 }] }],
 };
 
+const EXPECTED_BRAM: ResolvedNpcDefinition = {
+  id: "bram",
+  name: "Bram",
+  kind: "elder",
+  avatar: "wren",
+  route: [{ x: 3.5, z: 1.5 }],
+  speed: 1.4,
+  loop: true,
+  dialogue: [],
+  dialogueRules: [],
+  schedule: [],
+  dialogueTree: {
+    start: "greet",
+    nodes: [
+      {
+        id: "greet",
+        text: "Evening, traveler. The garden's been restless. Think you can help?",
+        choices: [
+          { id: "offer", label: "What do you need?", next: "errand" },
+          { id: "handin", label: "Here's your turnip.", next: "thanks", completeQuest: "turnip-errand" },
+          { id: "bye", label: "Not today.", next: "farewell" },
+        ],
+      },
+      {
+        id: "errand",
+        text: "One fresh turnip would settle it. I'll trade you two carrots for the trouble.",
+        choices: [
+          { id: "accept", label: "I'll bring one.", next: "accepted", acceptQuest: "turnip-errand" },
+          { id: "decline", label: "Maybe later.", next: "farewell" },
+        ],
+      },
+      { id: "accepted", text: "Thank you. A turnip from your plot, mind.", choices: [] },
+      { id: "thanks", text: "Just the thing! Take these carrots, with my thanks.", choices: [] },
+      { id: "farewell", text: "Mind the lantern on your way out.", choices: [] },
+    ],
+  },
+  quests: [
+    {
+      id: "turnip-errand",
+      title: "Bram's Turnip Errand",
+      need: { item: "turnip", count: 1 },
+      reward: { items: { carrot: 2 }, energy: null },
+    },
+  ],
+};
+
 test("npc avatar config exports the supported models, defaults to wren, and copies only documented fields", () => {
   assert.deepEqual(SUPPORTED_NPC_AVATARS, ["wren", "gardener", "merchant"]);
   assert.equal(DEFAULT_NPC_AVATAR, "wren");
@@ -496,16 +542,22 @@ test("avatar selection leaves talk results, dialogue rules, schedules, and saved
   }
 });
 
-test("CLI defaults and examples/local.json define Guide, Moss, and Pip with avatars and normalized fields", async () => {
+test("CLI defaults and examples/local.json define Guide, Moss, Pip, and Bram with avatars and normalized fields", async () => {
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", await readExampleWorlds()],
   ] as const) {
     // The Guide stays exactly as before and relies on the wren default: no avatar field in source config.
     for (const world of worlds) {
-      assert.deepEqual(world.npcs?.map((npc) => npc.id), ["guide", "moss", "pip"], `${label}/${world.worldId}: npc order`);
+      assert.deepEqual(
+        world.npcs?.map((npc) => npc.id),
+        ["guide", "moss", "pip", "bram"],
+        `${label}/${world.worldId}: npc order`,
+      );
       const rawGuide = world.npcs![0]!;
       assert.equal("avatar" in rawGuide, false, `${label}/${world.worldId}: Guide must rely on the default avatar`);
+      const rawBram = world.npcs![3]!;
+      assert.equal("avatar" in rawBram, false, `${label}/${world.worldId}: Bram must rely on the default avatar`);
     }
 
     const resolved = resolveConfig("/tmp/creaton-npc-avatars-demo-unused", [...worlds]);
@@ -513,19 +565,19 @@ test("CLI defaults and examples/local.json define Guide, Moss, and Pip with avat
     for (const world of resolved.worlds) {
       assert.deepEqual(
         world.npcs,
-        [EXPECTED_GUIDE, EXPECTED_MOSS, EXPECTED_PIP],
+        [EXPECTED_GUIDE, EXPECTED_MOSS, EXPECTED_PIP, EXPECTED_BRAM],
         `${label}/${world.worldId}: normalized demo NPCs`,
       );
       assert.deepEqual(
         world.npcs.map((npc) => npc.avatar),
-        ["wren", "gardener", "merchant"],
+        ["wren", "gardener", "merchant", "wren"],
         `${label}/${world.worldId}: demo avatars`,
       );
     }
   }
 });
 
-test("both demo worlds open, expose all three avatars, and keep Guide nearest at its station from spawn", async () => {
+test("both demo worlds open, expose all four avatars, and keep Guide nearest at its station from spawn", async () => {
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", await readExampleWorlds()],
@@ -539,17 +591,17 @@ test("both demo worlds open, expose all three avatars, and keep Guide nearest at
         const views = a.latestInterest().npcs;
         assert.deepEqual(
           views.map((view) => view.id),
-          ["guide", "moss", "pip"],
+          ["guide", "moss", "pip", "bram"],
           `${label}/${world.worldId}: NPC order`,
         );
         assert.deepEqual(
           views.map((view) => view.avatar),
-          ["wren", "gardener", "merchant"],
+          ["wren", "gardener", "merchant", "wren"],
           `${label}/${world.worldId}: avatars`,
         );
         assert.deepEqual(
           views.map((view) => view.activity),
-          ["greeting", "tending", "trading"],
+          ["greeting", "tending", "trading", null],
           `${label}/${world.worldId}: initial schedule activities`,
         );
         // Both villagers are stationary (loop true, one-point route) and talkable.
@@ -560,6 +612,7 @@ test("both demo worlds open, expose all three avatars, and keep Guide nearest at
           [
             { id: "moss", x: 6.5, z: 6.5, speed: 0, talkable: true },
             { id: "pip", x: 11.5, z: 1.5, speed: 0, talkable: true },
+            { id: "bram", x: 3.5, z: 1.5, speed: 0, talkable: true },
           ],
           `${label}/${world.worldId}: stationary villagers and snapped stations`,
         );

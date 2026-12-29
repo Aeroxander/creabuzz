@@ -247,7 +247,11 @@ supply node ids. The 250 ms cooldown is checked before the active node changes, 
 A choice may also carry a host-config quest effect: `acceptQuest` (idempotent: sets `active` only when the player has no
 status for that NPC/quest; active/done quests are left unchanged with no event) or `completeQuest` (requires an `active`
 quest and enough inventory; failures `quest_not_active` / `quest_not_ready` leave state, node and cooldown stamps
-untouched). Effects apply only to selected choices (never a bare restart talk), and the cooldown is checked after
+untouched). A quest may declare a host-config prerequisite `requires: { npcId, questId }` on another (or the same)
+villager in the same world; the graph is validated acyclic at startup. When an accept would newly activate such a quest
+and the prerequisite is not `done` for that player, the talk fails with `quest_locked` (`"Finish the earlier errand
+first."`) before any mutation/node advance/event/cooldown stamp. Already-active/done accepts remain idempotent, and
+completion is unaffected; locked quests are not exposed in interest until accepted. Effects apply only to selected choices (never a bare restart talk), and the cooldown is checked after
 eligibility but before mutation. On success the host consumes the needed items (removing zero keys), grants reward items,
 adds the Garden-energy reward clamped to max, marks the quest `done`, broadcasts `npc:talk` then `world:event` `quest`
 (`{ from, name, npcId, questId, title, status: "accepted" | "completed", at }`), and adds

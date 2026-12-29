@@ -213,9 +213,16 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   (`npcId → questId → active|done`), host-local and excluded from exports/portals. When any NPC configures quests,
   `world:interest.self.quests` lists the player's stored-status quests with live `have`/`count`; `/lab/world` shows a
   **Quests** tracker (`world-lab-quests`, `world-lab-quest-<npcId>-<questId>`) with `title — item have/count · reward
-  ...` while active and `✓ title` when done. The demo world has three villagers: **Guide** (Wren; greeting/patrolling schedule, base lines
-  and low-energy/turnip/patrolling rules), **Moss** the gardener (avatar `gardener`, stationary at (6.5, 6), `tending`,
-  carrot rule) and **Pip** the merchant (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule). Routes,
+  ...` while active and `✓ title` when done. A quest can declare a host-config **prerequisite** `requires: { npcId,
+  questId }` pointing at another quest on the same or another villager in the same world (the dependency graph is
+  validated acyclic at startup). When an accept would newly activate a quest whose prerequisite is not `done` for that
+  player, the talk fails with `quest_locked` (`Finish the earlier errand first.`) and does not mutate state, advance the
+  node, emit events or stamp the cooldown; once the prerequisite is done, accept succeeds. Already-active/done accepts
+  stay idempotent and completion is unaffected; locked quests are not listed in interest until accepted. The demo world
+  has four villagers: **Guide** (Wren; greeting/patrolling schedule, base lines and low-energy/turnip/patrolling rules),
+  **Moss** the gardener (avatar `gardener`, stationary at (6.5, 6), `tending`, carrot rule), **Pip** the merchant
+  (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule) and **Bram** the elder (default Wren avatar,
+  stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip Errand`: bring 1 turnip for 2 carrots). Routes,
   collision and dialogue are host config; NPCs do not block players, are never persisted and are not in the signed
   manifest.
 - **Scene composition:** host `/worlds` may advertise decorative `scene.props` (validated `tree`, `cafe-set`, `well`,
@@ -286,7 +293,22 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   tracker became `✓ Bram's Turnip Errand`, the turnip was gone from inventory, `carrot × 1` was added, energy jumped
   from 0 to 4 (exactly +4, clamped at max 10), both chat logs showed `completed “Bram's Turnip Errand”`, and the
   dialogue choices were gone. Screenshot: [images/one-game-world-lab-quests.png](images/one-game-world-lab-quests.png);
-  the branchless dialogue-tree regression (no quests configured) stayed green with no quest tracker or `quest` events.
+  the branchless dialogue-tree regression (no quests configured) stayed green with no quest tracker or `quest` events;
+- a **quest-chain run** with two clients in a Garden (grow 2 s, energy max 10 starting 6 costs 3/2/1 regen 0; **Bram**
+  at `(2.2, 2.2)` offering the 1-turnip errand for carrot ×1 + 4 energy; **Mara** at `(0, 2.5)` offering
+  `Mara's Carrot Soup`: requires `{ npcId: "bram", questId: "turnip-errand" }`, need 1 carrot, reward +3 energy): walking
+  to Mara first showed `Talk to Mara`; choosing `ask` → `accept` returned `Finish the earlier errand first.`, left the
+  node at `errand`, quest list empty and no tracker. Alice then accepted and completed Bram's errand (energy 6 → 0 →
+  4, `carrot ×1`, tracker `✓ Bram's Turnip Errand`), returned to Mara and accepted: the tracker showed
+  `✓ Bram's Turnip Errand` plus `Mara's Carrot Soup — carrot 1/1 · reward +3 energy`, with both chat logs carrying
+  `accepted “Mara's Carrot Soup”`. E restarted Mara's tree at `greet`; clicking `handin` completed it: the carrot was
+  consumed, energy went 4 → 7 (exactly +3), the tracker showed both `✓` rows, both chat logs carried
+  `completed “Mara's Carrot Soup”`, and Bob had no tracker of his own. Screenshot:
+  [images/one-game-world-lab-quest-chain.png](images/one-game-world-lab-quest-chain.png);
+- a **live-demo quest check** against the demo host (`:4200` Garden, four NPCs incl. Bram at the snapped `(3.5, 1.5)`):
+  walking from spawn to Bram showed `Talk to Bram` and E opened the tree; `offer` → `accept` set the quest active with
+  tracker `Bram's Turnip Errand — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` carrying the
+  active row. Screenshot: [images/one-game-world-lab-demo-quest.png](images/one-game-world-lab-demo-quest.png);
 - a **villager NPC run** with two clients against a host whose Guide was walking: both clients loaded
   `sprout.glb` and `villager.glb`, reported `avatar: "sprout"`, `npcAvatar: "villager"` (fallback false) and the HUD
   `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)`. The Guide played `Walk`/`walk` at speed 1.6 with identical
@@ -390,12 +412,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **214 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **229 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
-scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest tests;
-Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice payloads,
-`quest` accept/complete events, `rest`, seasonal harvest counts, energy and duplicate suppression).
+scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
+tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
+payloads, `quest` accept/complete events, `rest`, seasonal harvest counts, energy and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -429,9 +451,9 @@ Idle).
   per-player dialogue (`talk`, `npc:talk`) are now in place, the world lab renders host NPCs with the skinned villager
   avatar and host-advertised Baku café/tree/homestead scenery; legacy `move` is disabled by default. Still missing: the
   lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy, rest spots and seasons
-  are in place, but tools are not built), NPC needs/utility AI, deeper quests (fetch quests with host-local state and
-  rewards are in place alongside contextual rules and branching dialogue trees), additional distinct villager
-  designs/animations (three palette rigs exist) and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
+  are in place, but tools are not built), NPC needs/utility AI, deeper quests (fetch quests with host-local state,
+  rewards and single prerequisites/cross-NPC chains are in place alongside contextual rules and branching dialogue
+  trees), additional distinct villager designs/animations (three palette rigs exist) and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -450,9 +472,10 @@ Idle).
   cycle (≤16 lines, ≤280 chars, 250 ms cooldown, 2.5 m shared range) with contextual activity/inventory/energy rules,
   plus optional host-configured branching trees (≤16 nodes, ≤4 choices per node, ≤60-char labels, terminal nodes,
   cycles allowed) and optional fetch quests (≤4 per NPC; accept/complete choices; persisted per-player quest status;
-  item/energy rewards). There is still no multi-step quest chain, timed/random objective, cross-NPC quest, quest log
-  UI/history beyond active/done rows, voice/sound, player-written text or model call; talking does not affect NPC
-  movement. NPC state/cursors/active tree nodes/cooldown are ephemeral and reset on restart or reconnect; quest status
+  item/energy rewards; one optional prerequisite pointing at a same/cross-NPC quest in the same world, acyclic). There
+  is still no multi-objective quest step, repeatable/timed/random objective, dialogue choice filtering for locked
+  quests, quest log UI/history beyond active/done rows, voice/sound, player-written text or model call; talking does
+  not affect NPC movement. NPC state/cursors/active tree nodes/cooldown are ephemeral and reset on restart or reconnect; quest status
   persists in the world save. The `/lab/play` solo lab still uses its own
   local A* walker. NPCs are demo walkers, not simulated villagers.
 - **Farm loop.** Turnip/carrot/tomato selection, crop-aware E prompts, harvest, a Pocket inventory and optional
@@ -491,8 +514,9 @@ Idle).
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
    root-motion handling and a tool/harvest action set; extend the Baku/glTF pipeline with more villager characters,
    outfits and clips (sitting, carrying, waving, tool use).
-4. **NPC depth.** Needs/utility-based activity selection (beyond fixed timed schedules), multi-step/cross-NPC quest
-   chains and timed objectives (single fetch quests, contextual rules and branching dialogue trees exist now), dynamic
+4. **NPC depth.** Needs/utility-based activity selection (beyond fixed timed schedules), deeper quests (multi-objective
+   steps, repeatable/timed objectives, filtering locked dialogue choices) beyond single prerequisites and cross-NPC
+   chains (fetch quests, contextual rules and branching dialogue trees exist now), dynamic
    obstacle replanning, crowd separation and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
@@ -513,7 +537,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 214 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest tests
+pnpm --filter @creaton/world-rooms test        # 229 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain tests
 
 # web client/package tests + build
 cd gameweb

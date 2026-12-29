@@ -613,7 +613,11 @@ test("example host config resolves the demo Guide for both worlds outside the pi
   });
   assert.deepEqual(config.worlds.map((world) => world.worldId), ["plaza", "garden"]);
   for (const world of config.worlds) {
-    assert.deepEqual(world.npcs.map((entry) => entry.id), ["guide", "moss", "pip"], `${world.worldId} demo NPC order`);
+    assert.deepEqual(
+      world.npcs.map((entry) => entry.id),
+      ["guide", "moss", "pip", "bram"],
+      `${world.worldId} demo NPC order`,
+    );
     const npc = world.npcs.find((entry) => entry.id === "guide");
     assert.ok(npc, `${world.worldId} should have a demo Guide`);
     assert.equal(npc.name, "Guide");

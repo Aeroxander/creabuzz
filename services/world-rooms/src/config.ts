@@ -342,6 +342,19 @@ export interface NpcQuestRewardDefinition {
 }
 
 /**
+ * Optional prerequisite for accepting one NPC quest. Both ids are trimmed
+ * non-empty strings of at most 32 characters; `npcId` must name an NPC in the
+ * same world and `questId` a quest that NPC defines. Unknown fields are dropped
+ * on resolve.
+ */
+export interface NpcQuestRequirementDefinition {
+  /** Id of the NPC whose quest must be complete before this quest can be accepted. */
+  npcId: string;
+  /** Id of the required quest on that NPC. */
+  questId: string;
+}
+
+/**
  * One host-configured NPC quest. Quests are host-local: they never enter the
  * signed manifest, soft exports/imports or portal payloads. Unknown fields are
  * dropped on resolve.
@@ -355,6 +368,12 @@ export interface NpcQuestDefinition {
   need: NpcQuestNeedDefinition;
   /** Item and/or energy reward granted on completion. */
   reward: NpcQuestRewardDefinition;
+  /**
+   * Optional prerequisite quest that must be `done` for this player before the
+   * quest can be accepted. A quest has at most one prerequisite; the
+   * dependency graph across the whole world must be acyclic.
+   */
+  requires?: NpcQuestRequirementDefinition;
 }
 
 /** Normalized quest requirement. */
@@ -369,12 +388,20 @@ export interface ResolvedNpcQuestReward {
   energy: number | null;
 }
 
+/** Normalized prerequisite naming one quest on one NPC in the same world. */
+export interface ResolvedNpcQuestRequirement {
+  npcId: string;
+  questId: string;
+}
+
 /** Normalized NPC quest with trimmed fields and resolved reward defaults. */
 export interface ResolvedNpcQuest {
   id: string;
   title: string;
   need: ResolvedNpcQuestNeed;
   reward: ResolvedNpcQuestReward;
+  /** Present only when the input quest configured `requires`. */
+  requires?: ResolvedNpcQuestRequirement;
 }
 
 /** Avatar models the reference client can render for an NPC. */
@@ -704,6 +731,8 @@ export const MAX_QUEST_TITLE_LENGTH = 60;
 export const MAX_QUEST_ITEM_LENGTH = 32;
 /** Upper bound on an NPC quest's required or rewarded item count. */
 export const MAX_QUEST_COUNT = 1000;
+/** Upper bound on a quest prerequisite's `npcId` and `questId`, in characters after trimming. */
+export const MAX_QUEST_REQUIREMENT_ID_LENGTH = 32;
 /** Upper bound on distinct item entries in one NPC quest reward. */
 export const MAX_QUEST_REWARD_ITEMS = 8;
 /** Largest allowed energy reward for one NPC quest. */
@@ -1566,13 +1595,117 @@ function resolveNpcQuests(id: string, raw: unknown, energyEnabled: boolean): Res
     if (Object.keys(items).length === 0 && rewardEnergy === null) {
       throw new Error(`world-host: ${label}.reward must supply items or energy`);
     }
+
+    // A prerequisite only needs syntactic validation here. Whether its NPC and
+    // quest exist in this world, and whether the world's dependency graph is
+    // acyclic, is checked after every NPC of the world is resolved.
+    let requires: ResolvedNpcQuestRequirement | undefined;
+    if (rawQuest.requires !== undefined) {
+      const rawRequires = rawQuest.requires;
+      if (!isRecord(rawRequires)) throw new Error(`world-host: ${label}.requires must be an object`);
+      const requireField = (field: "npcId" | "questId"): string => {
+        const value = rawRequires[field];
+        if (typeof value !== "string") {
+          throw new Error(`world-host: ${label}.requires.${field} must be a non-empty string`);
+        }
+        const trimmed = value.trim();
+        if (trimmed.length === 0) {
+          throw new Error(`world-host: ${label}.requires.${field} must be a non-empty string`);
+        }
+        if (trimmed.length > MAX_QUEST_REQUIREMENT_ID_LENGTH) {
+          throw new Error(
+            `world-host: ${label}.requires.${field} must be at most ${MAX_QUEST_REQUIREMENT_ID_LENGTH} characters`,
+          );
+        }
+        return trimmed;
+      };
+      requires = { npcId: requireField("npcId"), questId: requireField("questId") };
+    }
     return {
       id: questId,
       title,
       need: { item, count: rawNeed.count },
       reward: { items, energy: rewardEnergy },
+      ...(requires === undefined ? {} : { requires }),
     };
   });
+}
+
+/**
+ * Cross-check quest prerequisites across every NPC in one world: each
+ * `requires` must name an existing NPC in the same world and a quest that NPC
+ * defines, and the dependency graph must be acyclic. Runs after all NPCs of
+ * the world are resolved so references may point forward or across NPCs. Every
+ * quest has at most one prerequisite, so cycle detection follows a single
+ * requires chain. All failures start with
+ * `world-host: npc "<id>" quests[i].requires ...` and name the bad reference or
+ * the closing link of the cycle.
+ */
+function validateWorldQuestRequires(npcs: ResolvedNpcDefinition[]): void {
+  interface RequirementNode {
+    key: string;
+    name: string;
+    label: string;
+    next?: string;
+  }
+  const nodes = new Map<string, RequirementNode>();
+  for (const npc of npcs) {
+    (npc.quests ?? []).forEach((quest, index) => {
+      if (quest.requires === undefined) return;
+      nodes.set(`${npc.id}\u0000${quest.id}`, {
+        key: `${npc.id}\u0000${quest.id}`,
+        name: `${npc.id}/${quest.id}`,
+        label: `npc "${npc.id}" quests[${index}].requires`,
+        next: `${quest.requires.npcId}\u0000${quest.requires.questId}`,
+      });
+    });
+  }
+
+  // Reference validation runs first so every `next` points at a real node.
+  for (const npc of npcs) {
+    (npc.quests ?? []).forEach((quest, index) => {
+      const requires = quest.requires;
+      if (requires === undefined) return;
+      const label = `npc "${npc.id}" quests[${index}].requires`;
+      const target = npcs.find((candidate) => candidate.id === requires.npcId);
+      if (target === undefined) {
+        throw new Error(
+          `world-host: ${label}.npcId must name an NPC in this world, got "${requires.npcId}"`,
+        );
+      }
+      if (!(target.quests ?? []).some((candidate) => candidate.id === requires.questId)) {
+        throw new Error(
+          `world-host: ${label}.questId must name a quest on NPC "${requires.npcId}", got "${requires.questId}"`,
+        );
+      }
+    });
+  }
+
+  // Color the graph: a node reached while still on the stack closes a cycle.
+  // The error is attributed to the node whose `requires` closes that cycle.
+  const colors = new Map<string, "visiting" | "done">();
+  const stack: RequirementNode[] = [];
+  const visit = (node: RequirementNode): void => {
+    const color = colors.get(node.key);
+    if (color === "done") return;
+    if (color === "visiting") {
+      const start = stack.findIndex((entry) => entry.key === node.key);
+      const cycle = [...stack.slice(start), node].map((entry) => entry.name);
+      const closer = stack[stack.length - 1]!;
+      throw new Error(
+        `world-host: ${closer.label} creates a quest dependency cycle: ${cycle.join(" -> ")}`,
+      );
+    }
+    colors.set(node.key, "visiting");
+    stack.push(node);
+    if (node.next !== undefined) {
+      const target = nodes.get(node.next);
+      if (target !== undefined) visit(target);
+    }
+    stack.pop();
+    colors.set(node.key, "done");
+  };
+  for (const node of nodes.values()) visit(node);
 }
 
 /**
@@ -1823,6 +1956,9 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     // Quests are resolved after energy so an energy reward is accepted only
     // when this world actually enables Garden energy.
     const npcs = resolveWorldNpcs(world.worldId, world.npcs, settings.boundsHalfExtent, energy !== undefined);
+    // Prerequisites may cross NPCs, so their references and cycles are checked
+    // only once every NPC in this world has been resolved.
+    validateWorldQuestRequires(npcs);
     const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
     const crops = world.garden?.crops ?? DEFAULT_GARDEN_CROPS;
     const seasons = gardenDefaults

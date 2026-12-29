@@ -1695,57 +1695,175 @@ test("quests never change the signed manifest or its gameplay descriptor", () =>
   assert.equal(json.includes("QUEST_MARKER"), false);
 });
 
-test("CLI and example demo configs configure no quests and both worlds still open", async () => {
+test("CLI and example demo configs define Bram's turnip quest in both worlds, and the tree and quest open and complete", async () => {
   const raw = JSON.parse(await readFile(new URL("../examples/local.json", import.meta.url), "utf8")) as {
     worlds?: WorldDefinition[];
   };
   assert.ok(Array.isArray(raw.worlds), "examples/local.json must declare worlds");
-  assert.equal(JSON.stringify(raw).includes('"quests"'), false, "the example config defines no quests");
+
+  const expectedTree = {
+    start: "greet",
+    nodes: [
+      {
+        id: "greet",
+        text: "Evening, traveler. The garden's been restless. Think you can help?",
+        choices: [
+          { id: "offer", label: "What do you need?", next: "errand" },
+          { id: "handin", label: "Here's your turnip.", next: "thanks", completeQuest: "turnip-errand" },
+          { id: "bye", label: "Not today.", next: "farewell" },
+        ],
+      },
+      {
+        id: "errand",
+        text: "One fresh turnip would settle it. I'll trade you two carrots for the trouble.",
+        choices: [
+          { id: "accept", label: "I'll bring one.", next: "accepted", acceptQuest: "turnip-errand" },
+          { id: "decline", label: "Maybe later.", next: "farewell" },
+        ],
+      },
+      { id: "accepted", text: "Thank you. A turnip from your plot, mind.", choices: [] },
+      { id: "thanks", text: "Just the thing! Take these carrots, with my thanks.", choices: [] },
+      { id: "farewell", text: "Mind the lantern on your way out.", choices: [] },
+    ],
+  };
+  const expectedQuest = {
+    id: "turnip-errand",
+    title: "Bram's Turnip Errand",
+    need: { item: "turnip", count: 1 },
+    reward: { items: { carrot: 2 }, energy: null },
+  };
 
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", raw.worlds],
   ] as const) {
     const resolved = resolveQuestHost(worlds);
-    assert.deepEqual(
-      resolved.worlds.map((world) => world.worldId),
-      ["plaza", "garden"],
-      label,
-    );
+    assert.deepEqual(resolved.worlds.map((world) => world.worldId), ["plaza", "garden"], label);
     for (const world of resolved.worlds) {
-      assert.equal(
-        world.npcs.some((npc) => npc.quests !== undefined),
-        false,
-        `${label}/${world.worldId}: demo NPCs configure no quests`,
+      assert.deepEqual(
+        world.npcs.map((npc) => npc.id),
+        ["guide", "moss", "pip", "bram"],
+        `${label}/${world.worldId}: npc order`,
+      );
+      const bram = world.npcs.find((npc) => npc.id === "bram");
+      assert.ok(bram, `${label}/${world.worldId}: Bram must exist`);
+      assert.deepEqual(
+        {
+          id: bram.id,
+          name: bram.name,
+          kind: bram.kind,
+          avatar: bram.avatar,
+          speed: bram.speed,
+          loop: bram.loop,
+          route: bram.route,
+        },
+        {
+          id: "bram",
+          name: "Bram",
+          kind: "elder",
+          avatar: "wren",
+          speed: 1.4,
+          loop: true,
+          route: [{ x: 3.5, z: 1.5 }],
+        },
+        `${label}/${world.worldId}: Bram resolved fields (avatar defaults to wren)`,
+      );
+      assert.deepEqual(bram.dialogueTree, expectedTree, `${label}/${world.worldId}: Bram tree`);
+      assert.deepEqual(bram.quests, [expectedQuest], `${label}/${world.worldId}: Bram quest`);
+      assert.deepEqual(
+        world.npcs.filter((npc) => npc.quests !== undefined).map((npc) => npc.id),
+        ["bram"],
+        `${label}/${world.worldId}: only Bram configures quests`,
       );
     }
   }
 
-  // Both example worlds still open with the quest-aware runtime and keep the pre-quest self shape.
-  const resolvedWorlds = resolveQuestHost(raw.worlds).worlds;
-  for (const resolvedWorld of resolvedWorlds) {
-    const dataDir = await mkdtemp(path.join(tmpdir(), `creaton-npc-quests-demo-${resolvedWorld.worldId}-`));
-    const config = resolveQuestHost(raw.worlds, dataDir);
-    const world = config.worlds.find((candidate) => candidate.worldId === resolvedWorld.worldId)!;
-    const clock = makeClock();
-    try {
-      const runtime = await WorldRuntime.create({
-        world,
-        config,
-        manifest: manifestForWorld(config, world, clock.seconds()),
-        now: () => clock.nowMs,
-      });
+  // Both worlds from both configs open with the quest-aware runtime, expose
+  // Bram as talkable in interest, and complete his errand through the tree.
+  for (const [label, worlds] of [
+    ["CLI defaults", DEFAULT_WORLDS],
+    ["examples/local.json", raw.worlds],
+  ] as const) {
+    for (const world of worlds) {
+      const clock = makeClock();
+      const labelSlug = label.replace(/[^a-z0-9]+/gi, "-");
+      const dataDir = await mkdtemp(path.join(tmpdir(), `creaton-npc-quests-bram-${labelSlug}-${world.worldId}-`));
       try {
-        const a = new MockTransport();
-        await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
-        runtime.tick(100);
-        const self = a.latestInterest().self;
-        assert.equal(Object.hasOwn(self, "quests"), false, `${world.worldId}: no quests key without configured quests`);
+        const runtime = await openRuntime(dataDir, world, clock);
+        try {
+          const a = new MockTransport();
+          await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+          runtime.tick(100);
+          const bramView = a.latestInterest().npcs.find((npc) => npc.id === "bram");
+          assert.ok(bramView, `${label}/${world.worldId}: Bram appears in interest`);
+          assert.equal(bramView.avatar, "wren", `${label}/${world.worldId}: default avatar`);
+          assert.equal(bramView.talkable, true, `${label}/${world.worldId}: Bram is talkable`);
+          assert.deepEqual(a.latestInterest().self.quests, [], `${label}/${world.worldId}: no stored quests yet`);
+          assert.equal(
+            JSON.stringify(a.latestInterest().self.quests).includes("turnip-errand"),
+            false,
+            `${label}/${world.worldId}: an unaccepted quest is not listed`,
+          );
+
+          // Move the player to Bram's stationary station so the talk range check passes.
+          const player = runtime.state.players[PLAYER_A]!;
+          player.x = bramView.x;
+          player.z = bramView.z;
+
+          const greet = successResultOf(await talkAs(runtime, "sA", PLAYER_A, "bram", clock)) as Record<
+            string,
+            unknown
+          >;
+          assert.equal(greet.nodeId, "greet");
+          assert.equal(greet.line, expectedTree.nodes[0]!.text);
+          assert.deepEqual(greet.choices, [
+            { id: "offer", label: "What do you need?" },
+            { id: "handin", label: "Here's your turnip." },
+            { id: "bye", label: "Not today." },
+          ]);
+
+          clock.advance(250);
+          const errand = successResultOf(
+            await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "offer", clock),
+          ) as Record<string, unknown>;
+          assert.equal(errand.nodeId, "errand");
+          assert.deepEqual(errand.choices, [
+            { id: "accept", label: "I'll bring one." },
+            { id: "decline", label: "Maybe later." },
+          ]);
+
+          clock.advance(250);
+          const accepted = successResultOf(
+            await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "accept", clock),
+          ) as Record<string, unknown>;
+          assert.equal(accepted.nodeId, "accepted");
+          assert.deepEqual(accepted.quest, { npcId: "bram", questId: "turnip-errand", status: "accepted" });
+          assert.equal(player.quests!.bram!["turnip-errand"], "active");
+
+          player.inventory.turnip = 1;
+          clock.advance(250);
+          await talkAs(runtime, "sA", PLAYER_A, "bram", clock);
+          clock.advance(250);
+          const completed = successResultOf(
+            await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "handin", clock),
+          ) as Record<string, unknown>;
+          assert.equal(completed.nodeId, "thanks");
+          assert.deepEqual(completed.quest, { npcId: "bram", questId: "turnip-errand", status: "completed" });
+          assert.deepEqual(player.inventory, { carrot: 2 });
+          assert.equal(player.quests!.bram!["turnip-errand"], "done");
+
+          runtime.tick(100);
+          assert.deepEqual(
+            a.latestInterest().self.quests?.map((quest) => [quest.npcId, quest.questId, quest.status]),
+            [["bram", "turnip-errand", "done"]],
+            `${label}/${world.worldId}: completed quest appears in the tracker`,
+          );
+        } finally {
+          await runtime.dispose();
+        }
       } finally {
-        await runtime.dispose();
+        await rm(dataDir, { recursive: true, force: true });
       }
-    } finally {
-      await rm(dataDir, { recursive: true, force: true });
     }
   }
 });

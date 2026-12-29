@@ -182,10 +182,13 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   write player state, are not part of the signed manifest `gameplay` descriptor and are not exported across portals;
   clients render and animate them from interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines,
   and optional `dialogueTree` replaces line/rule dialogue with a branching conversation of nodes and choices; optional
-  `quests` add fetch quests accepted/completed through those choices; see "Talking to NPCs" below. The CLI defaults and `examples/local.json` include three NPCs in plaza and garden:
-  **Guide** (avatar `wren`; 90 s greeting/patrolling schedule, three base lines and low-energy/turnip/patrolling rules),
-  **Moss** (avatar `gardener`; stationary at `(6.5, 6)` with activity `tending`, base lines and a carrot rule) and
-  **Pip** (avatar `merchant`; stationary at `(11.5, 1.5)` with activity `trading`, base lines and a tomato rule).
+  `quests` add fetch quests accepted/completed through those choices; see "Talking to NPCs" below. The CLI defaults and
+  `examples/local.json` include four NPCs in plaza and garden: **Guide** (avatar `wren`; 90 s greeting/patrolling
+  schedule, three base lines and low-energy/turnip/patrolling rules), **Moss** (avatar `gardener`; stationary at
+  `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
+  `(11.5, 1.5)` with activity `trading`, base lines and a tomato rule) and **Bram** (kind `elder`, default `wren`
+  avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one fetch quest, `Bram's Turnip Errand`: bring 1 turnip for
+  2 carrots; no energy reward so the same NPC config is valid in both worlds).
 - `scene.props` are **decorative only**, rendered by the reference client from the Baku-generated GLBs:
   `/world-assets/spike/{tree,cafe-set}.glb` and `/world-assets/homestead/{well,bench,lantern,fence}.glb`. Supported
   assets are `tree`, `cafe-set`, `well`, `bench`, `lantern` and `fence`; each prop has finite `x`/`z` within
@@ -508,7 +511,8 @@ the source manifest from trust, verifies the export
   text ≤280 chars, 0..4 choices per node with unique ids ≤32 chars, labels ≤60 chars and `next` naming an existing
   node, `start` naming a node, not combined with `dialogue`/`dialogueRules`); optional quests (1..4 per NPC, id ≤32,
   title ≤60, need item ≤32 and integer count 1..1000, reward items ≤8 with integer counts 1..1000, energy reward >0 and
-  ≤10000 only when Garden energy is enabled, each quest referenced by accept and complete choices, choice effects
+  ≤10000 only when Garden energy is enabled, optional `requires { npcId, questId }` each ≤32 chars naming a quest on an
+  NPC in the same world, acyclic dependency graph, each quest referenced by accept and complete choices, choice effects
   mutually exclusive and naming an existing quest on that NPC); `avatar` must be `wren`, `gardener` or `merchant`
   (default `wren`); all active routes are path-found and validated when the runtime is created.
 - Scene props: at most 64 per world, supported assets `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence`, x/z within
@@ -619,12 +623,20 @@ under the dialogue line (`world-lab-dialogue-choices`, one `world-lab-dialogue-c
 **Quests.** An NPC with a `dialogueTree` may also define `quests` (1..4): each has a trimmed unique `id` (≤32 chars), a
 `title` (1..60 chars), a `need` fetch target (`item` 1..32 chars, integer `count` 1..1000) and a `reward` with `items`
 (1..8 entries, keys 1..32 chars, integer counts 1..1000) and/or `energy` (finite >0 and ≤10000; allowed only when the
-world's Garden enables energy). At least one reward kind is required; unknown fields are dropped; malformed values fail
-startup with `world-host: npc "<id>" quests ...`. Every quest must be referenced by at least one tree choice with
+world's Garden enables energy). A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
+referenced NPC must exist in the same world and define that quest; the dependency graph across all quests in the world
+must be acyclic (self-references and cycles fail startup with `world-host: npc "<id>" quests[i].requires ...`; forward
+and cross-NPC references are allowed, so a chain can span two villagers in one world). At least one reward kind is
+required; unknown fields are dropped; malformed values fail startup with `world-host: npc "<id>" quests ...`. Every quest
+must be referenced by at least one tree choice with
 `acceptQuest` and at least one with `completeQuest`; a choice may set at most one effect and its value must name a quest
 on that same NPC (otherwise startup fails). Effects run only for a selected choice (a bare `talk { npcId }` that
 restarts never applies one). **Accept** is idempotent: it sets status `active` only when the player has no stored status
-for that NPC/quest and never resets active/done status. **Complete** requires an `active` quest and enough of the
+for that NPC/quest and never resets active/done status. When an accept would newly activate a quest that has a
+prerequisite, the prerequisite must already be `done` for that player; otherwise the choice fails with
+`{ ok:false, code:"quest_locked", error:"Finish the earlier errand first." }` and no mutation, node advance, event or
+cooldown stamp. Accepting an already-active/done quest stays idempotent even if the prerequisite state is unusual.
+**Complete** requires an `active` quest and enough of the
 required item in the player's inventory; otherwise the talk fails with no mutation, node advance or event
 (`quest_not_active` — "That errand is not active." / "That errand is already complete." — or `quest_not_ready` — "You
 don't have everything for that errand yet."). The tree's normal 250 ms cooldown applies and is checked after eligibility
@@ -639,7 +651,9 @@ is **host-local**: soft exports/imports and portals never include or clear it. `
 `{ npcId, npcName, questId, title, item, count, have, status, reward: { items, energy } }`; `have` is the live inventory
 count capped at `count`. `/lab/world` shows a **Quests** tracker (`world-lab-quests`, rows
 `world-lab-quest-<npcId>-<questId>`) with `item have/count · reward` while active and `✓ <title>` when done, and chat
-lines for accept/complete events. The demo NPCs and `examples/local.json` do not configure quests this round.
+lines for accept/complete events. Locked quests are not listed in interest/tracker until accepted. The demo NPCs and
+`examples/local.json` include Bram with that tree and a 1-turnip/2-carrot errand (items-only reward, valid in plaza and
+Garden); the other demo villagers keep their line/rule dialogue.
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
 rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the

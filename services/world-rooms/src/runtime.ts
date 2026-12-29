@@ -670,6 +670,7 @@ export class WorldRuntime {
         title: quest.title,
         need: { ...quest.need },
         reward: { items: { ...quest.reward.items }, energy: quest.reward.energy },
+        ...(quest.requires === undefined ? {} : { requires: { ...quest.requires } }),
       })),
       schedule,
       activeSegmentIndex: -1,
@@ -1579,8 +1580,20 @@ export class WorldRuntime {
       }
       if (acceptQuestId !== undefined) {
         // Accept is idempotent: an active or done quest is left exactly as is
-        // and the reply still advances normally without a quest event.
+        // and the reply still advances normally without a quest event. Only a
+        // first accept (no stored status) is gated by the prerequisite lock, so
+        // odd prerequisite state never blocks an already-accepted quest.
         if (getStoredQuestStatus(player, npc.id, quest.id) === undefined) {
+          if (quest.requires !== undefined) {
+            // Cross-NPC prerequisites read the same per-player status map. The
+            // lock runs with the rest of eligibility, before the talk cooldown,
+            // and mutates nothing when the earlier errand is still missing or
+            // only active.
+            const prerequisite = getStoredQuestStatus(player, quest.requires.npcId, quest.requires.questId);
+            if (prerequisite !== "done") {
+              return { ok: false, error: "Finish the earlier errand first.", code: "quest_locked" };
+            }
+          }
           applied = { quest, status: "accepted" };
         }
       } else {

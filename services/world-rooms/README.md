@@ -38,8 +38,9 @@ order from live state: active `activity`, `hasItem`/`minCount` inventory, and in
 `npc_no_dialogue`. Rules only choose configured lines; client payload fields beyond `npcId` are ignored. The CLI
 defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling`
 (30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling). Both worlds also include
-stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule) and **Pip** (avatar `merchant`,
-activity `trading` at (11.5,1.5), tomato rule).
+stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule), **Pip** (avatar `merchant`,
+activity `trading` at (11.5,1.5), tomato rule) and **Bram** (kind `elder`, default `wren` avatar, stationary at
+(3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots).
 
 NPCs can also define a **dialogue tree** (`dialogueTree: { start, nodes }`): 1..16 nodes with unique trimmed `id`
 (≤32 chars), trimmed text (≤280 chars) and 0..4 `choices` (`id` ≤32 chars unique per node, `label` ≤60 chars, `next`
@@ -75,6 +76,18 @@ quests (NPC/quest config order, `have = min(inventory[item], count)`, reward map
 **Quests** tracker. A two-client browser run verified accept, tracker/reward text, both incomplete hand-in refusals,
 farming (energy 6→3→1→0), hand-in (turnip consumed, carrot ×1, energy 0→4, `✓` tracker, accepted/completed chat) and
 the observer's lack of a tracker.
+
+A quest can declare a prerequisite `requires: { npcId, questId }` (both trimmed 1..32 chars) naming a quest on the same
+or another NPC in the same world. Startup validates that the NPC exists, the quest exists on it, and the whole-world
+dependency graph is acyclic (self/cycles fail with `world-host: npc "<id>" quests[i].requires ...`; forward/cross-NPC
+references are allowed). Accepting a quest that has a prerequisite is locked until that prerequisite is `done` for the
+player: a newly activating accept fails `quest_locked` ("Finish the earlier errand first.") with no mutation, node
+advance, event or cooldown stamp; after the prerequisite is done the same choice succeeds. Already-active/done accepts
+stay idempotent and completion is unaffected; locked quests are not listed in `self.quests` until accepted. QuestView
+is unchanged. The CLI defaults and `examples/local.json` now include **Bram** in both worlds (see above) so the demo
+offers a playable quest-giver; a two-client browser run verified a cross-NPC chain (Mara's carrot-soup quest locked
+until Bram's turnip errand was done, then accepted/completed for +3 energy) and a live-demo check verified Bram's tree
+and tracker on `:4200`.
 
 Worlds can also declare **rest spots** (`restSpots`: up to 8; each `{ id, name?, x, z, radius?, cooldownSeconds? }`;
 defaults name `bench`, radius 2.2, cooldown 10 s; id trimmed/unique ≤64 chars, name 1..40, radius 0.5..8, cooldown
@@ -148,8 +161,8 @@ energy (the restored crop then grew and harvested). Successful actions emit a ge
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol uses the
 reference client's `walk` intents (legacy absolute `move` is opt-in); host NPCs walk A* routes and can speak scripted
 lines through `talk`, while the client's solo farm/A* lab remains separate. New players start at the configured spawn (existing saved positions are
-kept). The CLI default demo worlds and `examples/local.json` include the four decorative pillars as boxes and a looping
-`Guide` NPC.
+kept). The CLI default demo worlds and `examples/local.json` include the four decorative pillars as boxes and four NPCs
+(`guide`, `moss`, `pip`, `bram`), including a looping `Guide` and quest-giver Bram.
 
 ## Run
 
@@ -195,7 +208,7 @@ separation, demo props/collision), 17 garden-energy tests (config/defaults/limit
 costs/interact/exhaustion, independence, regen/rounding, restart persistence, exports, interest//worlds), 13
 contextual-dialogue-rule tests (config/limits, activity/inventory/energy selection, precedence/fallback, pool cursors,
 events/cooldown, demo rules), 8 NPC-avatar tests (default/wren/gardener/merchant, invalid values, NpcView avatar,
-demo three-NPC data, both demo worlds opening) and 14 rest-spot tests (config defaults/limits/demo bench/bounds,
+demo four-NPC data, both demo worlds opening) and 14 rest-spot tests (config defaults/limits/demo bench/bounds,
 `/worlds` exposure, range/unknown/invalid/not-joined checks, energy restore/rounding/cap, flavor rest without energy,
 cooldown ordering vs `energy_full`, zero cooldown and exact boundary, per-player/per-spot independence, ephemeral
 cooldown across reconnect/save/restart, broadcast payload and no generic `player:action`), 16 season tests (config
@@ -209,4 +222,9 @@ unknown NPC, reconnect reset, cycles, plain-dialogue compatibility, no manifest/
 (config validation/limits/effects/coverage, old saves and malformed state, state persistence and export/import
 exclusion, accept idempotency, not-active/already-done/not-ready failures, cooldown-before-mutation, inventory
 consumption/deletion and reward arithmetic, energy clamp, per-player independence, observer quest events, tracker
-order/cap/done, range/mute/unknown-NPC gates, no-quest worlds/self shape and manifest invariance; 214 tests total).
+order/cap/done, range/mute/unknown-NPC gates, no-quest worlds/self shape and manifest invariance), 15 quest-chain tests
+(same-/cross-NPC `requires` shapes/trimming, unknown NPC/quest, self/two-/three-node cycles and cross-NPC cycles,
+multi-level chains allowed, locked accept with no mutation/node/event/cooldown, prerequisite-only-active lock, unlock
+after done, idempotent active/done accepts, full cross-NPC chain runtime + tracker order/cap/locked absence, per-player
+independence, restart persistence, export/import exclusion, manifest unchanged, demo Bram tree/quest/open/flow;
+229 tests total).

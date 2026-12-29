@@ -237,6 +237,55 @@ const DEMO_PIP_NPC: NpcDefinition = {
   schedule: [{ from: 0, to: 86400, activity: "trading", route: [{ x: 11.5, z: 1.5 }] }],
 };
 
+/**
+ * Bram the elder: a stationary quest-giver in both demo worlds. He offers the
+ * host-local `turnip-errand` quest through his dialogue tree and defaults to
+ * the wren avatar. Everything is host-local, so it adds no manifest or save
+ * fields; his items-only reward keeps him valid in the plaza as well as the
+ * energy-enabled garden.
+ */
+const DEMO_BRAM_NPC: NpcDefinition = {
+  id: "bram",
+  name: "Bram",
+  kind: "elder",
+  speed: 1.4,
+  loop: true,
+  route: [{ x: 3.5, z: 1.5 }],
+  quests: [
+    {
+      id: "turnip-errand",
+      title: "Bram's Turnip Errand",
+      need: { item: "turnip", count: 1 },
+      reward: { items: { carrot: 2 } },
+    },
+  ],
+  dialogueTree: {
+    start: "greet",
+    nodes: [
+      {
+        id: "greet",
+        text: "Evening, traveler. The garden's been restless. Think you can help?",
+        choices: [
+          { id: "offer", label: "What do you need?", next: "errand" },
+          { id: "handin", label: "Here's your turnip.", next: "thanks", completeQuest: "turnip-errand" },
+          { id: "bye", label: "Not today.", next: "farewell" },
+        ],
+      },
+      {
+        id: "errand",
+        text: "One fresh turnip would settle it. I'll trade you two carrots for the trouble.",
+        choices: [
+          { id: "accept", label: "I'll bring one.", next: "accepted", acceptQuest: "turnip-errand" },
+          { id: "decline", label: "Maybe later.", next: "farewell" },
+        ],
+      },
+      { id: "accepted", text: "Thank you. A turnip from your plot, mind." },
+      { id: "thanks", text: "Just the thing! Take these carrots, with my thanks." },
+      { id: "farewell", text: "Mind the lantern on your way out." },
+    ],
+  },
+};
+
 export const DEFAULT_WORLDS: WorldDefinition[] = [
   {
     worldId: "plaza",
@@ -246,7 +295,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     collision: DEMO_PLAZA_COLLISION,
     scene: DEMO_PLAZA_SCENE,
     restSpots: DEMO_REST_SPOTS,
-    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC],
+    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC],
   },
   {
     worldId: "garden",
@@ -261,7 +310,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     collision: DEMO_GARDEN_COLLISION,
     scene: DEMO_GARDEN_SCENE,
     restSpots: DEMO_REST_SPOTS,
-    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC],
+    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC],
   },
 ];
 

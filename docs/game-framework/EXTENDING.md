@@ -276,9 +276,11 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    (costs/regen/persistence), bench rest spots (`rest`, range/cooldown checked) and wall-clock seasons (favored-crop
    growth boost, +1 in-season harvest, HUD readout) are in place; NPCs can also offer host-configured branching
    dialogue trees (`dialogueTree`, choice buttons in the HUD, host-validated `choiceId`, ephemeral per-player node
-   state) and host a single fetch quest on a tree NPC (`quests` + `acceptQuest`/`completeQuest` choices, persisted
-   per-player status, item/energy rewards, HUD quest tracker, `quest` events). Host-restart persistence with client
-   auto-reconnect is browser-verified. Next: NPC needs and multi-step quest chains, tools/weather, and content-pipeline
+   state) and host fetch quests on tree NPCs (`quests` + `acceptQuest`/`completeQuest` choices, persisted per-player
+   status, item/energy rewards, HUD quest tracker, `quest` events, optional single prerequisite `requires` for
+   same-/cross-NPC acyclic chains and `quest_locked` on premature accepts). The demo worlds include quest-giver Bram.
+   Host-restart persistence with client auto-reconnect is browser-verified. Next: NPC needs and deeper quests
+   (multi-objective steps, repeatable/timed objectives, locked-choice filtering), tools/weather, and content-pipeline
    work (more villager characters/outfits and clips, converted CC0 packs, LODs/textures/collider tooling). The
    controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.

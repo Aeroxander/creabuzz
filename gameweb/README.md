@@ -266,6 +266,19 @@ Verified in Chromium with WebGPU:
   `Just the thing! Take this carrot and a little energy.`, the tracker became `✓ Bram's Turnip Errand`, the turnip was
   consumed, `carrot × 1` appeared in the Pocket, energy went 0 → 4, and both chat logs showed
   `completed “Bram's Turnip Errand”`. Screenshot: `docs/game-framework/images/one-game-world-lab-quests.png`.
+- **Quest chain:** in a Garden with Bram at (2.2, 2.2) (1 turnip → carrot ×1 + 4 energy) and Mara at (0, 2.5) whose
+  `Mara's Carrot Soup` requires `{ npcId: "bram", questId: "turnip-errand" }` and needs 1 carrot for +3 energy, Alice
+  walked to Mara first and chose `ask` → `accept`: the host returned `Finish the earlier errand first.`, the dialogue
+  stayed on `errand`, no quest appeared and no tracker rendered. She then completed Bram's errand (energy 6 → 0 → 4,
+  `carrot × 1`), returned to Mara and accepted: the tracker showed `✓ Bram's Turnip Errand` plus
+  `Mara's Carrot Soup — carrot 1/1 · reward +3 energy`, and both chat logs carried the accepted event. E restarted
+  Mara's tree at `greet`; `handin` completed it: the carrot was consumed, energy went 4 → 7, the tracker showed two `✓`
+  rows, both chat logs carried completed events, and Bob had no tracker of his own. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-quest-chain.png`.
+- **Demo quest-giver:** against the live demo host (`:4200` Garden, four NPCs including Bram at (3.5, 1.5)), walking
+  from spawn to Bram showed `Talk to Bram`; `offer` → `accept` set the quest active with tracker
+  `Bram's Turnip Errand — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` holding the active
+  row. Screenshot: `docs/game-framework/images/one-game-world-lab-demo-quest.png`.
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -430,8 +443,10 @@ with the rig named by its `avatar` (`wren`/`gardener`/`merchant`; fallback reque
 from the host-reported speed and lists them with their current host schedule activity under **Host NPCs**
 (`world-lab-npcs`, `world-lab-npc-<id>`, e.g. `Guide guide · greeting`, `Moss gardener · tending`, `Pip merchant ·
 trading`). The HUD shows `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)` in `world-lab-npc-avatar`; the test hook
-reports `npcAvatar` / `npcAvatarFallback` / `npcAvatars` and per-NPC `avatar`. The demo has three villagers: Guide (Wren,
-greeting/patrolling), Moss (gardener, tending by the well/fences) and Pip (merchant, trading near the café). When E is not
+reports `npcAvatar` / `npcAvatarFallback` / `npcAvatars` and per-NPC `avatar`. The demo has four villagers: Guide (Wren,
+greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant, trading near the café) and Bram
+(elder with the default Wren rig, standing at (3.5, 1.5) with a dialogue tree and the `Bram's Turnip Errand` fetch quest
+for 2 carrots). When E is not
 focused on a Garden plot, it
 prompts `E — Talk to <name>` for the nearest talkable NPC within the shared 2.5 m range,
 sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `world-lab-dialogue` and the chat log
@@ -452,13 +467,15 @@ selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory re
 optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Rest spots are simple bench
 refills with a per-session cooldown (no sleep/day cycle, buffs or multi-player ownership); seasons are a fixed host-clock
 cycle that only changes favored-crop growth speed and in-season harvest yield (no weather, forecasts, visuals or
-off-season planting restrictions). Branching dialogue trees are fixed host-configured text/choices; quests are single
-fetch errands with host-local per-player status and item/energy rewards (no multi-step chains, timed objectives, quest
-log/history UI or cross-NPC quests). Terrain slopes/steps/Jolt, NPC needs/multi-step quests, tools, a low-end/mobile
-device performance matrix and further asset production (more villager characters/outfits and clips, converted CC0 packs,
-LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD shows their activity);
-host-restart persistence with auto-reconnect, bench rest, seasonal Garden play, branching dialogue, fetch quests and
-mobile touch controls are browser-verified; legacy absolute `move` is disabled by default on the host,
+off-season planting restrictions). Branching dialogue trees are fixed host-configured text/choices; quests are fetch
+errands with host-local per-player status, item/energy rewards and one optional prerequisite (same- or cross-NPC chains,
+acyclic by config validation; locked accepts fail with `quest_locked`). There are no multi-objective steps, repeatable or
+timed objectives, locked-choice filtering or a quest log/history beyond active/done rows. Terrain slopes/steps/Jolt, NPC
+needs/deeper quests, tools, a low-end/mobile device performance matrix and further asset production (more villager
+characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed schedules are
+host-side and the HUD shows their activity); host-restart persistence with auto-reconnect, bench rest, seasonal Garden
+play, branching dialogue, fetch quests, prerequisite chains and the demo quest-giver Bram are browser-verified; legacy
+absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build

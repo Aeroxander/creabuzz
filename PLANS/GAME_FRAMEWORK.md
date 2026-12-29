@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
-  existing app); 4 package smoke tests; framework 45; SDK 15; 172 new host tests (world-rooms 214); browser evidence.
+  existing app); 4 package smoke tests; framework 45; SDK 15; 187 new host tests (world-rooms 229); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -81,7 +81,16 @@ The generic v0 plan below is implemented on `gameframework`:
   event (`accepted`/`completed`), adds `quest` to the talk result, and surfaces read-only `self.quests` tracker rows in
   interest when any NPC defines quests. A two-client browser run verified accept → tracker/reward text → incomplete
   hand-in refusals with unchanged node/state → farm (energy 6→3→1→0) → hand-in (turnip consumed, carrot ×1, energy 0→4,
-  `✓ Bram's Turnip Errand`, accepted/completed chat on both clients; observer had no tracker).
+  `✓ Bram's Turnip Errand`, accepted/completed chat on both clients; observer had no tracker). Quests can declare one
+  prerequisite `requires { npcId, questId }` on a quest of the same or another villager in the same world (forward/cross-NPC
+  references allowed; startup validates references and rejects any cycle → `world-host: npc "<id>" quests[i].requires ...`).
+  Newly accepting a quest whose prerequisite is not `done` fails `quest_locked` ("Finish the earlier errand first.") with
+  no mutation/node advance/event/cooldown stamp; already-active/done accepts stay idempotent and completion is unaffected.
+  Demo worlds (CLI defaults + examples/local.json) now include **Bram** (default Wren avatar, stationary at (3.5, 1.5))
+  with a five-node tree and `Bram's Turnip Errand` (1 turnip → 2 carrots, items-only so both worlds are valid). A
+  two-client browser run verified Mara's carrot-soup quest locked before Bram's errand, unlocked afterward, then
+  completed (+3 energy, energy 4→7, both rows ✓, chat events on both clients); a live-demo check verified Bram's tree and
+  active tracker on `:4200`.
   `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager rig named by their `avatar` — Wren,
   gardener Moss or merchant Pip; players stay sprout), offers on-screen touch D-pad/Jump/E controls on coarse-pointer or
   narrow viewports (mobile 390×844 run verified move/release, jump, claim and plant; hidden on desktop), with activity
@@ -106,8 +115,9 @@ The generic v0 plan below is implemented on `gameframework`:
   spring/turnip, summer/tomato, autumn/carrot, winter-fallow cycle. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and multi-step/cross-NPC quest chains are
-  absent (contextual rules, branching dialogue trees and single fetch quests are in place), no additional distinct
+  controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and deeper quests (multi-objective steps,
+  repeatable/timed objectives, locked-choice filtering) are absent (contextual rules, branching dialogue trees, fetch
+  quests and single-prerequisite/cross-NPC chains are in place, with demo quest-giver Bram), no additional distinct
   villager designs/CC0 packs are built yet, tools and weather/day-night are absent, and the lab's standalone farm is not
   host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
