@@ -54,14 +54,32 @@ function parseArgs(argv: string[]): Args {
   return args;
 }
 
+/** The four 0.5m decorative pillars the client renders at x/z ±12 in both demo worlds. */
+const DEMO_PILLAR_COLLISION = {
+  boxes: [
+    { id: "pillar-nw", minX: -12.25, maxX: -11.75, minZ: -12.25, maxZ: -11.75 },
+    { id: "pillar-ne", minX: 11.75, maxX: 12.25, minZ: -12.25, maxZ: -11.75 },
+    { id: "pillar-sw", minX: -12.25, maxX: -11.75, minZ: 11.75, maxZ: 12.25 },
+    { id: "pillar-se", minX: 11.75, maxX: 12.25, minZ: 11.75, maxZ: 12.25 },
+  ],
+  circles: [],
+} satisfies NonNullable<WorldDefinition["collision"]>;
+
 const DEFAULT_WORLDS: WorldDefinition[] = [
-  { worldId: "plaza", name: "Creaton Plaza", kind: "plaza", description: "No claims: presence, chat, emotes and portals." },
+  {
+    worldId: "plaza",
+    name: "Creaton Plaza",
+    kind: "plaza",
+    description: "No claims: presence, chat, emotes and portals.",
+    collision: DEMO_PILLAR_COLLISION,
+  },
   {
     worldId: "garden",
     name: "Claim Garden",
     kind: "garden",
     description: "Optional claims, plots and simple crops on the same protocol.",
     garden: { growSeconds: 20 },
+    collision: DEMO_PILLAR_COLLISION,
   },
 ];
 

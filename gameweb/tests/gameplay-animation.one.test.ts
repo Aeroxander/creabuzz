@@ -1,5 +1,5 @@
 import { expect, test } from 'one/test'
-import { AnimationStateMachine } from '../src/gameplay/animation-state.ts'
+import { AnimationStateMachine } from '@creaton/game-play'
 
 const IDLE_SNAPSHOT = {
   state: 'idle',

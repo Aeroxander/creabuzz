@@ -19,12 +19,12 @@ implemented and verified.
 | Protocol kernel | [`packages/game-framework`](../../packages/game-framework) | JCS + SHA-256 hashing with domain separation, Nostr secp256k1/BIP-340 server identity, ruleset descriptors, signed world manifests, operator binding, key-rotation records, **signed player session proofs (kind 27000)**, player-consented portal tickets, typed soft-export envelopes, command envelopes, value classes, Nostr world-offer template (kind 37025), extension interfaces |
 | Generic world SDK | [`packages/game-world-sdk`](../../packages/game-world-sdk) | Spatial interest grid with radius hysteresis, idempotent command router with bounded per-player cache, atomic JSON snapshots, single-writer instance lock, world clock + seeded PRNG, transfer replay ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes, host manifest/offer/health builders, optional feature-module hooks |
 | Optional claims module | [`packages/game-claims`](../../packages/game-claims) | Land-claim primitives: centered x/z rectangles, overlap/point queries, roles (owner/co-owner/trusted/visitor) and permissions, role grants, transfer, owner exit/promotion, inactivity/absolute reclaim. **Integrated into Garden** (`claim`/`unclaim`/`plant`/`water`/`harvest` plus `assign-role`, `remove-member`, `transfer-claim`, `leave-claim`); Plaza stays claim-free. |
-| Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, relay offer publish/query, auth-gated portal accept and soft export/import, portal issue, **host-local private social graph** (friend requests, directed blocks, invite-only/open groups with roles), player reports with **admin resolution**, **admin ban/mute/kick moderation**, CLI |
-| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), **Private social & groups** (host-local friends/blocks/groups/reports), WebGPU fallback. `/lab/moderation` is the operator report/moderation lab; `/lab/one-game`, `/lab/assets` and `/lab/engine` remain |
+| Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, relay offer publish/query, auth-gated portal accept and soft export/import, portal issue, **host-authoritative collision** (per-world boxes/circles advertised in `/worlds` with bounds/radius), **host-local private social graph** (friend requests, directed blocks, invite-only/open groups with roles), player reports with **admin resolution**, **admin ban/mute/kick moderation**, CLI |
+| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, **camera-relative controller prediction with shared host collision + reconciliation**, **skinned sprout avatars and follow/orbit camera**, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), **Private social & groups** (host-local friends/blocks/groups/reports), WebGPU fallback. `/lab/moderation` is the operator report/moderation lab; `/lab/one-game`, `/lab/assets` and `/lab/engine` remain |
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
 | 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set (8 static GLBs); a Node-generated, Baku-previewed skinned **sprout** adds five clips (Idle/Walk/Run/Jump/Use). GLBs load into live One Game labs and Baku previews/contact sheet are shown. Procedural only (no packs converted yet); 9 GLBs, 16,106 tris, ~1.1 MB, glTF Validator clean |
 | One Game capability spike | [`gameweb` `/lab/engine`](../../gameweb/src/features/lab/OneGameEngineLab.tsx) + [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md) | Proven in Chromium: skinned GLB clips + crossfade, custom character controller with circle/AABB collision and wall sliding, pointer ray-picking, proximity/`E` interaction, Web Audio. Gaps: no built-in character controller, animation state machine/IK, nav/terrain, streaming music; Jolt ships in the One runtime but `one/game/physics` does not resolve in the web build (One 3.27.1 bundler defect); WebGPU only. Verdict: viable web client with a custom gameplay layer. **One Game is the single planned client; Godot is only a decision-trigger fallback, not a parallel client** |
-| One Game gameplay layer | [`gameweb/src/gameplay`](../../gameweb/src/gameplay) + [`/lab/play`](../../gameweb/src/features/lab/OneGamePlayLab.tsx) + [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md) | Pure, tested modules: XZ collision with wall sliding, character controller (walk/run/jump/gravity/grounding/events), five-state animation machine with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower, and a local till→plant→water→grow→harvest farm loop. Playable Sprout Hollow lab with Baku tree/café/crops, an NPC walking A* legs, follow/orbit camera and HUD; browser-verified controller, collision, animation, farm loop, NPC and audio. Not yet wired to the host protocol |
+| One Game gameplay layer | [`packages/game-play`](../../packages/game-play) (`@creaton/game-play`, shared by host + web) + [`/lab/play`](../../gameweb/src/features/lab/OneGamePlayLab.tsx) + [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md) | Pure, tested modules: XZ collision with wall sliding, character controller (walk/run/jump/gravity/grounding/events), five-state animation machine with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower, and a local till→plant→water→grow→harvest farm loop. Host imports it for authoritative collision; `/lab/world` imports it for prediction, avatars and animation; `/lab/play` is the full solo Sprout Hollow lab (Baku tree/café/crops, A* NPC, farm loop, audio). Browser-verified across both labs; jump/remote actions remain local-only |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
 
 ## What is intentionally not done yet
@@ -55,9 +55,12 @@ implemented and verified.
   player moderator roles, report audit/appeals, cross-host moderation lists, rate limits/spam controls, global ranking,
   creator pipeline, real asset packs beyond the Baku spike, and the farm game itself. `/directory` aggregates own,
   trusted, configured peer and relay-discovered offers. `docs/` and the interfaces reserve those seams.
-- The **gameplay layer is a solo lab**, not yet part of the multiplayer world: `/lab/world` still uses host-clamped 2D
-  bounds movement with box avatars, and collision/navigation/farm state is not shared with or enforced by the host.
-  The controller is flat-ground (with a height seam), animation is a simple five-state machine, and navigation is a
+- The **gameplay layer is partially integrated**: the host enforces per-world XZ collision and `/lab/world` predicts
+  with the shared rules, renders skinned sprout avatars for self/others, uses camera-relative controls and reconciles
+  accepted positions. Still missing: authoritative jump/vertical state and remote `Use`/jump events (jump height is
+  local-only), server-side proximity/interaction rules (Garden actions still use buttons/commands; the lab farm is
+  local), position interpolation (10 Hz snapping), collision data in manifests/portal journeys, and A* NPCs on the
+  host. The controller is flat-ground (height seam only), animation is a five-state machine, and navigation is a
   static grid; slopes/steps, Jolt rigid bodies, save/load and villager behaviours are future work.
 
 ## Architecture at a glance
@@ -185,6 +188,12 @@ What the tests cover, mapped to the acceptance list:
   transitions/use lock/playback, interaction nearest/range/dynamic updates, A* routing/no-corner-cutting/unreachable/
   `PathFollower`, and the full farm lifecycle/inventory/failures. Chromium/WebGPU browser evidence covers Idle/Walk/Run/
   Jump/Use clips, crate collision, till→plant→water→grow→harvest, the café chime and an NPC walking A* waypoints.
+- **Gameplay host/world integration:** `@creaton/game-play` has 4 package smoke tests; the shared collision rules add
+  7 host tests (world-rooms **49**, including box/circle stop+slide, unchanged bounds semantics, config validation and
+  `/worlds` exposure). Chromium/WebGPU two-client evidence against a live host covers the client-predicted box stop
+  matched by host acceptance, Walk/Run/Jump clips on the sprout avatar, camera orbit, remote
+  `Walk`→`Idle`, chat, Garden claim/crop sync with the `Use` animation, and the cross-host portal flow with the target
+  host join. Jump height is still local-only.
 - **Account UX:** passkey/local/recovery-key and NIP-07 browser-extension sign-in tests cover precedence, explicit
   extension choice, reload restore, missing-extension blocking, sign-out and recovery-key switching (13 tests).
 
@@ -226,11 +235,13 @@ Yes, the core loop can now start on this foundation:
 - add persistent world state beyond the reference player/inventory shape as a module with explicit versions;
 - reuse auth, manifests, portals, soft exports/imports, interest, command idempotency, persistence and the One Game
   client;
-- reuse and extend the gameplay layer in `gameweb/src/gameplay` (XZ collision/controller, real-clip Idle/Walk/Run/Jump/
-  Use state machine, proximity interaction, A* navigation and a farm loop; `/lab/play` exercises them) and connect it
-  to the host protocol next. No built-in character controller/state machine exists in One, and Jolt does not currently
-  resolve in the web build. Keep the protocol engine-agnostic, but plan one primary client; if native reach or richer
-  physics become hard requirements, decide then whether to pivot rather than run Godot in parallel;
+- reuse and extend the shared gameplay layer in `packages/game-play` (XZ collision/controller, real-clip
+  Idle/Walk/Run/Jump/Use state machine, proximity interaction, A* navigation and a farm loop; `/lab/play` exercises
+  them). The host already imports it for authoritative collision and `/lab/world` predicts with it; next finish the
+  gameplay transport (authoritative vertical/jump and remote actions, interaction/E, interpolation). No built-in
+  character controller/state machine exists in One, and Jolt does not currently resolve in the web build. Keep the
+  protocol engine-agnostic, but plan one primary client; if native reach or richer physics become hard requirements,
+  decide then whether to pivot rather than run Godot in parallel;
 - use the Baku asset pipeline as the starting point (procedural spike now; convert/curate the Quaternius/KayKit CC0
   packs next and add colliders/LODs/animation clips).
 - build the Homestead → town → portal product shape with the existing consent boundary.

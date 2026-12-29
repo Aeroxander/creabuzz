@@ -242,12 +242,14 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    IOU policy. No soft→hard bridge. Add threat tests and an audit before value.
 6. **Farm MMO as first game.** Homestead + town + portal, claims as optional module, offline growth timestamps,
    scripts/needs first, then Jev for bounded decisions, optional LLM dialogue; measure latency/cost at 16–32 players.
-   The web client is One Game; the reusable gameplay layer now lives in `gameweb/src/gameplay` and is demonstrated by
-   `/lab/play` ([ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md)): controller/collision, real Idle/Walk/Run/Jump/Use
-   clips, proximity interaction, A* navigation and a local farm loop. Next connect those rules to the host protocol
-   (shared collision/navigation data, authoritative move/jump/use intents, prediction/reconciliation) and the Garden
-   claims/crops module; the lab is solo/local and flat-ground today. Keep Godot as a single-client pivot decision, not
-   a second client maintained in parallel.
+   The web client is One Game; the reusable gameplay layer now lives in `packages/game-play` (`@creaton/game-play`),
+   shared by the host and the client ([ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md)). The host enforces per-world XZ
+   collision and `/lab/world` predicts with it, reconciles accepted positions, renders the five-clip sprout avatar with
+   Idle/Walk/Run/Jump/Use and a follow-orbit camera, and triggers `Use` on garden actions. `/lab/play` remains the solo
+   Sprout Hollow lab (A* NPC, local farm loop). Next finish the gameplay transport (server-authoritative vertical/jump
+   and remote actions, interaction/E, interpolation), wire the host Garden claims/crops to the client interaction
+   layer, and move collision/spawn data into manifests/portal trust if needed. The controller is flat-ground today.
+   Keep Godot as a single-client pivot decision, not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow
    high-value claim. In that order of necessity, with tests for the exact claim each proves.

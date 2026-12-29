@@ -259,6 +259,18 @@ importers:
         specifier: ~6.0.0
         version: 6.0.3
 
+  packages/game-play:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
+      typescript:
+        specifier: ~6.0.0
+        version: 6.0.3
+
   packages/game-world-sdk:
     dependencies:
       '@creaton/game-framework':
@@ -466,6 +478,9 @@ importers:
       '@creaton/game-framework':
         specifier: workspace:*
         version: link:../../packages/game-framework
+      '@creaton/game-play':
+        specifier: workspace:*
+        version: link:../../packages/game-play
       '@creaton/game-world-sdk':
         specifier: workspace:*
         version: link:../../packages/game-world-sdk

@@ -5,8 +5,9 @@
 **Asset pipeline:** [`scripts/world-assets/spike/`](../../scripts/world-assets/spike/README.md) (Baku 0.7.5 previews) + the Node-generated `sprout.glb`
 
 This is the next step after [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md). The engine spike proved rendering, skinned
-animation, picking, audio and a hand-written controller in one file. This layer extracts the gameplay rules into pure,
-framework-free TypeScript modules and wires them into a small, playable cozy loop on One Game.
+animation, picking, audio and a hand-written controller in one file. This layer extracts the gameplay rules into the
+shared, pure TypeScript package `@creaton/game-play`, wires them into a small playable cozy loop (`/lab/play`) and now
+connects collision, prediction and the animated avatar to the multiplayer world (`/lab/world` + `services/world-rooms`).
 
 **Renderer decision:** One Game is the single primary client. Godot is only a decision-trigger fallback, not a parallel
 client maintained alongside One. See the decision update in [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md).
@@ -15,17 +16,19 @@ client maintained alongside One. See the decision update in [ONE_GAME_CAPABILITY
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| Collision | [`gameweb/src/gameplay/collision.ts`](../../gameweb/src/gameplay/collision.ts) | XZ collision world of bounds + AABB boxes + circle obstacles; circle movement with substepping, per-axis resolution/wall sliding and bounds clamping |
-| Character controller | [`character.ts`](../../gameweb/src/gameplay/character.ts) | World-space input → walk/sprint acceleration, deceleration, jump/gravity, grounding, yaw, collision events; `groundHeight` seam for future terrain |
-| Animation state machine | [`animation-state.ts`](../../gameweb/src/gameplay/animation-state.ts) | `Idle` / `Walk` / `Run` / `Jump` / `Use` selection from speed/grounded, crossfade durations, playback rate and a lockable `Use` one-shot |
-| Interaction | [`interaction.ts`](../../gameweb/src/gameplay/interaction.ts) | Nearest target within radius, deterministic ties, dynamic target lists and focused prompt |
-| Navigation | [`navigation.ts`](../../gameweb/src/gameplay/navigation.ts) | Grid A* (8-direction, octile heuristic, no corner cutting, padded obstacles), nearest-walkable helper and a waypoint `PathFollower` |
-| Farm loop | [`farm.ts`](../../gameweb/src/gameplay/farm.ts) | Local `untilled → tilled → seeded → watered → ready → tilled` loop, grow timer and turnip inventory |
+| Shared package | [`packages/game-play`](../../packages/game-play) (`@creaton/game-play`) | Imported by `services/world-rooms` (pnpm workspace) and `gameweb` (`file:` link). Pure modules plus 4 package smoke tests; the 55 detailed tests remain in `gameweb/tests/gameplay-*.one.test.ts` |
+| Collision | [`packages/game-play/src/collision.ts`](../../packages/game-play/src/collision.ts) | XZ collision world of bounds + AABB boxes + circle obstacles; circle movement with substepping, per-axis resolution/wall sliding and bounds clamping |
+| Character controller | [`character.ts`](../../packages/game-play/src/character.ts) | World-space input → walk/sprint acceleration, deceleration, jump/gravity, grounding, yaw, collision events; `groundHeight` seam for future terrain |
+| Animation state machine | [`animation-state.ts`](../../packages/game-play/src/animation-state.ts) | `Idle` / `Walk` / `Run` / `Jump` / `Use` selection from speed/grounded, crossfade durations, playback rate and a lockable `Use` one-shot |
+| Interaction | [`interaction.ts`](../../packages/game-play/src/interaction.ts) | Nearest target within radius, deterministic ties, dynamic target lists and focused prompt |
+| Navigation | [`navigation.ts`](../../packages/game-play/src/navigation.ts) | Grid A* (8-direction, octile heuristic, no corner cutting, padded obstacles), nearest-walkable helper and a waypoint `PathFollower` |
+| Farm loop | [`farm.ts`](../../packages/game-play/src/farm.ts) | Local `untilled → tilled → seeded → watered → ready → tilled` loop, grow timer and turnip inventory |
 | Lab | [`gameweb/routes/lab/play.tsx`](../../gameweb/routes/lab/play.tsx) → [`OneGamePlayLab.tsx`](../../gameweb/src/features/lab/OneGamePlayLab.tsx) | Playable Sprout Hollow scene: Baku tree/café/crops, skinned sprout avatar, four farm plots, café bell, an NPC walking A* legs, orbit/follow camera, HUD and read-only test hook |
 | Avatar asset | [`sprout.glb`](../../gameweb/public/world-assets/spike/sprout.glb) + [`sprout.mjs`](../../scripts/world-assets/spike/sprout.mjs) | 896-triangle, two-joint skinned sprout with five real glTF clips (Idle 2.0 s, Walk 1.0 s, Run 0.7 s, Jump 0.5 s, Use 0.6 s); Khronos glTF-Validator clean |
 
-All `src/gameplay` modules are pure TypeScript — no React, DOM, One or network imports and no dependencies. They are
-deterministic and run in `one test`; the same rules can later run on the host for authoritative movement/navigation.
+All `@creaton/game-play` modules are pure TypeScript — no React, DOM, One or network imports and no dependencies. They are
+deterministic and run in `one test`; the host now imports the collision rules and player radius for its authoritative
+movement.
 
 ## The playable slice (`/lab/play`)
 
@@ -47,11 +50,64 @@ deterministic and run in `one test`; the same rules can later run on the host fo
 The farm state in this lab is **local** and is not persisted. The host-authoritative Garden claims/crops remain separate in
 `/lab/world`; this lab is the reusable gameplay seam and game-feel prototype for the cozy client.
 
+## Host and `/lab/world` integration (2026-12-29)
+
+**Shared rules.** `@creaton/game-play` is now a workspace package imported by both `services/world-rooms` and `gameweb`.
+The host enforces the same XZ collision geometry the client predicts with; no second collision implementation exists.
+
+**Host-authoritative collision (`services/world-rooms`).**
+
+- A world definition can carry `collision: { boxes?: BoxCollider[]; circles?: CircleCollider[] }`. The host validates and
+  normalizes it at config resolution (finite bounds, `minX <= maxX`, `minZ <= maxZ`, positive circle radius, ≤256 entries
+  per kind; malformed config fails startup rather than letting players walk through geometry). Omitted means an empty
+  layout, so programmatic test worlds are unchanged.
+- `WorldRuntime` builds a shared `CollisionWorld`; `handleMove` keeps payload validation, the bounded step-speed clamp,
+  yaw and the legacy ±`boundsHalfExtent` centre clamp, then applies the step-clamped delta through `moveWithCollisions`
+  with `PLAYER_RADIUS` (0.38). Players stop at and slide along host-enforced boxes/circles; an unblocked move is snapped to
+  the exact step-clamped endpoint to preserve old bounds results.
+- `GET /worlds` now returns per world `collision`, `boundsHalfExtent` and `playerRadius` alongside the existing fields.
+  The CLI default demo worlds and [`examples/local.json`](../../services/world-rooms/examples/local.json) include four
+  pillar boxes at x/z ±12 that match the client's decorative pillars.
+- The layout is host-local config, not part of the signed manifest or portable soft state; a host can change it on
+  restart, and clients fetch it with `/worlds`.
+
+**Reference client (`/lab/world`).**
+
+- The client builds the same collision world from the host's advertised `collision`, `boundsHalfExtent` and
+  `playerRadius` and runs `CharacterController` locally for prediction: camera-relative WASD/arrows, Shift run, Space
+  jump, acceleration/deceleration and wall sliding. It sends `move` targets at 10 Hz with `x`, `z` and `yaw`; the host
+  remains authoritative and accepted positions reconcile from `world:interest.self` when prediction drifts more than
+  1.25 m.
+- Self and remote players render the skinned `sprout.glb` avatar (`Scene.prefab` + `Animation.Player`) instead of boxes;
+  self animation comes from the controller's speed/grounded state, remote avatars derive Idle/Walk/Run from interest
+  position deltas. Clip changes crossfade with `Animation.Blend`; garden action buttons trigger the `Use` one-shot.
+  If the asset fails to load, the world still joins with the original boxes.
+- The camera is now a follow-orbit camera: drag on the canvas to orbit, wheel to zoom; movement is camera-relative.
+- Jump (`Space`) is predicted visually on the local avatar only; the protocol still carries `x`, `z`, `yaw` and the
+  server has no vertical state yet. Remote `Use`/jump animations are not propagated. Positions still snap to the 10 Hz
+  interest stream (no interpolation buffer).
+
+Integration evidence (two Chromium/WebGPU clients against a live host with one test box obstacle):
+
+- the host `/worlds` response advertised `collision.boxes` (1), `boundsHalfExtent: 24`, `playerRadius: 0.38`; the
+  clients each loaded the five-clip sprout and saw the other's avatar;
+- walking into the advertised box stopped both prediction and server acceptance at the boundary (`predicted x 1.62`,
+  server `x 1.6`, `collided` true) — the host enforces the obstacle the client predicts;
+- `Walk`/`Run`/`Jump` states and clips, camera orbit (yaw 0 → −0.64), remote `Walk` → `Idle`, chat delivery and
+  walk prediction/server reconciliation (predicted z −1.56 vs server −1.6) all passed;
+- a Garden regression run with two clients still synced claim → plant → water → harvest through the host, showed the
+  `Use` animation on the claiming client and cleared the crop for the observer after harvest;
+- the cross-host portal flow still worked: the client exported, signed consent, consumed the ticket on a second host,
+  imported the soft profile and joined the target Garden with the sprout avatar.
+
+Screenshot: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-avatar.png).
+
 ## Verified evidence
 
-Automated unit tests (`one test`) cover the pure layer: **55 new tests** across collision, character, animation,
-interaction, navigation and farm, bringing the gameweb total to **69**. `one check` reports 0 errors and `one build`
-passes.
+Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
+navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), and the host has **49 tests** (42 existing + 7 new
+collision/config/`/worlds` tests). `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
 
@@ -76,9 +132,12 @@ Idle).
 
 ## What is still missing (deliberate limits)
 
-- **No host integration yet.** `/lab/world` still uses the host's simple 2D bounds/step movement and box avatars; this
-  gameplay layer is not connected to the Colyseus protocol, room interest, auth or Garden commands. Collision data is
-  not yet shared with the server, and the host does not enforce these obstacles or jumps.
+- **Host integration is partial.** Movement, XZ collision, prediction/reconciliation and animated avatars are wired, but
+  jump height is local-only (the server has no vertical state), remote `Use`/jump animations are not sent, interaction is
+  still button/command based (no server-side interaction/proximity target or E prompt), the lab's `FarmModel` is not the
+  host Garden, and there are no NPCs in the host. Collision layout is host-local config (not signed/portable) and is
+  configured per world, not yet carried in manifests or portal journeys. Positions snap to the 10 Hz interest stream
+  (no interpolation buffer), and the protocol is still the legacy absolute `move` target rather than input intents.
 - **Flat ground only.** `groundHeight` is a seam and can raise/lower the landing plane, but there are no ramps, slopes,
   steps, stairs, heightfields, moving platforms or kinematic rigid bodies. The controller is 2D ground-plane movement
   with a vertical jump. Jolt still does not resolve in the One 3.27.1 web bundle (see the capability report).
@@ -88,29 +147,37 @@ Idle).
   replanning, off-mesh links, crowd separation or behaviour tree. The NPC is a demo walker, not a simulated villager.
 - **Farm is a lab-local loop.** No persistence/save/load, seasons, crops beyond turnip, inventory UI, tools/energy,
   economy, host ownership or anti-cheat. It intentionally does not replace Garden's host-authoritative claims/crops.
-- **No pointer/ray interaction, mouse click-to-move or gamepad remapping yet.** Interaction is nearest-in-range + E.
+- **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** Interaction in the lab is
+  nearest-in-range + E; the world lab uses the existing selected-plot action buttons.
 - **Asset coverage:** one stylized sprout avatar and the existing static Baku set; no humanoid villagers, animals,
   transition/tool animations, LODs, collision meshes or textured assets.
 
 ## Next steps
 
-1. **Shared rules with the host.** Move `src/gameplay` into a framework/engine-agnostic package or shared module, add
-   world collision/nav data to the host config/advertised world data, validate move/jump/use intents on the host, and
-   integrate the animated avatar + interaction prompts into `/lab/world` with prediction/reconciliation.
+1. **Finish the gameplay transport.** Make vertical movement/jump and action (`Use`) events authoritative and visible to
+   other clients, then consider input-intent commands plus interpolation/smoothing and a server-validated interaction/E
+   flow for plots. Decide whether collision/spawn data belongs in manifests/portal trust.
 2. **Controller depth.** Ramps/steps/height, slopes and moving obstacles; retest `one/game/physics` after One upgrades;
    add falling/step-up logic and server/client reconciliation tests.
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
    root-motion handling and a tool/harvest action set; continue the Baku/glTF pipeline for humanoid villagers.
 4. **Navigation depth.** Rebuildable grid or navmesh, jump links, moving-obstacle updates, agent avoidance and simple
-   NPC schedules/needs.
-5. **Game loop.** Save/load the local farm, then make plots/crops server-authoritative (reusing the Garden claim/crop
-   module where appropriate), add inventory/tool UI, seeds/season/energy and a vertical slice.
+   NPC schedules/needs; run the same A* rules on the host for authored NPCs.
+5. **Game loop.** Save/load the local farm, wire the host Garden actions to the client interaction/animation layer,
+   add inventory/tool UI, seeds/season/energy and a vertical slice.
 
 ## Reproduce
 
 ```sh
+# shared rules + host
+. ./bin/activate-hermit
+pnpm --filter @creaton/game-play check
+pnpm --filter @creaton/game-play test          # 4 package smoke tests
+pnpm --filter @creaton/world-rooms check
+pnpm --filter @creaton/world-rooms test        # 49 tests, incl. collision/config//worlds
+
+# web client/package tests + build
 cd gameweb
-. ../bin/activate-hermit
 ~/.local/bin/one check
 ~/.local/bin/one test          # 69 tests, including the 55 gameplay tests
 ~/.local/bin/one build
@@ -118,8 +185,13 @@ cd gameweb
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser
 ```
 
-The browser run used the Playwright Chromium already present for the repo (`--enable-unsafe-webgpu
---ignore-gpu-blocklist --enable-gpu`). The read-only snapshot hook is `window.__oneGamePlayLab.snapshot()`.
+For the multiplayer world lab, start a host (`pnpm --filter @creaton/world-rooms exec tsx src/cli.ts --port 4200`, or
+`services/world-rooms/examples/local.json`), then open
+`http://127.0.0.1:3100/lab/world?host=http%3A%2F%2F127.0.0.1%3A4200&world=plaza`. A world's `collision` boxes/circles
+can be edited in the host config (see [`examples/local.json`](../../services/world-rooms/examples/local.json) for the
+four-pillar demo); `/worlds` advertises the resolved layout. The browser runs used the Playwright Chromium already
+present for the repo (`--enable-unsafe-webgpu --ignore-gpu-blocklist --enable-gpu`). Read-only hooks:
+`window.__oneGamePlayLab.snapshot()` for `/lab/play` and `window.__oneGameWorldLab.snapshot()` for `/lab/world`.
 
 Regenerate the sprout asset and its preview:
 

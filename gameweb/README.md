@@ -119,13 +119,18 @@ pnpm exec tsx src/cli.ts --port 4200
 Then open `http://localhost:3100/lab/world` (or `?host=http://127.0.0.1:4200&world=garden` to jump straight to a
 world). The page:
 
-- discovers the host's worlds from `/worlds` and joins the selected Colyseus shard;
+- discovers the host's worlds from `/worlds` (including each world's advertised `collision`, `boundsHalfExtent` and
+  `playerRadius`) and joins the selected Colyseus shard;
 - signs single-use kind-27000 player session proofs for joins, portal acceptance, exports, imports and the host-local
   social endpoints (purpose `social`);
-- renders in-range players and Garden plots with `one/game`; claims/crops appear only when the world sends them in
-  `world:interest`;
-- sends `world:command` envelopes for `move` (WASD, 10 Hz, server clamps speed and bounds), `chat`, `emote` and the
-  optional Garden `claim` / `plant` / `water` / `harvest` commands;
+- renders in-range players as the skinned five-clip sprout and Garden plots with `one/game`; claims/crops appear only
+  when the world sends them in `world:interest`. If the sprout asset fails to load it falls back to the original boxes;
+- runs the shared `CharacterController` locally as prediction: camera-relative WASD/arrows, Shift run, local Space jump
+  (visual-only for now), collision against the host's advertised boxes/circles, follow-orbit camera (drag to orbit,
+  wheel to zoom). It sends `world:command` `move` targets at 10 Hz with `x`, `z`, `yaw`; the host clamps step speed and
+  resolves the same collision rules, and the client reconciles from `world:interest.self` on clear drift;
+- sends `chat`, `emote` and the optional Garden `claim` / `plant` / `water` / `harvest` commands; garden action buttons
+  trigger the avatar's `Use` one-shot;
 - has a **portal travel** panel: see the host's seed directory (own + trusted + configured peers), discover another
   host/world, export the soft profile, sign player consent, request
   the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
@@ -142,6 +147,11 @@ world). The page:
 
 Verified in Chromium with WebGPU:
 
+- **Gameplay integration (two clients, live host with a test collision box):** `/worlds` advertised the box, bounds 24
+  and radius 0.38; both clients loaded the sprout avatar and saw each other. Walking into the box stopped at `x≈1.62`
+  with a collision event and the host accepted `x≈1.6`; Walk/Run/Jump clips, camera orbit, remote `Walk`→`Idle`, chat,
+  predicted-vs-server reconciliation, Garden claim/crop sync with `Use`, and the cross-host portal trip into the target
+  Garden with the sprout avatar all passed. Jump height is local-only (see below).
 - Two authenticated clients joined a live Plaza, saw each other in range, exchanged chat/emotes, and later both
   travelled to the Garden host; a claim made by one appeared for the other.
 - The **browser portal flow across two hosts** worked: Player A exported from Host A Plaza, signed consent, Host A
@@ -229,9 +239,9 @@ a second client maintained in parallel.** Human visual review of the lab is stil
 
 ## One Game gameplay layer lab
 
-`/lab/play` is the playable slice for the reusable layer in [`src/gameplay/`](src/gameplay/) and the runnable evidence
+`/lab/play` is the playable slice for the reusable layer in [`packages/game-play`](../packages/game-play) and the runnable evidence
 for [docs/game-framework/ONE_GAME_GAMEPLAY.md](../docs/game-framework/ONE_GAME_GAMEPLAY.md). The modules are pure
-TypeScript and covered by 55 `one test` cases:
+TypeScript, shared by the host and the web client, and covered by 55 `one test` cases (plus 4 package smoke tests):
 
 - **Controller/collision:** camera-relative WASD/arrows, Shift sprint, Space jump with gravity/grounding, circle
   collision against AABB/circle obstacles with per-axis sliding and bounds, plus a `groundHeight` seam. The lab's
@@ -249,9 +259,10 @@ TypeScript and covered by 55 `one test` cases:
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
   `play-*`; `one check`, `one test` (69 total) and `one build` pass.
 
-The lab is WebGPU-only like the engine lab. It is **not connected to a world host** yet: movement/collision/farm state
-is solo and local, collision/navigation data is not shared with the server, and the controller is flat-ground with a
-height seam (no slopes, steps or Jolt rigid bodies). See the gameplay report for the integration next steps.
+The lab itself is solo and local (its `FarmModel`, NPC and A* grid are not the host's). The shared collision/controller
+and animation modules are now integrated into `/lab/world` for prediction, host-enforced obstacles and avatars; jump
+height, remote actions, interaction/E and interpolation remain future work. The controller is flat-ground with a
+height seam (no slopes, steps or Jolt rigid bodies).
 
 ## Verified on the One web build
 

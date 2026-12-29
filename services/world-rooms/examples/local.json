@@ -9,7 +9,16 @@
       "name": "Creaton Plaza",
       "kind": "plaza",
       "description": "No claims: presence, chat, emotes and portals.",
-      "playerCapacity": 32
+      "playerCapacity": 32,
+      "collision": {
+        "boxes": [
+          { "id": "pillar-nw", "minX": -12.25, "maxX": -11.75, "minZ": -12.25, "maxZ": -11.75 },
+          { "id": "pillar-ne", "minX": 11.75, "maxX": 12.25, "minZ": -12.25, "maxZ": -11.75 },
+          { "id": "pillar-sw", "minX": -12.25, "maxX": -11.75, "minZ": 11.75, "maxZ": 12.25 },
+          { "id": "pillar-se", "minX": 11.75, "maxX": 12.25, "minZ": 11.75, "maxZ": 12.25 }
+        ],
+        "circles": []
+      }
     },
     {
       "worldId": "garden",
@@ -17,7 +26,16 @@
       "kind": "garden",
       "description": "Optional claims, plots and simple crops on the same protocol.",
       "playerCapacity": 32,
-      "garden": { "growSeconds": 20 }
+      "garden": { "growSeconds": 20 },
+      "collision": {
+        "boxes": [
+          { "id": "pillar-nw", "minX": -12.25, "maxX": -11.75, "minZ": -12.25, "maxZ": -11.75 },
+          { "id": "pillar-ne", "minX": 11.75, "maxX": 12.25, "minZ": -12.25, "maxZ": -11.75 },
+          { "id": "pillar-sw", "minX": -12.25, "maxX": -11.75, "minZ": 11.75, "maxZ": 12.25 },
+          { "id": "pillar-se", "minX": 11.75, "maxX": 12.25, "minZ": 11.75, "maxZ": 12.25 }
+        ],
+        "circles": []
+      }
     }
   ]
 }

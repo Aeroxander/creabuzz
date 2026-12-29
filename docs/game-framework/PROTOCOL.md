@@ -177,6 +177,13 @@ relays, and the game's Nostr mutual-follow/mute lists remain a separate client-s
 has nothing to do with land claims. Endpoint shapes, limits, privacy and failure semantics are documented in
 [HOSTING.md](HOSTING.md#private-social-graph-groups-and-reports-host-local).
 
+**Host-local gameplay rules.** The `move` command remains an absolute `{ x, z, yaw? }` target: the host clamps step
+speed and bounds and resolves per-world XZ `collision` boxes/circles before accepting it; the client predicts with the
+same `@creaton/game-play` rules using the layout advertised in `GET /worlds` (`collision`, `boundsHalfExtent`,
+`playerRadius`). Collision layout is host config, not signed kernel data and not carried through portals. There is no
+vertical/jump or action-event state in the protocol yet (the client's jump is visual-only), and `/worlds` is a
+reference-host HTTP extension, not a protocol requirement.
+
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
 remains accepted for existing clients/tests but is not required.

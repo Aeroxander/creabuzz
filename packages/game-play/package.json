@@ -1,0 +1,19 @@
+{
+  "name": "@creaton/game-play",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pure, framework-free gameplay rules shared by the Creaton world host and One Game client",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.0"
+  }
+}

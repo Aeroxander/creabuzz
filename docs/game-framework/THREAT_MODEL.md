@@ -43,7 +43,7 @@ These are enforced by the kernel/host and covered by tests:
 | One writer per shard | Advisory pid lock; second runtime refuses while live; stale locks reclaimed once. |
 | Restart persistence | Atomic fsync+rename JSON snapshots; clock, players, claims/crops and ledgers survive restart. A failed save keeps the dirty flag and retries; shutdown waits for queued writes before releasing the lock. |
 | Interest is filtered | Spatial grid with radius/hysteresis; two-client runtime + browser tests show a far player is not sent; self is not duplicated in the player list. |
-| Server-authoritative movement/action | Clients send intentions; host clamps bounds/step, checks ownership and timing, and owns inventory/claim state. |
+| Server-authoritative movement/action | Clients send absolute `move` targets; host clamps bounds/step and resolves the same XZ collision layout (`boxes`/`circles`, radius 0.38) before accepting, checks ownership and timing, and owns inventory/claim state. Client prediction and jump/`Use` visuals are advisory: there is no vertical or action-event authority yet. |
 
 ## What a host can still do
 
@@ -184,6 +184,13 @@ Before shipping any token, item, currency or redeemable thing:
   (including appeals and player moderator roles), and keep admin tokens out of client bundles.
 - Decide whether host-local social state should ever be portable (for example user-consented export) and how
   cross-host block/mute/moderation signals would be trusted; today it is deliberately host-local.
+- The gameplay transport is partial: the host clamps absolute `move` targets and enforces per-world XZ collision, but
+  jump/vertical state and action (`Use`) events are not server-authoritative or broadcast, remote avatars infer
+  Walk/Run from interest positions, and there is no interpolation. A modified client can request any target within the
+  speed/step envelope and can display a jump it did not earn; it cannot pass host collision or move beyond the step
+  allowance. Collision layout is trusted host config (validated, ≤256 entries per kind), not signed manifest data;
+  portals do not carry it, so each host enforces its own layout. Do not treat client-side prediction/animation as
+  anti-cheat evidence.
 - Add automatic manifest refresh/rotation with a rotation record and old-key trust window.
 - Kind-37025 relay ingest/scope/publication and host `offerRelayUrls`/`directoryRelayUrls` are implemented in the repo;
   production relays still need redeployment, and global ranking/moderation of offers is not built. Relay-discovered

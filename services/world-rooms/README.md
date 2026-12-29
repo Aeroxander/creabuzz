@@ -1,7 +1,7 @@
 # @creaton/world-rooms
 
 Reference world host for the Creaton game framework: a Colyseus service using `@creaton/game-framework` and
-`@creaton/game-world-sdk`.
+`@creaton/game-world-sdk`, with host-authoritative collision from the shared `@creaton/game-play` package.
 
 Two small worlds share the same protocol/client to prove genericity:
 
@@ -21,6 +21,13 @@ directed blocks, invite-only/open groups (towns) with owner/moderator/member rol
 admin-only `/reports` queue/resolve endpoints, alongside `/moderation*` ban/mute/kick. These are host-local and
 non-portable; the Nostr mutual-follow/mute lists in the client are a separate layer. Endpoint shapes and failure
 semantics are in [HOSTING.md](../../docs/game-framework/HOSTING.md#private-social-graph-groups-and-reports-host-local).
+
+**Movement and collision.** Each world can define XZ `collision.boxes`/`collision.circles` (validated at startup,
+≤256 per kind). `GET /worlds` advertises that layout with `boundsHalfExtent` and `playerRadius` (0.38). `move`
+targets are clamped to step speed and bounds and resolved through the shared `moveWithCollisions` rules before the
+host accepts them, so clients cannot walk through advertised obstacles; a diagonal push slides along the free axis.
+Jump/vertical state and remote action animations are not server-authoritative yet. The CLI default demo worlds and
+`examples/local.json` include the four decorative pillars as boxes.
 
 ## Run
 
@@ -52,4 +59,5 @@ Tests: Garden claims/roles/transfer/reclaim/timing, Plaza interest/movement/idem
 single-writer lock, soft-import modes/replay/overwrite refusal, in-process host + Colyseus SDK integration, host
 moderation and admin CORS preflight, relay offer publish/query with a mock relay, host-local social/report flows
 (friends, blocks, groups/roles, reports, resolution, banned actors), and a two-process federation test (signed session
-auth, portal consent, ruleset mismatch, export/import, offers).
+auth, portal consent, ruleset mismatch, export/import, offers). Collision tests cover box/circle stop+slide, unchanged
+empty-obstacle bounds, `/worlds` advertising the layout and malformed-config rejection (49 tests total).

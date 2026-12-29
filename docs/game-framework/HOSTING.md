@@ -70,6 +70,10 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
       "shardId": "main",
       "playerCapacity": 16,
       "features": ["presence", "chat", "emotes", "portals", "claims", "garden"],
+      "collision": {                    // optional XZ obstacles the host enforces; omitted = empty
+        "boxes": [{ "id": "crate", "minX": 2, "maxX": 4, "minZ": -1, "maxZ": 1 }],
+        "circles": [{ "id": "tree", "x": -6.5, "z": -2.2, "radius": 0.8 }]
+      },
       "garden": {
         "growSeconds": 20,              // 0 in tests for deterministic harvest
         "plots": [
@@ -88,6 +92,12 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   The manifest advertises a single world and its shards (one live shard in v0).
 - `features` is a declaration for clients/directories; claims/garden are only actually present when the runtime is
   Garden. A Plaza does not accept claim commands.
+- `collision` is host-authoritative static XZ geometry used by `move` commands. Boxes need finite
+  `minX <= maxX`/`minZ <= maxZ`; circles need finite `x`, `z` and `radius > 0`; at most 256 of each per world.
+  Malformed values fail startup rather than being dropped. When omitted, the layout is empty. The CLI default demo
+  worlds and [`examples/local.json`](examples/local.json) include four pillar boxes at x/z ±12 that match the client's
+  decorative pillars. The layout is host-local config (not in the signed manifest/soft exports); clients read it from
+  `GET /worlds` and use the same `@creaton/game-play` collision rules for prediction.
 - **CLI key handling:** the CLI reads/generates `${dataDir}/server.key` (hex, mode 0600). Losing this key means old
   manifests/tickets/exports can no longer be verified as this host; rotate before losing it or restore from backup.
   The library supports an `operatorKeypair`/`operatorSignature` binding for delegated server keys; the CLI does not
@@ -142,7 +152,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: world metadata, manifest, runtime `roomId` (ephemeral), player count |
+| GET | `/worlds` | live directory: world metadata, manifest, runtime `roomId` (ephemeral), player count, plus `collision` (`boxes`/`circles`), `boundsHalfExtent` and `playerRadius` for client prediction |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
@@ -328,6 +338,23 @@ the source manifest from trust, verifies the export
 - Manifest lifetime: default 3600 seconds, minimum 60; static for the lifetime of the process.
 - Export import age: default 3600 seconds (`maxExportAgeSeconds`).
 - Chat: length and minimum interval from the ruleset; movement: speed/bounds from the ruleset.
+- Collision: at most 256 boxes and 256 circles per world; player collision radius 0.38 (`PLAYER_RADIUS`).
+
+### Host-authoritative movement and collision
+
+The reference client (`/lab/world`) predicts movement with `@creaton/game-play`'s `CharacterController`/collision rules
+and sends `move` targets at about 10 Hz (`payload: { x, z, yaw? }`). The host remains authoritative:
+
+1. it clamps the target to `±boundsHalfExtent` on each axis, so the player's **centre** stops at ±half even though the
+   shared collision module works with the 0.38 m circle;
+2. it limits the step since the last accepted move to `moveSpeed * dt + 0.75` with `dt` clamped to 0.05..1 seconds;
+3. it resolves that step through `moveWithCollisions` against the world's `collision` boxes/circles, so blocked axes
+   stop and a diagonal push slides along a wall; an unblocked step snaps to the step-clamped target;
+4. it stores the accepted `x`, `z`, `yaw` and broadcasts them in `world:interest`.
+
+Clients reconcile from `world:interest.self` when predicted and accepted positions diverge. There is no server-side
+vertical/jump state yet: the client's `Space` jump is visual-only and remote jump/`Use` animations are not broadcast.
+Collision layout is host config, not signed manifest data and not carried across portals; a target host enforces its own.
 
 ## Private social graph, groups and reports (host-local)
 

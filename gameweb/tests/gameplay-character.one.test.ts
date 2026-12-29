@@ -1,7 +1,7 @@
 import { expect, test } from 'one/test'
-import { CharacterController } from '../src/gameplay/character.ts'
-import type { CharacterInput } from '../src/gameplay/character.ts'
-import type { CollisionWorld } from '../src/gameplay/collision.ts'
+import { CharacterController } from '@creaton/game-play'
+import type { CharacterInput } from '@creaton/game-play'
+import type { CollisionWorld } from '@creaton/game-play'
 
 const OPEN_BOUNDS = { minX: -50, maxX: 50, minZ: -50, maxZ: 50 }
 const DT = 1 / 60

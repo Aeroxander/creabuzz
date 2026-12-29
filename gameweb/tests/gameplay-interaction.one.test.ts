@@ -2,8 +2,8 @@ import { expect, test } from 'one/test'
 import {
   InteractionManager,
   findNearestInteraction,
-} from '../src/gameplay/interaction.ts'
-import type { InteractionPoint } from '../src/gameplay/interaction.ts'
+} from '@creaton/game-play'
+import type { InteractionPoint } from '@creaton/game-play'
 
 function target(
   id: string,

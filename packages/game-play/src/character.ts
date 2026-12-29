@@ -11,6 +11,9 @@
 import { moveWithCollisions } from "./collision.ts";
 import type { CollisionWorld } from "./collision.ts";
 
+/** Default collision radius for a player character, in world units. */
+export const PLAYER_RADIUS = 0.38;
+
 /** One frame of player intent. Directions are world-space, not camera-relative. */
 export interface CharacterInput {
   /** Desired X direction. Magnitudes above 1 are normalised with `moveZ`. */
@@ -67,7 +70,7 @@ export interface CharacterOptions {
   jumpSpeed?: number
   /** Downward acceleration in units per second squared. Default 16. */
   gravity?: number
-  /** Collision radius. Default 0.38. */
+  /** Collision radius. Default {@link PLAYER_RADIUS} (0.38). */
   radius?: number
   /** Ground surface height at XZ. Default `() => 0`. */
   groundHeight?: (x: number, z: number) => number
@@ -131,7 +134,7 @@ export class CharacterController {
     this.deceleration = options.deceleration ?? 26
     this.jumpSpeed = options.jumpSpeed ?? 5.4
     this.gravity = options.gravity ?? 16
-    this.radius = options.radius ?? 0.38
+    this.radius = options.radius ?? PLAYER_RADIUS
     this.groundHeight = options.groundHeight ?? (() => 0)
 
     const x = options.spawn?.x ?? 0

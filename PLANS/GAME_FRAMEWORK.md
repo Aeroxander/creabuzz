@@ -30,11 +30,14 @@ The generic v0 plan below is implemented on `gameframework`:
   layer (skinned animation, custom controller/collision, picking, audio) but missing built-in controller/state
   machine/streaming, and Jolt does not resolve in the web build yet. One Game is the single primary client; Godot is
   only a decision-trigger fallback, not a parallel client.
-- **One Game gameplay layer:** `gameweb/src/gameplay` — pure, deterministic modules for XZ collision/wall sliding,
-  character controller (walk/run/jump/gravity/grounding), five-state animation with real Idle/Walk/Run/Jump/Use clips,
-  proximity interaction, grid A* + waypoint follower and a local farm loop; exercised by the playable `/lab/play`
-  (Sprout Hollow) with the new five-clip `sprout.glb` and an A*-walking NPC. 55 unit tests + browser evidence. Still
-  solo/local: not yet wired to the host protocol, and the controller is flat-ground without slopes/steps or Jolt.
+- **One Game gameplay layer:** `packages/game-play` (`@creaton/game-play`, shared by host and web) — pure, deterministic
+  modules for XZ collision/wall sliding, character controller (walk/run/jump/gravity/grounding), five-state animation
+  with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower and a local farm loop.
+  The host enforces per-world collision advertised in `/worlds`; `/lab/world` predicts with the same rules and renders
+  the five-clip `sprout.glb` avatar with prediction/reconciliation, follow camera and `Use` on garden actions.
+  `/lab/play` remains the solo Sprout Hollow farm/A* NPC lab. 55 gameweb gameplay tests + 4 package smoke tests + 7 host
+  collision tests + browser evidence. Still partial: jump height/remote actions are local-only, interaction is
+  button/command based, positions snap at 10 Hz, and the controller is flat-ground without slopes/steps or Jolt.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
   for join, accept, export and import.
 - **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and
@@ -45,6 +48,9 @@ The generic v0 plan below is implemented on `gameframework`:
   mutes in the client, host-wide admin ban/mute/kick plus host-local private friends/blocks/groups/reports and the
   moderation lab, relay offer publish/query, Garden-integrated claims, a Baku-generated 3D asset spike loaded into One
   Game, the One Game capability spike lab, and the reusable gameplay layer + `/lab/play` with a five-clip sprout avatar.
+  The gameplay layer is now a shared `@creaton/game-play` package: the host enforces per-world collision, `/lab/world`
+  predicts with it and renders animated sprout avatars with follow camera/reconciliation; jump/remote actions remain
+  local-only.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
 (account revocation/rate limits, relay deployment, portable/cross-host social state, player moderator roles/audit,

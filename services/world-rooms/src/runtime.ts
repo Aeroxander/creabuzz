@@ -13,6 +13,7 @@ import {
   type SignedWorldManifest,
   type VerificationResult,
 } from "@creaton/game-framework";
+import { moveWithCollisions, PLAYER_RADIUS, type CollisionWorld } from "@creaton/game-play";
 import {
   buildHostHealth,
   CommandRouter,
@@ -151,6 +152,8 @@ export class WorldRuntime {
   readonly grid: InterestGrid<GridEntity>;
   readonly router: CommandRouter<WorldSave>;
   readonly features: FeatureRegistry<WorldSave>;
+  /** Shared collision rules mirroring the client's layout for this world. */
+  readonly collisionWorld: CollisionWorld;
   readonly startedAt: number;
   readonly lockPath: string;
   readonly storePath: string;
@@ -185,6 +188,20 @@ export class WorldRuntime {
     this.rulesetHash = params.manifest.rulesetHash;
     this.manifestHash = manifestHash(params.manifest);
     this.settings = runtimeSettings(params.config.ruleset.rules);
+    // The legacy host clamps the player's centre to ±boundsHalfExtent. The shared
+    // collision module insets walkable bounds by the player radius, so inflate the
+    // bounds by the same radius to keep the centre clamp identical.
+    const half = this.settings.boundsHalfExtent;
+    this.collisionWorld = {
+      bounds: {
+        minX: -half - PLAYER_RADIUS,
+        maxX: half + PLAYER_RADIUS,
+        minZ: -half - PLAYER_RADIUS,
+        maxZ: half + PLAYER_RADIUS,
+      },
+      boxes: this.world.collision.boxes,
+      circles: this.world.collision.circles,
+    };
     this.state = params.state;
     this.clock = params.clock;
     this.ledger = TransferLedger.fromJSON(params.state.ledger);
@@ -541,8 +558,21 @@ export class WorldRuntime {
       dx *= scale;
       dz *= scale;
     }
-    player.x = Math.max(-half, Math.min(half, player.x + dx));
-    player.z = Math.max(-half, Math.min(half, player.z + dz));
+    // Desired (post-clamp) endpoint; a blocked axis stops short of it, while a free
+    // axis is snapped to it below so the legacy exact-target results are preserved.
+    const desiredX = Math.max(-half, Math.min(half, player.x + dx));
+    const desiredZ = Math.max(-half, Math.min(half, player.z + dz));
+    const moved = moveWithCollisions(this.collisionWorld, player.x, player.z, dx, dz, PLAYER_RADIUS);
+    player.x = moved.x;
+    player.z = moved.z;
+    // The shared module walks fixed sub-steps, so an unblocked move can land a few
+    // ulps away from the requested point. When neither axis was blocked, keep the
+    // host's accepted position exactly at the step-clamped target (the old clamp
+    // semantics), which also keeps host and client prediction aligned.
+    if (!moved.hitX && !moved.hitZ) {
+      player.x = desiredX;
+      player.z = desiredZ;
+    }
     player.yaw = typeof payload.yaw === "number" && Number.isFinite(payload.yaw) ? payload.yaw : player.yaw;
     player.updatedAt = context.now;
     session.lastMoveAt = context.now;

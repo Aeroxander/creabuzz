@@ -12,13 +12,13 @@ import {
   type CollisionWorld,
   type FarmPlotSnapshot,
   type InteractionPoint,
-} from "../../gameplay";
+} from "@creaton/game-play";
 
 /**
  * One Game gameplay slice (branch `gameframework`).
  *
  * The engine spike (`/lab/engine`) proved the rendering/input/animation/audio primitives in one file. This lab moves the
- * reusable gameplay logic into `src/gameplay/` and wires it into a small cozy loop:
+ * reusable gameplay logic into the shared `@creaton/game-play` package (`packages/game-play`) and wires it into a small cozy loop:
  * - CharacterController + CollisionWorld: camera-relative movement, sprint, jump/gravity, circle-vs-box/circle collision,
  *   wall sliding and a ground-height seam;
  * - AnimationStateMachine: Idle / Walk / Run / Jump / Use driven by the simulated character, crossfaded on one avatar;
@@ -854,7 +854,7 @@ export function OneGamePlayLab() {
         <section className="glass pointer-events-auto max-w-xl rounded-2xl p-4">
           <h1 className="headline text-3xl">Sprout Hollow</h1>
           <p className="mt-1 text-sm text-muted">
-            A small cozy gameplay slice on the reusable layer in <span className="font-mono text-ink">src/gameplay</span>:
+            A small cozy gameplay slice on the reusable layer in <span className="font-mono text-ink">@creaton/game-play</span>:
             camera-relative controller, collision, Idle/Walk/Run/Jump/Use animation states, farm interaction loop and an
             NPC walking A* paths. One Game renders it; the host protocol is not connected in this solo lab.
           </p>

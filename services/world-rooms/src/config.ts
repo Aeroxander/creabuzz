@@ -1,3 +1,4 @@
+import type { BoxCollider, CircleCollider } from "@creaton/game-play";
 import type { JsonValue, ServerKeypair, SignedWorldManifest } from "@creaton/game-framework";
 
 /** Supported reference world kinds. A host can serve any mix; the protocol does not know these names. */
@@ -24,6 +25,12 @@ export interface GardenWorldOptions {
   maxClaimsPerPlayer?: number | null;
 }
 
+/** Host-authoritative static collision layout for one world on the XZ plane. */
+export interface WorldCollisionDefinition {
+  boxes?: BoxCollider[];
+  circles?: CircleCollider[];
+}
+
 export interface WorldDefinition {
   worldId: string;
   name: string;
@@ -35,6 +42,8 @@ export interface WorldDefinition {
   playerCapacity?: number;
   features?: string[];
   garden?: GardenWorldOptions;
+  /** Static obstacles the host enforces when moving players. Omitted means an empty layout. */
+  collision?: WorldCollisionDefinition;
 }
 
 export interface RulesetSettings {
@@ -96,6 +105,8 @@ export interface ResolvedWorldDefinition {
   playerCapacity: number;
   features: string[];
   garden?: Required<GardenWorldOptions>;
+  /** Normalized collision layout (only ids and finite numeric bounds are kept). */
+  collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
 }
 
 export interface ResolvedHostConfig {
@@ -147,6 +158,8 @@ export const DEFAULT_GARDEN_CROPS = ["turnip", "carrot", "tomato"];
 export const DEFAULT_GARDEN_MAX_CLAIMS = 4;
 
 export const DEFAULT_HOST_ORIGINS = ["http://localhost:3100", "http://127.0.0.1:3100"];
+/** Upper bound per obstacle kind, so a huge or malformed config cannot stall host startup. */
+export const MAX_COLLISION_ENTRIES = 256;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -169,6 +182,63 @@ function optionalNonNegative(value: unknown): number | null {
 function optionalCount(value: unknown, fallback: number | null): number | null {
   if (value === null) return null;
   return typeof value === "number" && Number.isFinite(value) && Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+function colliderNumber(value: unknown, label: string, field: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`world-host: ${label}.${field} must be a finite number`);
+  }
+  return value;
+}
+
+/** Optional trimmed identifier; unknown user fields are never copied into the runtime. */
+function colliderId(value: unknown, label: string): { id?: string } {
+  if (value === undefined) return {};
+  if (typeof value !== "string") throw new Error(`world-host: ${label}.id must be a string when present`);
+  const id = value.trim();
+  return id.length > 0 ? { id } : {};
+}
+
+/**
+ * Validate and normalize one world's collision layout. Non-object values and
+ * malformed entries are rejected with a `world-host:` error rather than
+ * silently dropped, because an obstacle typo would otherwise let players walk
+ * through geometry the client renders.
+ */
+function resolveWorldCollision(worldId: string, raw: unknown): { boxes: BoxCollider[]; circles: CircleCollider[] } {
+  if (raw === undefined) return { boxes: [], circles: [] };
+  if (!isRecord(raw)) throw new Error(`world-host: collision for ${worldId} must be an object`);
+  const rawBoxes = raw.boxes === undefined ? [] : raw.boxes;
+  const rawCircles = raw.circles === undefined ? [] : raw.circles;
+  if (!Array.isArray(rawBoxes)) throw new Error(`world-host: collision.boxes for ${worldId} must be an array`);
+  if (!Array.isArray(rawCircles)) throw new Error(`world-host: collision.circles for ${worldId} must be an array`);
+  if (rawBoxes.length > MAX_COLLISION_ENTRIES) {
+    throw new Error(`world-host: collision.boxes for ${worldId} supports at most ${MAX_COLLISION_ENTRIES} entries`);
+  }
+  if (rawCircles.length > MAX_COLLISION_ENTRIES) {
+    throw new Error(`world-host: collision.circles for ${worldId} supports at most ${MAX_COLLISION_ENTRIES} entries`);
+  }
+  const boxes = rawBoxes.map((entry, index): BoxCollider => {
+    const label = `collision.boxes[${index}] for ${worldId}`;
+    if (!isRecord(entry)) throw new Error(`world-host: ${label} must be an object`);
+    const minX = colliderNumber(entry.minX, label, "minX");
+    const maxX = colliderNumber(entry.maxX, label, "maxX");
+    const minZ = colliderNumber(entry.minZ, label, "minZ");
+    const maxZ = colliderNumber(entry.maxZ, label, "maxZ");
+    if (minX > maxX) throw new Error(`world-host: ${label} must satisfy minX <= maxX`);
+    if (minZ > maxZ) throw new Error(`world-host: ${label} must satisfy minZ <= maxZ`);
+    return { ...colliderId(entry.id, label), minX, maxX, minZ, maxZ };
+  });
+  const circles = rawCircles.map((entry, index): CircleCollider => {
+    const label = `collision.circles[${index}] for ${worldId}`;
+    if (!isRecord(entry)) throw new Error(`world-host: ${label} must be an object`);
+    const x = colliderNumber(entry.x, label, "x");
+    const z = colliderNumber(entry.z, label, "z");
+    const radius = colliderNumber(entry.radius, label, "radius");
+    if (!(radius > 0)) throw new Error(`world-host: ${label}.radius must be positive`);
+    return { ...colliderId(entry.id, label), x, z, radius };
+  });
+  return { boxes, circles };
 }
 
 /** Parse the shared ruleset payload for runtime settings, with safe conservative defaults. */
@@ -226,6 +296,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     if (seenRoomTypes.has(roomType)) throw new Error(`world-host: duplicate roomType ${roomType}`);
     seenRoomTypes.add(roomType);
     const gardenDefaults = world.kind === "garden";
+    const collision = resolveWorldCollision(world.worldId, world.collision);
     const garden = gardenDefaults
       ? {
           growSeconds: nonNegative(world.garden?.growSeconds, 20),
@@ -246,6 +317,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       features:
         world.features ?? (world.kind === "garden" ? ["presence", "chat", "emotes", "portals", "claims", "garden"] : ["presence", "chat", "emotes", "portals"]),
       ...(garden === undefined ? {} : { garden }),
+      collision,
     };
   });
   return {

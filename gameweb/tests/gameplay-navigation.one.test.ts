@@ -1,6 +1,6 @@
 import { expect, test } from 'one/test'
-import { NavigationGrid, PathFollower } from '../src/gameplay/navigation.ts'
-import type { NavPoint } from '../src/gameplay/navigation.ts'
+import { NavigationGrid, PathFollower } from '@creaton/game-play'
+import type { NavPoint } from '@creaton/game-play'
 
 const GRID = { minX: 0, maxX: 10, minZ: 0, maxZ: 10 }
 

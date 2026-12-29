@@ -1,6 +1,6 @@
 import { expect, test } from 'one/test'
-import { FarmModel } from '../src/gameplay/farm.ts'
-import type { FarmAction } from '../src/gameplay/farm.ts'
+import { FarmModel } from '@creaton/game-play'
+import type { FarmAction } from '@creaton/game-play'
 
 function makeClock(start = 0) {
   let seconds = start

@@ -23,6 +23,7 @@ import {
   type ServerKeypair,
   type SignedWorldManifest,
 } from "@creaton/game-framework";
+import { PLAYER_RADIUS } from "@creaton/game-play";
 import {
   DEFAULT_HOST_ORIGINS,
   resolveHostConfig,
@@ -406,6 +407,9 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             rulesetHash: runtime.rulesetHash,
             manifestHash: runtime.manifestHash,
             manifest: runtime.manifest,
+            collision: runtime.world.collision,
+            boundsHalfExtent: runtime.settings.boundsHalfExtent,
+            playerRadius: PLAYER_RADIUS,
           })),
         });
       });

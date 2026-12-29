@@ -108,9 +108,9 @@ class MinHeap {
     let i = items.length - 1
     while (i > 0) {
       const parent = (i - 1) >> 1
-      if (!this.less(items[i], items[parent])) break
-      const swap = items[i]
-      items[i] = items[parent]
+      if (!this.less(items[i]!, items[parent]!)) break
+      const swap = items[i]!
+      items[i] = items[parent]!
       items[parent] = swap
       i = parent
     }
@@ -119,7 +119,7 @@ class MinHeap {
   pop(): QueueNode | undefined {
     const items = this.items
     if (items.length === 0) return undefined
-    const top = items[0]
+    const top = items[0]!
     const last = items.pop()
     if (last === undefined) return top
     if (items.length > 0) {
@@ -129,15 +129,15 @@ class MinHeap {
         const left = i * 2 + 1
         const right = left + 1
         let smallest = i
-        if (left < items.length && this.less(items[left], items[smallest])) {
+        if (left < items.length && this.less(items[left]!, items[smallest]!)) {
           smallest = left
         }
-        if (right < items.length && this.less(items[right], items[smallest])) {
+        if (right < items.length && this.less(items[right]!, items[smallest]!)) {
           smallest = right
         }
         if (smallest === i) break
-        const swap = items[i]
-        items[i] = items[smallest]
+        const swap = items[i]!
+        items[i] = items[smallest]!
         items[smallest] = swap
         i = smallest
       }
@@ -372,8 +372,8 @@ export class NavigationGrid {
         }
         const nextIndex = nz * width + nx
         if (closed[nextIndex] === 1) continue
-        const tentative = gScore[index] + (diagonal ? Math.SQRT2 : 1)
-        if (tentative >= gScore[nextIndex]) continue
+        const tentative = gScore[index]! + (diagonal ? Math.SQRT2 : 1)
+        if (tentative >= gScore[nextIndex]!) continue
         gScore[nextIndex] = tentative
         cameFrom[nextIndex] = index
         const h = octile(nx, nz, goalX, goalZ)
@@ -387,8 +387,9 @@ export class NavigationGrid {
     for (;;) {
       path.push(this.centerOfIndex(current))
       if (current === startIndex) break
-      current = cameFrom[current]
-      if (current === -1) return []
+      const previous = cameFrom[current]
+      if (previous === undefined || previous === -1) return []
+      current = previous
     }
     path.reverse()
     return path
@@ -475,8 +476,8 @@ export class PathFollower {
       this.state.speed = 0
       return
     }
-    this.state.x = this.path[0].x
-    this.state.z = this.path[0].z
+    this.state.x = this.path[0]!.x
+    this.state.z = this.path[0]!.z
     if (this.path.length === 1) {
       this.state.done = true
       this.state.speed = 0
@@ -515,7 +516,7 @@ export class PathFollower {
 
     let remaining = step * this.speed
     while (remaining > 0 && !this.state.done) {
-      const target = this.path[this.nextIndex]
+      const target = this.path[this.nextIndex]!
       const dx = target.x - this.state.x
       const dz = target.z - this.state.z
       const distance = Math.hypot(dx, dz)

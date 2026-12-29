@@ -12,7 +12,7 @@ No commits, no dependency installs, no existing gameweb source/components, packa
 
 **Jolt recheck (2026-12-29; One 3.27.1 is the current release).** The One binary embeds `game/physics` (`index.js`, `backend.js`, `physics.wasm`) and its package exports map includes `./game/physics`, so the physics feature exists in the runtime. A minimal route with a static import still fails `one build` with `Could not resolve: "one/game/physics"` (and `one dev` failed earlier). That points to a **One web-bundler/resolution defect in the current release**, not a missing engine feature. Treat Jolt as unavailable in the web client until an One release resolves it; retest after upgrades and report it upstream. Do not choose Godot merely because of this bug.
 
-**Follow-up (2026-12-29): the gameplay layer now exists.** The controller, collision, animation state machine, interaction, navigation and farm loop were extracted into `gameweb/src/gameplay` and wired into the playable `/lab/play` (Sprout Hollow) with a five-clip sprout avatar and an A* NPC. See [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md). It is still solo/local and not yet connected to the host protocol.
+**Follow-up (2026-12-29): the gameplay layer now exists and is shared with the host.** The controller, collision, animation state machine, interaction, navigation and farm loop live in `packages/game-play` (`@creaton/game-play`), wired into the playable `/lab/play` (Sprout Hollow) with a five-clip sprout avatar and an A* NPC. The world host imports the collision rules for authoritative per-world obstacles, and `/lab/world` predicts with them and renders the sprout avatar. See [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md); jump/remote actions remain local-only.
 
 ## Verdict
 
@@ -28,7 +28,7 @@ What was proven in a real browser (Chromium + WebGPU, macOS Apple GPU):
 
 What is missing or blocked:
 
-- **No character controller** in One Game; `/lab/engine` implements one itself and the reusable version now lives in `gameweb/src/gameplay/character.ts` (see the gameplay-layer follow-up).
+- **No character controller** in One Game; `/lab/engine` implements one itself and the reusable version now lives in `packages/game-play/src/character.ts` (see the gameplay-layer follow-up).
 - **Jolt physics is documented, typed and embedded in the One runtime, but `one/game/physics` did not resolve in this app's web bundle (One 3.27.1).** `one dev` fails to compile it; a production build with a dynamic import left the bare specifier for the browser and failed at runtime; a static import fails `one build`. Jolt was therefore **not exercised**. See [Built-in physics](#built-in-physics) and the decision update. This looks like a One bundler defect, not a missing Jolt backend.
 - No built-in movement/physics gameplay, navigation/pathfinding, terrain, streaming music, animation state machine/blend trees, IK or networking. The framework protocol is engine-agnostic and stays outside One Game.
 - **WebGPU only**: no WebGL or software fallback. The lab works on Chromium + Metal here; older browsers/devices are unsupported by design.

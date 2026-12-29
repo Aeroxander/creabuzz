@@ -1,7 +1,15 @@
 import { Client, type Room as ColyseusRoom } from "@colyseus/sdk";
 import { Link } from "one";
-import { Scene, World } from "one/game";
+import { Animation, Scene, World } from "one/game";
 import { useEffect, useRef, useState } from "react";
+import {
+  AnimationStateMachine,
+  CharacterController,
+  PLAYER_RADIUS,
+  type BoxCollider,
+  type CircleCollider,
+  type CollisionWorld,
+} from "@creaton/game-play";
 import { useAccount } from "../../lib/account";
 import { nameOf, useProfiles } from "../../lib/profiles";
 import { buildPlayerSessionProof, buildPortalConsentEvent, ensureLabPubkey, randomNonce } from "./world-auth";
@@ -17,8 +25,28 @@ import { WorldSocialPanel } from "./WorldSocialPanel";
 
 const DEFAULT_HOST = "http://localhost:4200";
 const PROTOCOL_VERSION = "creaton-game-world/0.1";
-const PLAYER_SPEED = 5;
-const INTEREST_BOUNDS = 24;
+const DEFAULT_BOUNDS_HALF_EXTENT = 24;
+const AVATAR_GLB = "/world-assets/spike/sprout.glb";
+const INITIAL_CAMERA_ORBIT = { yaw: 0, pitch: 0.58, radius: 12 };
+const MIN_CAMERA_PITCH = 0.2;
+const MAX_CAMERA_PITCH = 1.28;
+const MIN_CAMERA_RADIUS = 5;
+const MAX_CAMERA_RADIUS = 20;
+
+interface AvatarAssets {
+  prefab: number;
+  clips: Record<string, number> & { Idle: number };
+}
+
+interface RemoteAvatar {
+  entity: number;
+  animation: AnimationStateMachine;
+  clip: string;
+  speed: number;
+  lastX: number;
+  lastZ: number;
+  lastAt: number;
+}
 
 interface WorldInfo {
   worldId: string;
@@ -33,6 +61,10 @@ interface WorldInfo {
   rulesetHash: string;
   manifestHash: string;
   manifest: Record<string, unknown>;
+  /** Host-enforced collision layout for this world (optional for older hosts). */
+  collision?: { boxes?: BoxCollider[]; circles?: CircleCollider[] };
+  boundsHalfExtent?: number;
+  playerRadius?: number;
 }
 
 interface DirectoryWorld {
@@ -98,6 +130,23 @@ function shortKey(pubkey: string | undefined | null): string {
 function newCommandId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   return `cmd-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value;
+}
+
+/** Build the same XZ collision world on the client that the host enforces for this world. */
+function collisionWorldFor(worldInfo: WorldInfo): CollisionWorld {
+  const half = typeof worldInfo.boundsHalfExtent === "number" && Number.isFinite(worldInfo.boundsHalfExtent) && worldInfo.boundsHalfExtent > 0 ? worldInfo.boundsHalfExtent : DEFAULT_BOUNDS_HALF_EXTENT;
+  const radius = typeof worldInfo.playerRadius === "number" && Number.isFinite(worldInfo.playerRadius) && worldInfo.playerRadius >= 0 ? worldInfo.playerRadius : PLAYER_RADIUS;
+  return {
+    // Host movement bounds apply to the player's centre (the legacy ±halfExtent clamp); the collision module works
+    // with a circle, so inflate the bounds by the radius so the centre still stops at ±halfExtent.
+    bounds: { minX: -half - radius, maxX: half + radius, minZ: -half - radius, maxZ: half + radius },
+    boxes: worldInfo.collision?.boxes ?? [],
+    circles: worldInfo.collision?.circles ?? [],
+  };
 }
 
 function describeEvent(event: any): ChatLine | null {
@@ -172,12 +221,17 @@ export function OneGameWorldLab() {
   const [discoveringTarget, setDiscoveringTarget] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [socialActionError, setSocialActionError] = useState<string | null>(null);
+  const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
 
   const roomRef = useRef<ColyseusRoom | null>(null);
   const roomMetaRef = useRef<RoomMeta | null>(null);
   const keysRef = useRef(new Set<string>());
   const localRef = useRef({ x: 0, z: 0 });
-  const syncSelfRef = useRef<((x: number, z: number) => void) | null>(null);
+  const jumpRequestedRef = useRef(false);
+  const useAnimRef = useRef(false);
+  const cameraOrbitRef = useRef({ ...INITIAL_CAMERA_ORBIT });
+  const cameraDragRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  const debugRef = useRef<(() => Record<string, unknown>) | null>(null);
   const queryWorldRef = useRef<string | null>(null);
   const pendingWorldRef = useRef<string | null>(null);
 
@@ -189,10 +243,9 @@ export function OneGameWorldLab() {
     const world = World.create();
     world.use(Scene.defaults());
     const camera = world.spawn(
-      Scene.Transform(Scene.lookAt([22, 18, 26], [0, 0, 0])),
+      Scene.Transform(Scene.lookAt([0, 7.8, 10.2], [0, 1.05, 0])),
       Scene.PerspectiveCamera({ fov: 0.8 }),
     );
-    world.use(Scene.orbitControls(camera, { target: [0, 0.5, 0] }));
     world.spawn(
       Scene.Transform({ rotation: Scene.aim([-0.6, -1, 0.4]) }),
       Scene.DirectionalLight({ illuminance: 70_000 }),
@@ -234,6 +287,43 @@ export function OneGameWorldLab() {
     }
   }, [accountPubkey]);
 
+  // Load the skinned five-clip avatar once. Joining waits for the result so spawns never race the asset; if it fails,
+  // the world still joins with the original box avatars.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(AVATAR_GLB, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const bytes = await response.arrayBuffer();
+        const clips: Record<string, number> & { Idle: number } = {
+          Idle: Animation.clip({ glb: bytes, animation: "Idle" }),
+          Walk: Animation.clip({ glb: bytes, animation: "Walk" }),
+          Run: Animation.clip({ glb: bytes, animation: "Run" }),
+          Jump: Animation.clip({ glb: bytes, animation: "Jump" }),
+          Use: Animation.clip({ glb: bytes, animation: "Use" }),
+        };
+        const prefab = Scene.prefab(bytes);
+        if (!cancelled) setAvatarAssets({ prefab, clips });
+      } catch (error) {
+        console.warn("world lab: sprout avatar unavailable; falling back to box avatars", error);
+        if (!cancelled) setAvatarAssets("failed");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Read-only test hook for automated browser checks (state, never controls).
+  useEffect(() => {
+    const scope = window as unknown as { __oneGameWorldLab?: { snapshot: () => Record<string, unknown> | null } };
+    scope.__oneGameWorldLab = { snapshot: () => debugRef.current?.() ?? null };
+    return () => {
+      delete scope.__oneGameWorldLab;
+    };
+  }, []);
+
   // Read optional ?host=...&world=... query parameters for automated and shared demos.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -252,6 +342,9 @@ export function OneGameWorldLab() {
   useEffect(() => {
     if (!queryReady) return;
     let cancelled = false;
+    // Capture the requested world before the async fetch. In StrictMode two fetches can overlap; reading the ref
+    // only when the responses arrive let the first response clear it and the second fall back to the first world.
+    const wantedWorld = queryWorldRef.current;
     setLoadingWorlds(true);
     setConnectionError(null);
     setCommandError(null);
@@ -272,10 +365,9 @@ export function OneGameWorldLab() {
             return pending;
           }
           if (previous && list.some((world) => world.worldId === previous)) return previous;
-          const wanted = queryWorldRef.current;
-          return (wanted && list.some((world) => world.worldId === wanted) ? wanted : list[0]?.worldId) ?? null;
+          return (wantedWorld && list.some((world) => world.worldId === wantedWorld) ? wantedWorld : list[0]?.worldId) ?? null;
         });
-        queryWorldRef.current = null;
+        if (wantedWorld !== null) queryWorldRef.current = null;
         if (list.length === 0) setStatus("This host advertises no worlds");
       } catch (error) {
         if (cancelled) return;
@@ -327,15 +419,27 @@ export function OneGameWorldLab() {
     }
   }, [hostServerId, activeWorld, hostUrl, worlds, targetHostUrl]);
 
-  // Join the selected shard through Colyseus and translate interest messages into One Game entities.
+  // Join the selected shard through Colyseus, translate interest messages into One Game entities, and run the shared
+  // gameplay controller locally as prediction. The host remains authoritative: it clamps step speed and resolves the
+  // same collision world, and the accepted position reconciles back from `world:interest.self`.
   useEffect(() => {
-    if (!activeWorld || !playerPubkey || !hostServerId) return;
+    if (!activeWorld || !playerPubkey || !hostServerId || avatarAssets === "loading") return;
     let cancelled = false;
     let room: ColyseusRoom | null = null;
-    const playerEntities = new Map<string, number>();
+    const avatarSet = avatarAssets === "failed" ? null : avatarAssets;
+    const collisionWorld = collisionWorldFor(activeWorld);
+    const playerEntities = new Map<string, RemoteAvatar>();
     const plotEntities = new Map<string, { signature: string; ids: number[] }>();
     let selfEntity: number | null = null;
-    let hasSelf = false;
+    let selfAnimation: AnimationStateMachine | null = null;
+    let selfClip = "Idle";
+    let controller: CharacterController | null = null;
+    let lastFrame = 0;
+    let lastMoveSentAt = 0;
+    let lastSentX = Number.NaN;
+    let lastSentZ = Number.NaN;
+    let raf = 0;
+    const orbit = cameraOrbitRef.current;
 
     setPlayers([]);
     setPlots([]);
@@ -344,17 +448,26 @@ export function OneGameWorldLab() {
     setCommandError(null);
     setStatus(`Joining ${activeWorld.name}…`);
     keysRef.current.clear();
+    jumpRequestedRef.current = false;
+    localRef.current = { x: 0, z: 0 };
 
-    const setSelfPosition = (x: number, z: number) => {
-      if (selfEntity === null) return;
-      const transform = world.entity(selfEntity).get(Scene.Transform);
-      transform.position.x = x;
-      transform.position.z = z;
+    const spawnAvatar = (x: number, z: number, yaw: number, self: boolean): number => {
+      if (avatarSet) {
+        return world.spawn(
+          Scene.Transform({ position: [x, 0, z], rotation: Scene.turn(yaw) }),
+          Scene.Instance({ prefab: avatarSet.prefab }),
+          Animation.Player({ clip: avatarSet.clips.Idle, loop: true, playing: true, speed: 1 }),
+        );
+      }
+      const mesh = Scene.mesh(Scene.geometry.box({ size: [0.8, 1.8, 0.8] }));
+      return world.spawn(
+        Scene.Transform({ position: [x, 0.9, z], rotation: Scene.turn(yaw) }),
+        Scene.Model({ mesh, material: Scene.standard, color: Scene.color(self ? "#63c88e" : "#f0b6ff") }),
+      );
     };
-    syncSelfRef.current = setSelfPosition;
 
     const despawnAll = () => {
-      for (const id of playerEntities.values()) world.despawn(id);
+      for (const avatar of playerEntities.values()) world.despawn(avatar.entity);
       for (const plot of plotEntities.values()) for (const id of plot.ids) world.despawn(id);
       if (selfEntity !== null) world.despawn(selfEntity);
       playerEntities.clear();
@@ -367,43 +480,53 @@ export function OneGameWorldLab() {
       setPlayers(payload.players ?? []);
       setPlots(payload.plots ?? []);
       setHudSelf(payload.self);
-      if (selfEntity === null) {
-        const mesh = Scene.mesh(Scene.geometry.box({ size: [0.8, 1.8, 0.8] }));
-        selfEntity = world.spawn(
-          Scene.Transform({ position: [payload.self.x, 0.9, payload.self.z] }),
-          Scene.Model({ mesh, material: Scene.standard, color: Scene.color("#63c88e") }),
-        );
-      }
-      if (!hasSelf) {
-        localRef.current = { x: payload.self.x, z: payload.self.z };
-        hasSelf = true;
-      } else if (Math.hypot(payload.self.x - localRef.current.x, payload.self.z - localRef.current.z) > 3) {
-        // Reconcile only when prediction has drifted clearly; small differences are client prediction.
-        localRef.current = { x: payload.self.x, z: payload.self.z };
-      }
-      setSelfPosition(localRef.current.x, localRef.current.z);
 
+      if (controller === null) {
+        controller = new CharacterController(collisionWorld, { spawn: { x: payload.self.x, z: payload.self.z } });
+        localRef.current = { x: payload.self.x, z: payload.self.z };
+        selfEntity = spawnAvatar(payload.self.x, payload.self.z, 0, true);
+        selfAnimation = avatarSet ? new AnimationStateMachine() : null;
+        selfClip = "Idle";
+      } else if (Math.hypot(payload.self.x - controller.state.x, payload.self.z - controller.state.z) > 1.25) {
+        // Reconcile only when prediction has drifted clearly (host clamp, collision or travel reset).
+        controller.teleport(payload.self.x, payload.self.z);
+        localRef.current = { x: payload.self.x, z: payload.self.z };
+      }
+
+      const nowSec = performance.now() / 1000;
       const seenPlayers = new Set<string>();
       for (const player of payload.players ?? []) {
         if (player.pubkey === playerPubkey) continue;
         seenPlayers.add(player.pubkey);
-        let entity = playerEntities.get(player.pubkey);
-        if (entity === undefined) {
-          const mesh = Scene.mesh(Scene.geometry.box({ size: [0.8, 1.8, 0.8] }));
-          entity = world.spawn(
-            Scene.Transform({ position: [player.x, 0.9, player.z] }),
-            Scene.Model({ mesh, material: Scene.standard, color: Scene.color("#f0b6ff") }),
-          );
-          playerEntities.set(player.pubkey, entity);
+        let avatar = playerEntities.get(player.pubkey);
+        if (avatar === undefined) {
+          avatar = {
+            entity: spawnAvatar(player.x, player.z, player.yaw ?? 0, false),
+            animation: new AnimationStateMachine(),
+            clip: "Idle",
+            speed: 0,
+            lastX: player.x,
+            lastZ: player.z,
+            lastAt: nowSec,
+          };
+          playerEntities.set(player.pubkey, avatar);
         } else {
-          const transform = world.entity(entity).get(Scene.Transform);
-          transform.position.x = player.x;
-          transform.position.z = player.z;
+          const dx = player.x - avatar.lastX;
+          const dz = player.z - avatar.lastZ;
+          const elapsed = Math.max(0.02, Math.min(nowSec - avatar.lastAt, 1));
+          const speed = Math.hypot(dx, dz) / elapsed;
+          avatar.speed = Number.isFinite(speed) ? Math.min(speed, 12) : 0;
+          const transform = world.entity(avatar.entity).get(Scene.Transform);
+          transform.position.set(player.x, avatarSet ? 0 : 0.9, player.z);
+          transform.rotation.set(...Scene.turn(player.yaw ?? 0));
+          avatar.lastX = player.x;
+          avatar.lastZ = player.z;
+          avatar.lastAt = nowSec;
         }
       }
-      for (const [pubkey, entity] of playerEntities) {
+      for (const [pubkey, avatar] of playerEntities) {
         if (seenPlayers.has(pubkey)) continue;
-        world.despawn(entity);
+        world.despawn(avatar.entity);
         playerEntities.delete(pubkey);
       }
 
@@ -450,6 +573,139 @@ export function OneGameWorldLab() {
         plotEntities.delete(plotId);
       }
     };
+
+    // Local prediction + camera + animation at display rate. Network sends stay at 10 Hz; the host owns acceptance.
+    const frame = (timestamp: number) => {
+      if (cancelled) return;
+      raf = window.requestAnimationFrame(frame);
+      const now = timestamp / 1000;
+      const dt = lastFrame > 0 ? Math.min(Math.max(now - lastFrame, 0), 0.05) : 0;
+      lastFrame = now;
+
+      if (controller && selfEntity !== null) {
+        const keys = keysRef.current;
+        const forward = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
+        const right = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+        const fx = -Math.sin(orbit.yaw);
+        const fz = -Math.cos(orbit.yaw);
+        const rx = Math.cos(orbit.yaw);
+        const rz = -Math.sin(orbit.yaw);
+        const moveX = fx * forward + rx * right;
+        const moveZ = fz * forward + rz * right;
+        const sprint = keys.has("ShiftLeft") || keys.has("ShiftRight");
+        const jump = jumpRequestedRef.current;
+        jumpRequestedRef.current = false;
+        controller.update(dt, { moveX, moveZ, sprint, jump });
+        localRef.current = { x: controller.state.x, z: controller.state.z };
+        const transform = world.entity(selfEntity).get(Scene.Transform);
+        transform.position.set(controller.state.x, avatarSet ? controller.state.y : 0.9, controller.state.z);
+        transform.rotation.set(...Scene.turn(controller.state.yaw));
+
+        const activeRoom = roomRef.current;
+        const meta = roomMetaRef.current;
+        if (activeRoom && meta && dt > 0 && now - lastMoveSentAt >= 0.1 && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
+          const moved = Math.abs(controller.state.x - lastSentX) > 0.004 || Math.abs(controller.state.z - lastSentZ) > 0.004;
+          if (moved || controller.state.speed > 0.05) {
+            lastMoveSentAt = now;
+            lastSentX = controller.state.x;
+            lastSentZ = controller.state.z;
+            activeRoom.send("world:command", {
+              protocolVersion: PROTOCOL_VERSION,
+              commandId: newCommandId(),
+              playerPubkey: meta.playerPubkey,
+              worldId: meta.worldId,
+              shardId: meta.shardId,
+              rulesetHash: meta.rulesetHash,
+              type: "move",
+              payload: {
+                x: Math.round(controller.state.x * 1000) / 1000,
+                z: Math.round(controller.state.z * 1000) / 1000,
+                yaw: Math.round(controller.state.yaw * 1000) / 1000,
+              },
+              issuedAt: Math.floor(Date.now() / 1000),
+            });
+          }
+        }
+
+        if (selfAnimation && avatarSet) {
+          if (useAnimRef.current) {
+            selfAnimation.triggerUse();
+            useAnimRef.current = false;
+          }
+          const snap = selfAnimation.update(dt, { speed: controller.state.speed, grounded: controller.state.grounded, verticalVelocity: controller.state.vy });
+          const blending = world.has(selfEntity, Animation.Blend);
+          if (!blending && snap.clip !== selfClip) {
+            const to = avatarSet.clips[snap.clip] ?? avatarSet.clips.Idle;
+            if (to !== undefined) {
+              world.add(selfEntity, Animation.Blend({ to, duration: Math.max(snap.fade, 0.12) }));
+              selfClip = snap.clip;
+            }
+          }
+          const clip = world.entity(selfEntity).get(Animation.Player);
+          if (clip) clip.speed = snap.playbackRate;
+        }
+      }
+
+      if (avatarSet) {
+        for (const avatar of playerEntities.values()) {
+          avatar.speed *= Math.exp(-dt * 5);
+          if (avatar.speed < 0.02) avatar.speed = 0;
+          const snap = avatar.animation.update(dt, { speed: avatar.speed, grounded: true });
+          const blending = world.has(avatar.entity, Animation.Blend);
+          if (!blending && snap.clip !== avatar.clip) {
+            const to = avatarSet.clips[snap.clip] ?? avatarSet.clips.Idle;
+            if (to !== undefined) {
+              world.add(avatar.entity, Animation.Blend({ to, duration: Math.max(snap.fade, 0.12) }));
+              avatar.clip = snap.clip;
+            }
+          }
+          const clip = world.entity(avatar.entity).get(Animation.Player);
+          if (clip) clip.speed = snap.playbackRate;
+        }
+      }
+
+      // Follow-orbit camera: target tracks the predicted avatar and snaps back when the host reconciles it.
+      const targetX = controller ? controller.state.x : localRef.current.x;
+      const targetY = (controller ? controller.state.y : 0) + 1.05;
+      const targetZ = controller ? controller.state.z : localRef.current.z;
+      const cosPitch = Math.cos(orbit.pitch);
+      const eye: [number, number, number] = [
+        targetX + Math.sin(orbit.yaw) * cosPitch * orbit.radius,
+        targetY + Math.sin(orbit.pitch) * orbit.radius,
+        targetZ + Math.cos(orbit.yaw) * cosPitch * orbit.radius,
+      ];
+      const pose = Scene.lookAt(eye, [targetX, targetY, targetZ]);
+      const cameraTransform = world.entity(camera).get(Scene.Transform);
+      cameraTransform.position.set(pose.position[0], pose.position[1], pose.position[2]);
+      cameraTransform.rotation.set(pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3]);
+    };
+    raf = window.requestAnimationFrame(frame);
+
+    debugRef.current = () => ({
+      joined: roomRef.current !== null,
+      worldId: activeWorld.worldId,
+      avatar: avatarSet ? "sprout" : "box",
+      self: controller
+        ? { ...controller.state, events: { ...controller.events } }
+        : null,
+      animation: {
+        state: selfAnimation?.snapshot.state ?? null,
+        clip: selfClip,
+        blending: selfEntity !== null && world.has(selfEntity, Animation.Blend),
+      },
+      remoteAvatars: [...playerEntities].map(([pubkey, avatar]) => ({
+        pubkey,
+        clip: avatar.clip,
+        state: avatar.animation.snapshot.state,
+        speed: avatar.speed,
+      })),
+      collision: {
+        boxes: collisionWorld.boxes.length,
+        circles: collisionWorld.circles.length,
+        bounds: collisionWorld.bounds,
+      },
+      camera: { yaw: orbit.yaw, pitch: orbit.pitch, radius: orbit.radius },
+    });
 
     void (async () => {
       try {
@@ -500,16 +756,34 @@ export function OneGameWorldLab() {
 
     return () => {
       cancelled = true;
+      window.cancelAnimationFrame(raf);
       keysRef.current.clear();
-      syncSelfRef.current = null;
+      jumpRequestedRef.current = false;
+      useAnimRef.current = false;
       roomMetaRef.current = null;
       roomRef.current = null;
+      debugRef.current = null;
       const joined = room;
       room = null;
       if (joined) void joined.leave();
       despawnAll();
     };
-  }, [activeWorld?.roomType, activeWorld?.worldId, activeWorld?.shardId, activeWorld?.rulesetHash, hostUrl, hostServerId, playerPubkey, world, displayName]);
+  }, [
+    activeWorld?.roomType,
+    activeWorld?.worldId,
+    activeWorld?.shardId,
+    activeWorld?.rulesetHash,
+    activeWorld?.collision,
+    activeWorld?.boundsHalfExtent,
+    activeWorld?.playerRadius,
+    hostUrl,
+    hostServerId,
+    playerPubkey,
+    world,
+    camera,
+    displayName,
+    avatarAssets,
+  ]);
 
   // Movement keys. Ignore typing in inputs so chat does not walk the avatar; clear on blur/hidden tab to avoid stuck keys.
   useEffect(() => {
@@ -517,12 +791,23 @@ export function OneGameWorldLab() {
       target instanceof HTMLElement &&
       (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
     const down = (event: KeyboardEvent) => {
-      if (!["KeyW", "KeyA", "KeyS", "KeyD"].includes(event.code) || isTyping(event.target)) return;
+      if (isTyping(event.target)) return;
+      if (event.code === "Space") {
+        const active = document.activeElement;
+        if (active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement) return;
+        event.preventDefault();
+        jumpRequestedRef.current = true;
+        return;
+      }
+      if (!["KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "ShiftRight"].includes(event.code)) return;
       event.preventDefault();
       keysRef.current.add(event.code);
     };
     const up = (event: KeyboardEvent) => keysRef.current.delete(event.code);
-    const clear = () => keysRef.current.clear();
+    const clear = () => {
+      keysRef.current.clear();
+      jumpRequestedRef.current = false;
+    };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", clear);
@@ -535,35 +820,46 @@ export function OneGameWorldLab() {
     };
   }, []);
 
-  // Send movement intentions at 10 Hz. The server clamps bounds and step speed and owns the accepted position.
+  // Canvas drag orbits the follow camera; wheel zooms it. HUD panels keep pointer events so they stay usable.
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      const room = roomRef.current;
-      const meta = roomMetaRef.current;
-      if (!room || !meta || keysRef.current.size === 0) return;
-      if (room.connection && room.connection.isOpen === false) return;
-      const forward = (keysRef.current.has("KeyW") ? 1 : 0) - (keysRef.current.has("KeyS") ? 1 : 0);
-      const right = (keysRef.current.has("KeyD") ? 1 : 0) - (keysRef.current.has("KeyA") ? 1 : 0);
-      if (forward === 0 && right === 0) return;
-      const length = Math.hypot(forward, right);
-      const step = PLAYER_SPEED * 0.1;
-      const x = Math.max(-INTEREST_BOUNDS, Math.min(INTEREST_BOUNDS, localRef.current.x + (right / length) * step));
-      const z = Math.max(-INTEREST_BOUNDS, Math.min(INTEREST_BOUNDS, localRef.current.z + (forward / length) * step));
-      localRef.current = { x, z };
-      syncSelfRef.current?.(x, z);
-      room.send("world:command", {
-        protocolVersion: PROTOCOL_VERSION,
-        commandId: newCommandId(),
-        playerPubkey: meta.playerPubkey,
-        worldId: meta.worldId,
-        shardId: meta.shardId,
-        rulesetHash: meta.rulesetHash,
-        type: "move",
-        payload: { x: Math.round(x * 1000) / 1000, z: Math.round(z * 1000) / 1000 },
-        issuedAt: Math.floor(Date.now() / 1000),
-      });
-    }, 100);
-    return () => window.clearInterval(timer);
+    const isCanvas = (target: EventTarget | null): target is HTMLCanvasElement => target instanceof HTMLCanvasElement;
+    const down = (event: PointerEvent) => {
+      if (event.button !== 0 || !isCanvas(event.target)) return;
+      event.preventDefault();
+      cameraDragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    };
+    const move = (event: PointerEvent) => {
+      const drag = cameraDragRef.current;
+      if (!drag || drag.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      const orbit = cameraOrbitRef.current;
+      orbit.yaw -= dx * 0.008;
+      orbit.pitch = clampNumber(orbit.pitch + dy * 0.005, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH);
+    };
+    const up = (event: PointerEvent) => {
+      if (cameraDragRef.current?.id === event.pointerId) cameraDragRef.current = null;
+    };
+    const wheel = (event: WheelEvent) => {
+      if (!isCanvas(event.target)) return;
+      event.preventDefault();
+      const orbit = cameraOrbitRef.current;
+      orbit.radius = clampNumber(orbit.radius * Math.exp(event.deltaY * 0.0012), MIN_CAMERA_RADIUS, MAX_CAMERA_RADIUS);
+    };
+    window.addEventListener("pointerdown", down);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      window.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("wheel", wheel);
+    };
   }, []);
 
   const sendAction = (type: string, payload: Record<string, unknown>) => {
@@ -584,6 +880,8 @@ export function OneGameWorldLab() {
       payload,
       issuedAt: Math.floor(Date.now() / 1000),
     });
+    // Garden/action buttons should read as a "Use" one-shot on the local avatar; movement/chat stay locomotion-only.
+    if (type !== "chat" && type !== "emote") useAnimRef.current = true;
   };
 
   const handleConnect = () => {
@@ -1199,8 +1497,17 @@ export function OneGameWorldLab() {
         <section className="glass rounded-2xl p-4">
           <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Move, talk, emote</h2>
           <p className="mt-1 text-xs text-muted">
-            WASD moves with server-authoritative step and bounds checks. Drag to orbit. Chat and emotes broadcast through
-            Colyseus; the server never accepts final state from the client.
+            WASD moves camera-relative, Shift runs, Space jumps; drag the scene to orbit and use the wheel to zoom. The
+            local controller predicts with the host&apos;s advertised collision layout, while the host still clamps step
+            speed/collision and owns the accepted position (jump height is local-only for now). Chat and emotes broadcast
+            through Colyseus.
+          </p>
+          <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-avatar">
+            {avatarAssets === "loading"
+              ? "Loading five-clip sprout avatar…"
+              : avatarAssets === "failed"
+                ? "Box avatar fallback (sprout asset unavailable)"
+                : "Five-clip sprout avatar (Idle/Walk/Run/Jump/Use)"}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {["wave", "sparkle", "dance", "heart"].map((emote) => (

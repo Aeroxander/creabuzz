@@ -3,8 +3,8 @@ import {
   circleIntersectsBox,
   isPositionFree,
   moveWithCollisions,
-} from '../src/gameplay/collision.ts'
-import type { BoxCollider, CollisionWorld } from '../src/gameplay/collision.ts'
+} from '@creaton/game-play'
+import type { BoxCollider, CollisionWorld } from '@creaton/game-play'
 
 const BOUNDS = { minX: -10, maxX: 10, minZ: -10, maxZ: 10 }
 
