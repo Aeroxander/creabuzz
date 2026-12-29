@@ -104,8 +104,10 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `{ schema, collision, boundsHalfExtent, playerRadius, interactionRange, spawn }` — covered by the manifest signature
   and hash. `/worlds` keeps the equivalent convenience fields (`collision`, `boundsHalfExtent`, `playerRadius`,
   `interactionRange`, `spawn`) for older clients; the signed `manifest.gameplay` is authoritative. `verifyManifest`
-  authenticates it on trust-aware paths; `/lab/world` prefers `manifest.gameplay` and falls back to the `/worlds`
-  fields when absent. Gameplay data is not carried across portals: each host enforces its own signed manifest.
+  authenticates it on trust-aware paths; `/lab/world` verifies each manifest (signature, expiry, server/world binding)
+  before using `manifest.gameplay`, drops invalid/expired worlds, refuses unverified joins and falls back to `/worlds`
+  fields only when a verified manifest has no `gameplay`. Gameplay data is not carried across portals: each host
+  enforces its own signed manifest.
 - **CLI key handling:** the CLI reads/generates `${dataDir}/server.key` (hex, mode 0600). Losing this key means old
   manifests/tickets/exports can no longer be verified as this host; rotate before losing it or restore from backup.
   The library supports an `operatorKeypair`/`operatorSignature` binding for delegated server keys; the CLI does not

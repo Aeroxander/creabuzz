@@ -114,8 +114,9 @@ interface WorldManifest {
 - `gameplay` is an optional host-defined JSON descriptor covered by the manifest signature and hash; the kernel does
   not interpret or schema-validate it. The reference host writes `schema: "creaton.gameplay.v1"` with:
   `{ schema, collision: { boxes, circles }, boundsHalfExtent, playerRadius, interactionRange (number|null),
-  spawn: { x, z } }`. Peers/clients that verify the manifest can authenticate these host gameplay rules; `/worlds`
-  still exposes convenience fields for older clients, but the signed `manifest.gameplay` is the authoritative copy.
+  spawn: { x, z } }`. Peers/clients that verify the manifest can authenticate these host gameplay rules; the reference web client verifies
+  manifests with the shared framework before using `manifest.gameplay`, while `/worlds` still exposes convenience
+  fields for older clients; the signed copy is authoritative.
   Hosts remain free to change their own gameplay data by issuing a new signed manifest; it does not transfer across
   portals. See [HOSTING.md](HOSTING.md#host-authoritative-movement-and-collision). A manifest without `gameplay` stays
   valid for older hosts.

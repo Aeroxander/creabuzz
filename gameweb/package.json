@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.11",
+    "@creaton/game-framework": "file:../packages/game-framework",
     "@creaton/game-play": "file:../packages/game-play",
     "@fontsource-variable/geist": "^6.0.1",
     "@fontsource-variable/geist-mono": "^6.0.1",

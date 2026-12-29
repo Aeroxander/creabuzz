@@ -119,9 +119,13 @@ pnpm exec tsx src/cli.ts --port 4200
 Then open `http://localhost:3100/lab/world` (or `?host=http://127.0.0.1:4200&world=garden` to jump straight to a
 world). The page:
 
-- discovers the host's worlds from `/worlds`; for each world it prefers the signed `manifest.gameplay` descriptor
-  (`collision`, `boundsHalfExtent`, `playerRadius`, `interactionRange`, `spawn`) and falls back to the `/worlds`
-  convenience fields for older hosts (`gameplaySource` in the test hook), then joins the selected Colyseus shard;
+- discovers the host's worlds from `/worlds` and **verifies every manifest** with the shared framework (`verifyManifest`/
+  `manifestHash` from `@creaton/game-framework`): signature, expiry and server/world binding. Invalid/expired worlds
+  are dropped with a connection error, join refuses an unverified world, target discovery drops unverified target
+  worlds and `/directory` manifests are filtered to verified ones. For a verified world it prefers the signed
+  `manifest.gameplay` descriptor (`collision`, `boundsHalfExtent`, `playerRadius`, `interactionRange`, `spawn`) and
+  falls back to the `/worlds` convenience fields for older hosts (`gameplaySource` in the test hook), then joins the
+  selected Colyseus shard;
 - signs single-use kind-27000 player session proofs for joins, portal acceptance, exports, imports and the host-local
   social endpoints (purpose `social`);
 - renders in-range players as the skinned five-clip sprout and Garden plots with `one/game`; claims/crops appear only
@@ -163,7 +167,12 @@ Verified in Chromium with WebGPU:
   `self.y≈0.45`, the observer saw the remote `Jump` clip and landing, and the Garden observer replayed the actor's `Use`
   from the host action event. After switching `/lab/world` from absolute `move` targets to `walk` input intents and
   reading gameplay from the signed manifest, the whole browser suite (this integration run, the Garden button run and
-  the E-only loop) was rerun green; the test hook reported `gameplaySource: "manifest"`.
+  the E-only loop) was rerun green; the test hook reported `gameplaySource: "manifest"`, `manifestVerified: true` and
+  the verified manifest hash.
+- **Tampered-manifest run:** Playwright rewrote `manifest.gameplay.playerRadius`/`spawn` in the `/worlds` response.
+  `/lab/world` rejected both worlds (`manifest_bad_signature`), showed "This host advertises no verifiably signed
+  worlds", rendered no world tabs and never joined. The real-host runs above verified normally; a target host's
+  manifest also verified during portal travel.
 - **E-only Garden loop:** at spawn the prompt read `E — Claim plot` for plot-2; pressing E claim → plant → water showed
   the growing prompt (and an E press then surfaced `That turnip is still growing.`), waited for stage 3, then harvest.
   The observer saw the claim/crop state sync and the remote `Use` animation.
@@ -272,14 +281,14 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (69 total) and `one build` pass.
+  `play-*`; `one check`, `one test` (73 total, including 4 manifest-verification tests) and `one build` pass.
 
 The lab itself is solo and local (its `FarmModel`, NPC and A* grid are not the host's). The shared collision/controller
 and animation modules are integrated into `/lab/world` for prediction, host-enforced obstacles, avatars, authoritative
 jump, interpolated remotes, `walk` input intents, generic `player:action` events and proximity E interaction, and it
-consumes signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. Terrain slopes/steps/
-Jolt, host-side A* NPCs, browser-side manifest verification and disabling the legacy `move` command remain future work.
-The controller is flat-ground with a height seam.
+consumes verified signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. Terrain
+slopes/steps/Jolt, host-side A* NPCs, sharing the remaining session-proof/command-envelope helpers and disabling the
+legacy `move` command remain future work. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build
 

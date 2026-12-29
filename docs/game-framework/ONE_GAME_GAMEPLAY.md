@@ -74,6 +74,13 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   JSON. `/worlds` keeps the same convenience fields for older clients; `/lab/world` prefers `manifest.gameplay` and
   reports `gameplaySource: "manifest"` in its test hook. Gameplay data is not carried across portals — a target host
   enforces its own signed rules.
+- **Browser-side verification:** `/lab/world` now imports the shared framework (`@creaton/game-framework` linked via
+  Bun `file:`) and verifies every manifest from `/worlds` and `/directory`: signature, expiry, and server/world id
+  binding (`checkWorldManifest`). Worlds with invalid or expired manifests are dropped (`manifestVerified`, reason shown),
+  `/worlds` user-controlled labels are not trusted until verified, join refuses an unverified world, target discovery
+  drops unverified target worlds, and `/directory` entries are filtered to verified manifests. The world lab shows the
+  verified manifest hash; the debug hook reports `manifestVerified`, `manifestHash`, `manifestReason` and
+  `gameplaySource`. A tampered-`gameplay` browser run produced `manifest_bad_signature`, no world tabs and no join.
 - **Spawn:** worlds gain optional `spawn: { x, z }` (default 0,0, validated within bounds). New players created by join
   or a new-character soft import start there; existing saved positions are untouched. Spawn is signed in the manifest
   and advertised in `/worlds` for future client/preview use (the world lab still gets its position from the host).
@@ -142,6 +149,9 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
 - a Garden button regression run with two clients still synced claim → plant → water → harvest through the host,
   showed the `Use` animation on the claiming client, replayed `Use` on the observer's remote avatar and cleared the crop
   for the observer after harvest;
+- a **tampered-manifest run** (Playwright rewrote `manifest.gameplay.playerRadius`/`spawn` in `/worlds`) was rejected:
+  `manifest_bad_signature` for both worlds, no world tabs and no join; the real host's manifest verified and the suite
+  passed, including a target host whose manifest verified during portal travel;
 - the cross-host portal flow still worked: the client exported, signed consent, consumed the ticket on a second host,
   imported the soft profile and joined the target Garden with the sprout avatar;
 - after switching `/lab/world` to `walk` input intents, the whole two-client browser suite was rerun green: collision/
@@ -155,8 +165,9 @@ Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-av
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
-4 additional smoke tests (`pnpm --filter @creaton/game-play test`), framework **37** (36 + manifest gameplay signature
-coverage), SDK **15** (14 + gameplay pass-through) and the host has **63 tests** (42 existing + 7 collision/config/`/worlds`
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **73** (69 + 4 browser manifest-verification
+unit tests), framework **37** (36 + manifest gameplay signature coverage), SDK **15** (14 + gameplay pass-through) and the
+host has **63 tests** (42 existing + 7 collision/config/`/worlds`
 + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror tests; Garden/runtime event assertions
 cover `data.from`, generic `player:action` and duplicate suppression). `one check` reports 0 errors and `one build` passes.
 
@@ -189,8 +200,9 @@ Idle).
   interaction range and spawn are carried in the signed manifest `gameplay` descriptor (with `/worlds` fallback).
   Still missing: disabling/gating the legacy absolute `move` command (kept for compatibility), the lab's `FarmModel`
   as host Garden, and NPCs in the host. Gameplay data does not travel through portals; the target host enforces its own
-  signed rules. The world lab reads `manifest.gameplay` but does not itself verify manifest signatures yet (verification
-  lives in framework/host trust paths). Vertical simulation is flat-ground with the shared constants; the client still
+  signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; it still
+  constructs session proofs/command envelopes in app code rather than a shared browser protocol module (only manifest
+  verification is shared so far). Vertical simulation is flat-ground with the shared constants; the client still
   predicts locally and the host remains the acceptance boundary.
 - **Flat ground only.** `groundHeight` is a seam and can raise/lower the landing plane, but there are no ramps, slopes,
   steps, stairs, heightfields, moving platforms or kinematic rigid bodies. The controller is 2D ground-plane movement
@@ -209,10 +221,10 @@ Idle).
 
 ## Next steps
 
-1. **Harden the transport.** Gate or deprecate the legacy absolute `move` command once no old clients remain, and add
-   browser-side manifest-signature verification (the world lab currently trusts the connected host's manifest without
-   verifying it). Decide whether gameplay descriptors should influence portal acceptance/trust beyond each host's own
-   rules.
+1. **Harden the transport.** Gate or deprecate the legacy absolute `move` command once no old clients remain, and
+   decide whether gameplay descriptors should influence portal acceptance/trust beyond each host's own rules. Share the
+   remaining browser protocol/auth helpers (session-proof construction and command envelopes) through a browser-safe
+   framework subpath instead of app-local copies.
 2. **Controller depth.** Ramps/steps/height, slopes and moving obstacles; retest `one/game/physics` after One upgrades;
    add falling/step-up logic and server/client reconciliation tests.
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
@@ -237,7 +249,7 @@ pnpm --filter @creaton/world-rooms test        # 63 tests, incl. collision/confi
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 69 tests, including the 55 gameplay tests
+~/.local/bin/one test          # 73 tests, including the 55 gameplay + 4 manifest-verification tests
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

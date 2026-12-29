@@ -251,8 +251,8 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    prompt for the nearest in-range plot; generic `player:action` events now drive remote `Use`. `/lab/play` remains the
    solo Sprout Hollow lab (A* NPC, local farm loop). `/lab/world` now sends host-simulated `walk` input intents (the
    legacy absolute `move` remains for compatibility) and manifest gameplay data (collision/bounds/radius/interaction
-   range/spawn) is signed in each world manifest. Next: browser-side manifest verification, gating legacy `move`, and
-   wiring the lab farm/A* NPCs to host gameplay. The controller is flat-ground today. Keep Godot as a single-client
+   range/spawn) is signed in each world manifest. Next: gating legacy `move`, sharing the remaining browser session-proof/command helpers, and
+   wiring the lab farm/A* NPCs to host gameplay; browser manifest verification is now in place. The controller is flat-ground today. Keep Godot as a single-client
    pivot decision, not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow

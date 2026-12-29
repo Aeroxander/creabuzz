@@ -15,6 +15,7 @@ import { nameOf, useProfiles } from "../../lib/profiles";
 import { buildPlayerSessionProof, buildPortalConsentEvent, ensureLabPubkey, randomNonce } from "./world-auth";
 import { useFriends } from "./use-friends";
 import { WorldSocialPanel } from "./WorldSocialPanel";
+import { checkWorldManifest, gameplayFromManifest, type GameplayManifestData } from "./world-manifest";
 
 /**
  * Reference client for the Creaton world protocol. It is intentionally world-agnostic: the host advertises worlds,
@@ -76,16 +77,11 @@ interface WorldInfo {
   playerRadius?: number;
   interactionRange?: number | null;
   spawn?: { x: number; z: number };
-}
-
-/** Signed gameplay descriptor carried in `manifest.gameplay` by the reference host (schema v1). */
-interface GameplayManifestData {
-  schema: "creaton.gameplay.v1";
-  collision?: { boxes?: BoxCollider[]; circles?: CircleCollider[] };
-  boundsHalfExtent?: number;
-  playerRadius?: number;
-  interactionRange?: number | null;
-  spawn?: { x: number; z: number };
+  /** Browser-side manifest verification result (signed/expiry/server/world binding). */
+  manifestVerified?: boolean;
+  /** Manifest hash when verification succeeded. */
+  verifiedManifestHash?: string;
+  manifestReason?: string;
 }
 
 interface DirectoryWorld {
@@ -94,6 +90,7 @@ interface DirectoryWorld {
   kind?: string;
   url: string;
   serverId: string;
+  manifest?: unknown;
 }
 
 interface DirectoryHost {
@@ -160,11 +157,33 @@ function clampNumber(value: number, min: number, max: number): number {
 
 /** Read the signed gameplay descriptor from a world manifest; null for older hosts or unknown schemas. */
 function gameplayFor(worldInfo: WorldInfo): GameplayManifestData | null {
-  const manifest = worldInfo.manifest;
-  const raw = manifest && typeof manifest === "object" ? (manifest as { gameplay?: unknown }).gameplay : undefined;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const gameplay = raw as Partial<GameplayManifestData>;
-  return gameplay.schema === "creaton.gameplay.v1" ? (gameplay as GameplayManifestData) : null;
+  if (worldInfo.manifestVerified !== true) return null;
+  return gameplayFromManifest(worldInfo.manifest);
+}
+
+/** Verify every manifest returned by a host's `/worlds`; keep only valid worlds and report failures. */
+function verifyWorldList(
+  list: WorldInfo[],
+  serverId?: string,
+): { valid: WorldInfo[]; invalid: Array<{ worldId: string; reason: string }> } {
+  const valid: WorldInfo[] = [];
+  const invalid: Array<{ worldId: string; reason: string }> = [];
+  for (const world of list) {
+    const check = checkWorldManifest(world.manifest, {
+      ...(serverId === undefined ? {} : { serverId }),
+      worldId: world.worldId,
+    });
+    if (check.ok) {
+      valid.push({
+        ...world,
+        manifestVerified: true,
+        ...(check.hash === undefined ? {} : { verifiedManifestHash: check.hash }),
+      });
+    } else {
+      invalid.push({ worldId: typeof world.worldId === "string" ? world.worldId : "unknown", reason: check.reason ?? "manifest_invalid" });
+    }
+  }
+  return { valid, invalid };
 }
 
 /** Build the same XZ collision world on the client that the host enforces for this world. */
@@ -417,10 +436,20 @@ export function OneGameWorldLab() {
         if (!response.ok) throw new Error(`host answered HTTP ${response.status}`);
         const payload = (await response.json()) as { serverId?: string; worlds?: WorldInfo[] };
         if (cancelled) return;
-        const list = Array.isArray(payload.worlds) ? payload.worlds : [];
-        const manifestServerId = list[0]?.manifest?.serverId;
-        setHostServerId(payload.serverId ?? (typeof manifestServerId === "string" ? manifestServerId : null));
+        const rawList = Array.isArray(payload.worlds) ? payload.worlds : [];
+        const manifestServerId = rawList[0]?.manifest?.serverId;
+        const serverId = payload.serverId ?? (typeof manifestServerId === "string" ? manifestServerId : null);
+        const verified = verifyWorldList(rawList, serverId ?? undefined);
+        const list = verified.valid;
+        setHostServerId(serverId);
         setWorlds(list);
+        if (verified.invalid.length > 0) {
+          setConnectionError(
+            `Ignored ${verified.invalid.length} world(s) whose signed manifest failed verification (${verified.invalid
+              .map((entry) => `${entry.worldId}: ${entry.reason}`)
+              .join(", ")}).`,
+          );
+        }
         setSelectedWorldId((previous) => {
           const pending = pendingWorldRef.current;
           if (pending && list.some((world) => world.worldId === pending)) {
@@ -431,7 +460,11 @@ export function OneGameWorldLab() {
           return (wantedWorld && list.some((world) => world.worldId === wantedWorld) ? wantedWorld : list[0]?.worldId) ?? null;
         });
         if (wantedWorld !== null) queryWorldRef.current = null;
-        if (list.length === 0) setStatus("This host advertises no worlds");
+        if (list.length === 0) {
+          setStatus(
+            verified.invalid.length > 0 ? "This host advertises no verifiably signed worlds" : "This host advertises no worlds",
+          );
+        }
       } catch (error) {
         if (cancelled) return;
         setWorlds([]);
@@ -457,7 +490,21 @@ export function OneGameWorldLab() {
         const response = await fetch(`${hostUrl}/directory`, { cache: "no-store" });
         if (!response.ok) return;
         const payload = (await response.json()) as { hosts?: DirectoryHost[] };
-        if (!cancelled) setDirectoryHosts(Array.isArray(payload.hosts) ? payload.hosts : []);
+        const hosts = Array.isArray(payload.hosts) ? payload.hosts : [];
+        const verifiedHosts: DirectoryHost[] = [];
+        for (const host of hosts) {
+          const manifests = Array.isArray(host.manifests) ? host.manifests : [];
+          const validManifests = manifests.filter((manifest) => {
+            const worldId =
+              manifest && typeof manifest === "object" ? (manifest as { worldId?: unknown }).worldId : undefined;
+            return (
+              typeof worldId === "string" &&
+              checkWorldManifest(manifest.manifest, { serverId: host.serverId, worldId }).ok
+            );
+          });
+          if (validManifests.length > 0) verifiedHosts.push({ ...host, manifests: validManifests });
+        }
+        if (!cancelled) setDirectoryHosts(verifiedHosts);
       } catch {
         if (!cancelled) setDirectoryHosts([]);
       }
@@ -487,6 +534,13 @@ export function OneGameWorldLab() {
   // same collision world, and the accepted position reconciles back from `world:interest.self`.
   useEffect(() => {
     if (!activeWorld || !playerPubkey || !hostServerId || avatarAssets === "loading") return;
+    if (activeWorld.manifestVerified !== true) {
+      setStatus("Refusing to join: manifest verification failed");
+      setConnectionError(
+        `Manifest for ${activeWorld.worldId} did not verify (${activeWorld.manifestReason ?? "unknown reason"}).`,
+      );
+      return;
+    }
     let cancelled = false;
     let room: ColyseusRoom | null = null;
     const avatarSet = avatarAssets === "failed" ? null : avatarAssets;
@@ -870,6 +924,9 @@ export function OneGameWorldLab() {
       focus: interactFocusRef.current,
       interactionRange,
       gameplaySource: worldGameplay ? "manifest" : "worlds",
+      manifestVerified: activeWorld.manifestVerified === true,
+      manifestHash: activeWorld.verifiedManifestHash ?? null,
+      manifestReason: activeWorld.manifestReason ?? null,
       spawn: worldGameplay?.spawn ?? activeWorld.spawn ?? null,
       camera: { yaw: orbit.yaw, pitch: orbit.pitch, radius: orbit.radius },
     });
@@ -1096,10 +1153,23 @@ export function OneGameWorldLab() {
       const response = await fetch(`${normalized}/worlds`, { cache: "no-store" });
       if (!response.ok) throw new Error(`target host answered HTTP ${response.status}`);
       const payload = (await response.json()) as { serverId?: string; worlds?: WorldInfo[] };
-      const list = Array.isArray(payload.worlds) ? payload.worlds : [];
-      if (list.length === 0) throw new Error("Target host advertises no worlds.");
-      const manifestServerId = list[0]?.manifest?.serverId;
-      setTargetHostServerId(payload.serverId ?? (typeof manifestServerId === "string" ? manifestServerId : null));
+      const rawList = Array.isArray(payload.worlds) ? payload.worlds : [];
+      if (rawList.length === 0) throw new Error("Target host advertises no worlds.");
+      const manifestServerId = rawList[0]?.manifest?.serverId;
+      const serverId = payload.serverId ?? (typeof manifestServerId === "string" ? manifestServerId : null);
+      const verified = verifyWorldList(rawList, serverId ?? undefined);
+      const list = verified.valid;
+      if (list.length === 0) {
+        throw new Error(
+          `Target host advertised no verifiably signed worlds (${verified.invalid
+            .map((entry) => `${entry.worldId}: ${entry.reason}`)
+            .join(", ")}).`,
+        );
+      }
+      if (verified.invalid.length > 0) {
+        console.warn("world lab: ignored target worlds with invalid manifests", verified.invalid);
+      }
+      setTargetHostServerId(serverId);
       setTargetWorlds(list);
       const preferred = preferredWorldId ? list.find((world) => world.worldId === preferredWorldId) : undefined;
       setTargetWorldId(preferred?.worldId ?? list.find((world) => world.worldId !== activeWorld?.worldId)?.worldId ?? list[0]!.worldId);
@@ -1120,6 +1190,10 @@ export function OneGameWorldLab() {
     }
     if (!targetWorld || !targetHostUrl || !targetHostServerId) {
       setTravelError("Choose a target host and world first.");
+      return;
+    }
+    if (targetWorld.manifestVerified !== true) {
+      setTravelError("Refusing to travel: the target manifest did not verify.");
       return;
     }
     const sourceHost = hostUrl;
@@ -1300,7 +1374,11 @@ export function OneGameWorldLab() {
           <p className="mt-2 font-mono text-xs text-mint-ink" data-testid="world-lab-status">
             {status}
           </p>
-          {connectionError ? <p className="mt-1 text-xs text-danger">{connectionError}</p> : null}
+          {connectionError ? (
+            <p className="mt-1 text-xs text-danger" data-testid="world-lab-connection-error">
+              {connectionError}
+            </p>
+          ) : null}
           {identityError ? (
             <p className="mt-1 text-xs text-danger" data-testid="world-lab-identity-error">
               {identityError}
@@ -1363,6 +1441,13 @@ export function OneGameWorldLab() {
             ))}
             {worlds.length === 0 ? <span className="text-xs text-muted">No worlds loaded.</span> : null}
           </div>
+          {activeWorld ? (
+            <p className="mt-2 font-mono text-2xs text-muted" data-testid="world-lab-manifest">
+              {activeWorld.manifestVerified
+                ? `Signed manifest verified · ${(activeWorld.verifiedManifestHash ?? "").slice(0, 24)}…`
+                : `Manifest not verified · ${activeWorld.manifestReason ?? "unknown"}`}
+            </p>
+          ) : null}
         </section>
 
         <section className="glass rounded-2xl p-4" data-testid="world-lab-travel">

@@ -198,6 +198,10 @@ Before shipping any token, item, currency or redeemable thing:
   not carry gameplay data; each host enforces its own signed rules. Remote avatars infer Walk/Run/Jump from interest
   samples plus interpolation; host tick rate bounds update frequency. Vertical state is ephemeral and flat-ground only.
   Do not treat client-side prediction/animation as anti-cheat evidence.
+- The `/lab/world` browser client now verifies manifest signatures, expiry and server/world binding before using
+  `manifest.gameplay`; tampered/expired worlds are dropped and unverified joins/targets refused. Remaining browser
+  cleanup: session-proof construction and command envelopes still live in app code rather than a shared browser
+  protocol module.
 - Add automatic manifest refresh/rotation with a rotation record and old-key trust window.
 - Kind-37025 relay ingest/scope/publication and host `offerRelayUrls`/`directoryRelayUrls` are implemented in the repo;
   production relays still need redeployment, and global ranking/moderation of offers is not built. Relay-discovered
