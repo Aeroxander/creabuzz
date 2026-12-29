@@ -261,6 +261,9 @@ interface QuestView {
   /** Host-clock deadline / remaining seconds; present only for active timed quests. */
   expiresAt?: number;
   remainingSeconds?: number;
+  /** Sequential quest progress: 1-based current hand-in and total hand-ins; active rows only. */
+  step?: number;
+  stepCount?: number;
   status: "active" | "done";
   reward: { items: Record<string, number>; energy: number | null; coins?: number };
 }
@@ -541,7 +544,9 @@ function describeEvent(event: any): ChatLine | null {
           ? `completed “${title}”`
           : data.status === "expired"
             ? `expired “${title}”`
-            : `accepted “${title}”`,
+            : data.status === "progress"
+              ? `advanced “${title}” (${data.step ?? "?"}/${data.stepCount ?? "?"})`
+              : `accepted “${title}”`,
     };
   }
   if (event?.type === "trade") {
@@ -572,6 +577,13 @@ function questRewardText(quest: QuestView): string {
   if (typeof quest.reward.coins === "number") parts.push(`${quest.reward.coins} coins`);
   if (typeof quest.reward.energy === "number") parts.push(`+${quest.reward.energy} energy`);
   return parts.length > 0 ? parts.join(", ") : "none";
+}
+
+/** Step prefix for an active sequential quest (host-computed current step). */
+function questStepText(quest: QuestView): string {
+  return typeof quest.step === "number" && typeof quest.stepCount === "number"
+    ? `Step ${quest.step}/${quest.stepCount} · `
+    : "";
 }
 
 /** Countdown suffix for an active timed quest (host-computed remaining seconds). */
@@ -2753,7 +2765,8 @@ export function OneGameWorldLab() {
                       {questRepeatableMark(quest)}
                       <span className="text-muted">
                         {" "}
-                        — {questNeedsText(quest)} · reward {questRewardText(quest)}
+                        — {questStepText(quest)}
+                        {questNeedsText(quest)} · reward {questRewardText(quest)}
                         {questTimerText(quest)}
                       </span>
                     </>

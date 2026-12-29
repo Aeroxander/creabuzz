@@ -225,13 +225,15 @@ world). The page:
   for multi-objective hosts (the row's `items` array; each `have` is capped at its `count`), and completed quests read
   `✓ Title`; repeatable quests (host rows with `repeatable: true`) append a `↻` marker after the title in both active and
   done states; active timed quests (host rows with `expiresAt`/`remainingSeconds`) append a countdown such as
-  `· 6s left` using `Math.ceil(remainingSeconds)`, and expiry removes the row when the host drops the quest. Expiry
-  events render `expired “<title>”` in chat. Quest accept/complete broadcast events add chat lines
-  (`<player> accepted “<title>”` / `completed “<title>”`), and the debug hook exposes `quests` (either row shape,
-  including `repeatable`/timer fields when set). Reward text includes `N coins` when the host sends `reward.coins`
+  `· 6s left` using `Math.ceil(remainingSeconds)`, and expiry removes the row when the host drops the quest. Active
+  sequential quests (host rows with `step`/`stepCount`) prefix the need with `Step N/M · ` and render the host's current
+  step need (single-item or `items[]`), and progress events render `advanced “<title>” (n/m)` in chat. Expiry events
+  render `expired “<title>”` in chat. Quest accept/complete broadcast events add chat lines (`<player> accepted
+  “<title>”` / `completed “<title>”`), and the debug hook exposes `quests` (either row shape, including `repeatable`,
+  timer and `step`/`stepCount` fields when set). Reward text includes `N coins` when the host sends `reward.coins`
   (coin-configured quests only). Hosts without quest config omit the field, so the tracker stays hidden; the client only
-  displays quest state — all validation, timers/expiry, inventory/energy/coin changes, all-or-nothing multi-item
-  consumption and persistence happen host-side;
+  displays quest state — all validation, timers/expiry, step progress, inventory/energy/coin changes, all-or-nothing
+  multi-item consumption and persistence happen host-side;
 - shows a **coin balance** (`world-lab-coins`, e.g. `Coins 4`) when the host sends `world:interest.self.coins`; only
   coin-configured worlds include it (the demo is coin-free, so no line renders). The debug hook exposes `coins`
   (`number | null`), and the client never prices trades or changes balances;
@@ -362,6 +364,18 @@ Verified in Chromium with WebGPU:
   `expiresAt`); farming and handing in before the new deadline completed it (`✓ Mira's Turnip Run ↻`, carrot ×1, chat
   completed) and the done row carried no `expiresAt`/`remainingSeconds`. Screenshot:
   `docs/game-framework/images/one-game-world-lab-quest-timed.png`.
+- **Sequential quest:** in a Garden with a repeatable `homestead-errand` (`steps`: turnip ×1, then carrot + turnip;
+  final `need`: tomato ×1 → carrot ×2; grow 2 s, energy 60/50, costs 1/1/1), accepting showed the active row with
+  `step: 1, stepCount: 3`, `turnip 0/1`, and tracker `Mira's Homestead Errand ↻ — Step 1/3 · turnip 0/1 · reward carrot
+  ×2`. Farming a carrot first and trying to hand in was refused with `You don't have everything for that errand yet.`
+  (quest stayed active at step 1, inventory `{carrot:1}`, node `greet`). Handing in a turnip advanced to `step: 2` with
+  `items: [carrot 1/1, turnip 0/1]`, inventory `{carrot:1}` (no reward), energy 44, chat
+  `advanced “Mira's Homestead Errand” (1/3)` and tracker `Step 2/3 · carrot 1/1 · turnip 0/1 · reward carrot ×2`.
+  Farming the second turnip and handing in carrot + turnip advanced to `step: 3` (`tomato 0/1`, inventory empty,
+  energy unchanged, chat `(2/3)`); an empty final hand-in was refused without mutation. After farming a tomato, the
+  final hand-in completed (`✓ Mira's Homestead Errand ↻`, inventory `{carrot:2}`, energy 38, chat completed) and the
+  done row had no `step`/`stepCount`. Offer → accept re-activated it at `Step 1/3 · turnip 0/1` with carrot 2 kept.
+  Screenshot: `docs/game-framework/images/one-game-world-lab-quest-steps.png`.
 - **Choice filtering:** in a Garden with `filterDialogueChoices: true` and repeatable `turnip-run` (tree nodes greet
   [offer, handin, bye], errand [accept, decline], accepted [handin, later]), the fresh `greet` returned only
   `['offer','bye']` with **no** hand-in button in the DOM; `errand` returned `['accept','decline']`; `accepted` without a
@@ -714,7 +728,8 @@ all-or-nothing) and one optional prerequisite (same- or cross-NPC chains, acycli
 choice filtering locked accepts fail with `quest_locked`). Repeatable quests can be re-accepted after done and completed
 again for fresh rewards (`repeatable: true`, `↻` marker); multi-objective rows render `items` in the tracker; hosts with
 `filterDialogueChoices` hide unusable quest choices from the buttons (the demo does); timed quests show a countdown and
-expire with an `expired` chat line; there are no sequential steps or a quest log/history beyond active/done rows. Tool ownership is permanent and
+expire with an `expired` chat line; sequential quests render `Step N/M · ` for the host's current hand-in and chat
+`advanced “<title>” (n/m)`; there is no per-step reward/dialogue or a quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
 trades at NPCs (Pip sells the Watering Can and Sickle and exchanges turnips for carrots, each with a per-player stock
 limit persisted host-side), with optional host-local coins (coin-priced trades and quest coin rewards, persisted
@@ -731,7 +746,7 @@ dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
-auto-watering, crop pests (freeze/clear/harvest-block), branching dialogue with choice filtering, fetch quests (including multi-objective needs, repeatable and timed quests with countdown/expiry), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
+auto-watering, crop pests (freeze/clear/harvest-block), branching dialogue with choice filtering, fetch quests (including multi-objective needs, repeatable, timed and sequential quests with countdown/expiry and ordered hand-ins), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
 switching, stock-limited NPC barter/coin trades, optional coins HUD, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are

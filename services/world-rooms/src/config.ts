@@ -625,6 +625,16 @@ export interface NpcQuestRequirementDefinition {
 }
 
 /**
+ * One intermediate hand-in of an NPC quest. The player must hand this in
+ * before the quest's final `need` and reward are reached. Unknown fields are
+ * dropped on resolve.
+ */
+export interface NpcQuestStepDefinition {
+  /** Inventory the player must hand in for this step. */
+  need: NpcQuestNeedDefinition;
+}
+
+/**
  * One host-configured NPC quest. Quests are host-local: they never enter the
  * signed manifest, soft exports/imports or portal payloads. Unknown fields are
  * dropped on resolve.
@@ -634,8 +644,14 @@ export interface NpcQuestDefinition {
   id: string;
   /** Display title shown to clients; trimmed, 1..60 characters. */
   title: string;
-  /** Inventory the player must hand in. */
+  /** Final inventory the player must hand in to complete the quest and earn its reward. */
   need: NpcQuestNeedDefinition;
+  /**
+   * Optional ordered intermediate hand-ins, each completed one at a time before
+   * the final `need`. Must contain 1..7 entries; omitting it keeps the quest a
+   * single hand-in. Intermediate hand-ins grant no reward and keep any timer.
+   */
+  steps?: NpcQuestStepDefinition[];
   /** Item, energy and/or tool reward granted on completion. */
   reward: NpcQuestRewardDefinition;
   /**
@@ -689,11 +705,19 @@ export interface ResolvedNpcQuestRequirement {
   questId: string;
 }
 
+/** One normalized intermediate quest hand-in. */
+export interface ResolvedNpcQuestStep {
+  need: ResolvedNpcQuestNeed;
+}
+
 /** Normalized NPC quest with trimmed fields and resolved reward defaults. */
 export interface ResolvedNpcQuest {
   id: string;
   title: string;
+  /** Final hand-in requirement; completed after every configured `steps` entry. */
   need: ResolvedNpcQuestNeed;
+  /** Ordered intermediate hand-ins; present only when the input quest configured `steps`. */
+  steps?: ResolvedNpcQuestStep[];
   reward: ResolvedNpcQuestReward;
   /** Whether a `done` status may be re-accepted to repeat the quest. */
   repeatable: boolean;
@@ -1293,6 +1317,8 @@ export const MAX_QUEST_ITEM_LENGTH = 32;
 export const MAX_QUEST_COUNT = 1000;
 /** Upper bound on distinct required item entries in one NPC quest need. */
 export const MAX_QUEST_NEED_ITEMS = 4;
+/** Upper bound on intermediate hand-ins configured on one NPC quest. */
+export const MAX_QUEST_STEPS = 7;
 /** Upper bound on a quest prerequisite's `npcId` and `questId`, in characters after trimming. */
 export const MAX_QUEST_REQUIREMENT_ID_LENGTH = 32;
 /** Upper bound on distinct item entries in one NPC quest reward. */
@@ -2766,12 +2792,12 @@ function resolveNpcDialogueTree(id: string, raw: unknown): ResolvedNpcDialogueTr
 
 /**
  * Validate and normalize one NPC's optional quests. Only `id`/`title`/`need`/
- * `reward`/`requires`/`repeatable`/`timeLimitSeconds` are copied, so unknown
- * fields never reach the runtime. Energy rewards are accepted only when the
- * world's Garden enables energy, tool rewards only when the world configures
- * tools (`toolIds`) and coin rewards only when the world configures `coins`.
- * All failures start with `world-host: npc "<id>" quests ...` so an operator
- * can find both the actor and the feature.
+ * `steps`/`reward`/`requires`/`repeatable`/`timeLimitSeconds` are copied, so
+ * unknown fields never reach the runtime. Energy rewards are accepted only
+ * when the world's Garden enables energy, tool rewards only when the world
+ * configures tools (`toolIds`) and coin rewards only when the world configures
+ * `coins`. All failures start with `world-host: npc "<id>" quests ...` so an
+ * operator can find both the actor and the feature.
  */
 function resolveNpcQuests(
   id: string,
@@ -2807,49 +2833,25 @@ function resolveNpcQuests(
       throw new Error(`world-host: ${label}.title must be at most ${MAX_QUEST_TITLE_LENGTH} characters`);
     }
 
-    const rawNeed = rawQuest.need;
-    if (!isRecord(rawNeed)) throw new Error(`world-host: ${label}.need must be an object`);
-    // A need is either the legacy `{ item, count }` form or the multi-stack
-    // `{ items }` form. Supplying both is ambiguous, and supplying neither
-    // leaves nothing to hand in, so both are rejected before any field checks.
-    const hasItems = rawNeed.items !== undefined;
-    const hasLegacy = rawNeed.item !== undefined || rawNeed.count !== undefined;
-    if (hasItems && hasLegacy) {
-      throw new Error(`world-host: ${label}.need must not combine item/count with items`);
-    }
-    if (!hasItems && !hasLegacy) {
-      throw new Error(`world-host: ${label}.need must supply item/count or items`);
-    }
-    let need: ResolvedNpcQuestNeed;
-    if (hasItems) {
-      need = {
-        items: resolveItemStacks(
-          rawNeed.items,
-          `world-host: ${label}.need.items`,
-          MAX_QUEST_NEED_ITEMS,
-          MAX_QUEST_COUNT,
-          MAX_QUEST_ITEM_LENGTH,
-        ),
-      };
-    } else {
-      if (typeof rawNeed.item !== "string") {
-        throw new Error(`world-host: ${label}.need.item must be a non-empty string`);
+    const need = resolveNpcQuestNeed(rawQuest.need, `${label}.need`);
+
+    // Intermediate hand-ins are optional and ordered; they run one at a time
+    // before the final `need`. Unknown step fields are dropped because only
+    // `need` is read.
+    let steps: ResolvedNpcQuestStep[] | undefined;
+    if (rawQuest.steps !== undefined) {
+      const rawSteps = rawQuest.steps;
+      if (!Array.isArray(rawSteps)) throw new Error(`world-host: ${label}.steps must be an array`);
+      if (rawSteps.length < 1 || rawSteps.length > MAX_QUEST_STEPS) {
+        throw new Error(
+          `world-host: ${label}.steps must contain between 1 and ${MAX_QUEST_STEPS} entries`,
+        );
       }
-      const item = rawNeed.item.trim();
-      if (item.length === 0) throw new Error(`world-host: ${label}.need.item must be a non-empty string`);
-      if (item.length > MAX_QUEST_ITEM_LENGTH) {
-        throw new Error(`world-host: ${label}.need.item must be at most ${MAX_QUEST_ITEM_LENGTH} characters`);
-      }
-      if (
-        typeof rawNeed.count !== "number" ||
-        !Number.isFinite(rawNeed.count) ||
-        !Number.isInteger(rawNeed.count) ||
-        rawNeed.count < 1 ||
-        rawNeed.count > MAX_QUEST_COUNT
-      ) {
-        throw new Error(`world-host: ${label}.need.count must be an integer between 1 and ${MAX_QUEST_COUNT}`);
-      }
-      need = { items: [{ item, count: rawNeed.count }] };
+      steps = rawSteps.map((rawStep, stepIndex): ResolvedNpcQuestStep => {
+        const stepLabel = `${label}.steps[${stepIndex}]`;
+        if (!isRecord(rawStep)) throw new Error(`world-host: ${stepLabel} must be an object`);
+        return { need: resolveNpcQuestNeed(rawStep.need, `${stepLabel}.need`) };
+      });
     }
 
     const rawReward = rawQuest.reward;
@@ -3034,6 +3036,7 @@ function resolveNpcQuests(
       id: questId,
       title,
       need,
+      ...(steps === undefined ? {} : { steps }),
       reward: {
         items,
         energy: rewardEnergy,
@@ -3045,6 +3048,55 @@ function resolveNpcQuests(
       ...(requires === undefined ? {} : { requires }),
     };
   });
+}
+
+/**
+ * Validate and normalize one quest hand-in need. A need is either the legacy
+ * `{ item, count }` form or the multi-stack `{ items }` form; supplying both
+ * is ambiguous and supplying neither leaves nothing to hand in, so both are
+ * rejected before any field checks. The label names the need itself (for
+ * example `...quests[0].need` or `...quests[0].steps[1].need`) so quest and
+ * step errors share the same wording. Unknown fields are never copied.
+ */
+function resolveNpcQuestNeed(rawNeed: unknown, label: string): ResolvedNpcQuestNeed {
+  if (!isRecord(rawNeed)) throw new Error(`world-host: ${label} must be an object`);
+  const hasItems = rawNeed.items !== undefined;
+  const hasLegacy = rawNeed.item !== undefined || rawNeed.count !== undefined;
+  if (hasItems && hasLegacy) {
+    throw new Error(`world-host: ${label} must not combine item/count with items`);
+  }
+  if (!hasItems && !hasLegacy) {
+    throw new Error(`world-host: ${label} must supply item/count or items`);
+  }
+  if (hasItems) {
+    return {
+      items: resolveItemStacks(
+        rawNeed.items,
+        `world-host: ${label}.items`,
+        MAX_QUEST_NEED_ITEMS,
+        MAX_QUEST_COUNT,
+        MAX_QUEST_ITEM_LENGTH,
+      ),
+    };
+  }
+  if (typeof rawNeed.item !== "string") {
+    throw new Error(`world-host: ${label}.item must be a non-empty string`);
+  }
+  const item = rawNeed.item.trim();
+  if (item.length === 0) throw new Error(`world-host: ${label}.item must be a non-empty string`);
+  if (item.length > MAX_QUEST_ITEM_LENGTH) {
+    throw new Error(`world-host: ${label}.item must be at most ${MAX_QUEST_ITEM_LENGTH} characters`);
+  }
+  if (
+    typeof rawNeed.count !== "number" ||
+    !Number.isFinite(rawNeed.count) ||
+    !Number.isInteger(rawNeed.count) ||
+    rawNeed.count < 1 ||
+    rawNeed.count > MAX_QUEST_COUNT
+  ) {
+    throw new Error(`world-host: ${label}.count must be an integer between 1 and ${MAX_QUEST_COUNT}`);
+  }
+  return { items: [{ item, count: rawNeed.count }] };
 }
 
 /**

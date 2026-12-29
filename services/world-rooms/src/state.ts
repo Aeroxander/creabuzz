@@ -23,6 +23,9 @@ export const SAVE_FORMAT_VERSION = 2;
 /** Upper bound for a persisted quest acceptance host-clock timestamp (Unix seconds). */
 export const MAX_QUEST_ACCEPTED_AT = 1e15;
 
+/** Upper bound for a persisted count of completed intermediate quest steps. */
+export const MAX_QUEST_STEP = 7;
+
 /** Lifecycle of one player's NPC quest: accepted and hand-in pending, or completed. */
 export type QuestStatus = "active" | "done";
 
@@ -31,6 +34,9 @@ export type StoredPlayerQuests = Record<string, Record<string, QuestStatus>>;
 
 /** Per-player timed quest acceptance times keyed by NPC id, then quest id. Host-local only. */
 export type StoredPlayerQuestAcceptedAt = Record<string, Record<string, number>>;
+
+/** Per-player intermediate quest step counts keyed by NPC id, then quest id. Host-local only. */
+export type StoredPlayerQuestSteps = Record<string, Record<string, number>>;
 
 /** Per-player completed trade counts keyed by NPC id, then trade id. Host-local only. */
 export type StoredPlayerTradeCounts = Record<string, Record<string, number>>;
@@ -55,6 +61,13 @@ export interface StoredPlayer {
    * exports/imports or portal payloads.
    */
   quests?: StoredPlayerQuests;
+  /**
+   * Host-local count of completed intermediate quest steps keyed by NPC id,
+   * then quest id (0..MAX_QUEST_STEP). Absent until the player first completes
+   * an intermediate step; never part of portable soft state, soft
+   * exports/imports or portal payloads.
+   */
+  questSteps?: StoredPlayerQuestSteps;
   /**
    * Host-local host-clock epoch seconds when each active timed quest was
    * accepted, keyed by NPC id, then quest id. Absent until the player first
@@ -198,6 +211,11 @@ function isUnixSeconds(value: unknown): value is number {
 /** Whether a value is a valid host-clock quest acceptance timestamp. */
 export function isValidQuestAcceptedAt(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_QUEST_ACCEPTED_AT;
+}
+
+/** Whether a value is a valid count of completed intermediate quest steps. */
+function isValidQuestStep(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_QUEST_STEP;
 }
 
 function isJsonValue(value: unknown, ancestors: Set<object> = new Set()): value is JsonValue {
@@ -358,6 +376,20 @@ export function validateWorldSave(value: unknown): value is WorldSave {
         for (const [questId, acceptedAt] of Object.entries(npcTimers)) {
           if (!isNonEmptyString(questId)) return false;
           if (!isValidQuestAcceptedAt(acceptedAt)) return false;
+        }
+      }
+    }
+    // Completed intermediate quest steps are host-local and optional so old
+    // saves without them still load; a present value must be a plain
+    // npcId -> questId -> integer count map bounded by MAX_QUEST_STEP. Empty
+    // maps are valid.
+    if (player.questSteps !== undefined) {
+      if (!isPlainObject(player.questSteps)) return false;
+      for (const [npcId, npcSteps] of Object.entries(player.questSteps)) {
+        if (!isNonEmptyString(npcId) || !isPlainObject(npcSteps)) return false;
+        for (const [questId, step] of Object.entries(npcSteps)) {
+          if (!isNonEmptyString(questId)) return false;
+          if (!isValidQuestStep(step)) return false;
         }
       }
     }
@@ -605,6 +637,60 @@ export function deleteStoredQuestAcceptedAt(player: StoredPlayer, npcId: string,
   if (Object.keys(timers).length === 0) delete player.questAcceptedAt;
 }
 
+/** Read one player's completed intermediate quest-step count without creating any state. */
+export function getStoredQuestStep(
+  player: StoredPlayer,
+  npcId: string,
+  questId: string,
+): number | undefined {
+  const steps = player.questSteps;
+  if (!isPlainObject(steps) || !Object.hasOwn(steps, npcId)) return undefined;
+  const npcSteps = steps[npcId];
+  if (!isPlainObject(npcSteps) || !Object.hasOwn(npcSteps, questId)) return undefined;
+  const step = npcSteps[questId];
+  return isValidQuestStep(step) ? step : undefined;
+}
+
+/**
+ * Store one player's completed intermediate quest-step count, creating the
+ * outer and inner maps lazily as null-prototype records. Properties are
+ * defined directly so arbitrary ids such as "__proto__" stay data instead of
+ * hitting prototypes.
+ */
+export function setStoredQuestStep(
+  player: StoredPlayer,
+  npcId: string,
+  questId: string,
+  step: number,
+): void {
+  let steps = player.questSteps;
+  if (!isPlainObject(steps)) {
+    steps = Object.create(null) as StoredPlayerQuestSteps;
+    player.questSteps = steps;
+  }
+  let npcSteps = Object.hasOwn(steps, npcId) ? steps[npcId] : undefined;
+  if (!isPlainObject(npcSteps)) {
+    npcSteps = Object.create(null) as Record<string, number>;
+    defineRecordValue(steps, npcId, npcSteps);
+  }
+  defineRecordValue(npcSteps, questId, step);
+}
+
+/**
+ * Remove one player's completed intermediate quest-step count. Empty inner and
+ * outer maps are pruned, including the player field itself when no steps
+ * remain. Missing entries and malformed maps are no-ops.
+ */
+export function deleteStoredQuestStep(player: StoredPlayer, npcId: string, questId: string): void {
+  const steps = player.questSteps;
+  if (!isPlainObject(steps) || !Object.hasOwn(steps, npcId)) return;
+  const npcSteps = steps[npcId];
+  if (!isPlainObject(npcSteps) || !Object.hasOwn(npcSteps, questId)) return;
+  delete npcSteps[questId];
+  if (Object.keys(npcSteps).length === 0) delete steps[npcId];
+  if (Object.keys(steps).length === 0) delete player.questSteps;
+}
+
 /**
  * Grant host-local tool ids to one player after a successful quest hand-in or
  * barter trade. The list is created lazily, keeps first-grant order and
@@ -745,8 +831,9 @@ export function incrementStoredTradeCount(
 /**
  * Portable soft view of one player: display name, inventory counts and imported
  * profile fields. Claims, plots, crops, host-local gardening energy, NPC quest
- * progress, timed quest acceptance times, trade counts, owned tools, remaining
- * tool charges, the equipped tool and coins are deliberately absent.
+ * progress, intermediate quest-step counts, timed quest acceptance times, trade
+ * counts, owned tools, remaining tool charges, the equipped tool and coins are
+ * deliberately absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};

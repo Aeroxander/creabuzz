@@ -61,6 +61,7 @@ import type {
   ResolvedNpcDialogueTree,
   ResolvedNpcDefinition,
   ResolvedNpcQuest,
+  ResolvedNpcQuestNeed,
   ResolvedNpcTrade,
   ResolvedWorldDefinition,
   ToolEffect,
@@ -86,11 +87,13 @@ import {
   applySoftState,
   cleanDisplayName,
   deleteStoredQuestAcceptedAt,
+  deleteStoredQuestStep,
   deleteStoredQuestStatus,
   effectiveCoins,
   emptyWorldSave,
   ensureStoredPlayer,
   getStoredQuestAcceptedAt,
+  getStoredQuestStep,
   getStoredQuestStatus,
   getStoredTradeCount,
   grantStoredTools,
@@ -98,6 +101,7 @@ import {
   incrementStoredTradeCount,
   remainingToolUses,
   setStoredQuestAcceptedAt,
+  setStoredQuestStep,
   setStoredQuestStatus,
   setStoredCoins,
   softStateOf,
@@ -424,6 +428,17 @@ interface QuestViewBase {
   questId: string;
   title: string;
   status: QuestStatus;
+  /**
+   * 1-based intermediate step the player must hand in next. Present only on
+   * active rows of quests that configure `steps`, so done and unstepped rows
+   * keep their prior shape.
+   */
+  step?: number;
+  /**
+   * Total number of hand-ins including the final one (`steps.length + 1`).
+   * Present only on active rows of quests that configure `steps`.
+   */
+  stepCount?: number;
   reward: {
     items: Record<string, number>;
     energy: number | null;
@@ -522,6 +537,45 @@ export interface ImportOptions {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+
+/**
+ * Effective intermediate-step progress for one player and quest: stored count
+ * clamped into 0..`steps.length`. Quests without `steps` always report 0, so
+ * their hand-in always uses the final `need`.
+ */
+function questStepProgress(player: StoredPlayer, npcId: string, quest: ResolvedNpcQuest): number {
+  const stepCount = quest.steps?.length ?? 0;
+  if (stepCount === 0) return 0;
+  const stored = getStoredQuestStep(player, npcId, quest.id) ?? 0;
+  return Math.min(Math.max(stored, 0), stepCount);
+}
+
+/**
+ * The hand-in requirement the player must satisfy right now: the current
+ * intermediate step while any remain, otherwise the quest's final `need`.
+ * Quests without `steps` always return `quest.need`.
+ */
+function questCurrentNeed(player: StoredPlayer, npcId: string, quest: ResolvedNpcQuest): ResolvedNpcQuestNeed {
+  const steps = quest.steps;
+  if (steps === undefined) return quest.need;
+  const progress = questStepProgress(player, npcId, quest);
+  return progress < steps.length ? steps[progress]!.need : quest.need;
+}
+
+/**
+ * Quest effect applied by one dialogue choice after eligibility and the talk
+ * cooldown pass. `progress` names the intermediate step just completed and
+ * carries the requirement that was consumed; only `completed` grants rewards.
+ */
+type AppliedQuestEffect =
+  | { quest: ResolvedNpcQuest; status: "accepted" | "completed" }
+  | {
+      quest: ResolvedNpcQuest;
+      status: "progress";
+      step: number;
+      stepCount: number;
+      need: ResolvedNpcQuestNeed;
+    };
 
 /**
  * Build one follower leg from `from` to the route waypoint `to`.
@@ -934,6 +988,13 @@ export class WorldRuntime {
         id: quest.id,
         title: quest.title,
         need: { items: quest.need.items.map((entry) => ({ ...entry })) },
+        ...(quest.steps === undefined
+          ? {}
+          : {
+              steps: quest.steps.map((step) => ({
+                need: { items: step.need.items.map((entry) => ({ ...entry })) },
+              })),
+            }),
         reward: {
           items: { ...quest.reward.items },
           energy: quest.reward.energy,
@@ -1512,7 +1573,9 @@ export class WorldRuntime {
    * Build this player's quest tracker rows: only quests with a stored status,
    * in NPC config order then quest config order. `have` is derived from the
    * player's live authoritative inventory (capped at the required count).
-   * Active timed rows also expose their deadline and fresh countdown.
+   * Active stepped rows show the current step's need and expose the 1-based
+   * `step` plus total `stepCount`; done rows keep the final `need` and omit
+   * them. Active timed rows also expose their deadline and fresh countdown.
    */
   private questViews(player: StoredPlayer, now: number): QuestView[] {
     const views: QuestView[] = [];
@@ -1523,16 +1586,24 @@ export class WorldRuntime {
         if (status === undefined) continue;
         const timer =
           status === "active" ? this.questTimerFields(player, npc.id, quest, now) : undefined;
+        const progress = status === "active" ? questStepProgress(player, npc.id, quest) : 0;
+        // Active rows reflect the current hand-in requirement; done rows keep
+        // the quest's final need exactly as before.
+        const displayNeed = status === "active" ? questCurrentNeed(player, npc.id, quest) : quest.need;
+        const stepFields =
+          status === "active" && quest.steps !== undefined
+            ? { step: progress + 1, stepCount: quest.steps.length + 1 }
+            : {};
         const reward = {
           items: { ...quest.reward.items },
           energy: quest.reward.energy,
           ...(quest.reward.coins === undefined ? {} : { coins: quest.reward.coins }),
         };
         const repeatable = quest.repeatable ? { repeatable: true } : {};
-        if (quest.need.items.length === 1) {
+        if (displayNeed.items.length === 1) {
           // Legacy single-stack rows keep their exact prior shape, including a
           // config that spelled the same one stack with `items`.
-          const { item, count } = quest.need.items[0]!;
+          const { item, count } = displayNeed.items[0]!;
           views.push({
             npcId: npc.id,
             npcName: npc.name,
@@ -1542,6 +1613,7 @@ export class WorldRuntime {
             count,
             have: Math.min(count, player.inventory[item] ?? 0),
             status,
+            ...stepFields,
             ...(timer === undefined ? {} : timer),
             reward,
             ...repeatable,
@@ -1552,12 +1624,13 @@ export class WorldRuntime {
             npcName: npc.name,
             questId: quest.id,
             title: quest.title,
-            items: quest.need.items.map(({ item, count }) => ({
+            items: displayNeed.items.map(({ item, count }) => ({
               item,
               count,
               have: Math.min(count, player.inventory[item] ?? 0),
             })),
             status,
+            ...stepFields,
             ...(timer === undefined ? {} : timer),
             reward,
             ...repeatable,
@@ -1808,9 +1881,10 @@ export class WorldRuntime {
    * with status `expired` is broadcast per expired quest, and only that quest's
    * status and acceptance timer are removed. Active timed quests without a
    * valid acceptance time (old saves, or a time limit added later) receive a
-   * fresh timer from this tick instead of expiring immediately. Done, untimed,
-   * removed and unknown quest timers are left alone, so a second tick emits
-   * nothing.
+   * fresh timer from this tick instead of expiring immediately. Expiry also
+   * clears any intermediate step progress so a re-accept starts at step 1.
+   * Done, untimed, removed and unknown quest timers are left alone, so a second
+   * tick emits nothing.
    */
   private expireOverdueQuests(now: number): void {
     for (const player of Object.values(this.state.players)) {
@@ -1827,6 +1901,7 @@ export class WorldRuntime {
           if (now < acceptedAt + quest.timeLimitSeconds) continue;
           deleteStoredQuestStatus(player, npc.id, quest.id);
           deleteStoredQuestAcceptedAt(player, npc.id, quest.id);
+          deleteStoredQuestStep(player, npc.id, quest.id);
           this.broadcastEvent({
             type: "quest",
             data: {
@@ -2308,7 +2383,8 @@ export class WorldRuntime {
    * Accept requires that accepting would activate the quest (no status, or a
    * done repeatable quest) and that its prerequisite, when configured, is
    * done; complete requires an active quest that is not past its timed
-   * deadline and has every required stack present.
+   * deadline and has every stack of its current hand-in requirement present
+   * (the current intermediate step while any remain, otherwise the final need).
    */
   private dialogueChoiceAvailable(
     npc: NpcRunner,
@@ -2334,7 +2410,9 @@ export class WorldRuntime {
         const acceptedAt = getStoredQuestAcceptedAt(player, npc.id, quest.id);
         if (acceptedAt !== undefined && now >= acceptedAt + quest.timeLimitSeconds) return false;
       }
-      return quest.need.items.every(({ item, count }) => (player.inventory[item] ?? 0) >= count);
+      return questCurrentNeed(player, npc.id, quest).items.every(
+        ({ item, count }) => (player.inventory[item] ?? 0) >= count,
+      );
     }
     return true;
   }
@@ -2405,7 +2483,7 @@ export class WorldRuntime {
     // leaves the active node, inventory, energy and quest progress untouched.
     const acceptQuestId = selectedChoice?.acceptQuest;
     const completeQuestId = selectedChoice?.completeQuest;
-    let applied: { quest: ResolvedNpcQuest; status: "accepted" | "completed" } | undefined;
+    let applied: AppliedQuestEffect | undefined;
     if (acceptQuestId !== undefined || completeQuestId !== undefined) {
       const questId = acceptQuestId ?? completeQuestId!;
       const quest = npc.quests.find((candidate) => candidate.id === questId);
@@ -2453,12 +2531,21 @@ export class WorldRuntime {
             return { ok: false, error: QUEST_EXPIRED_ERROR, code: "quest_expired" };
           }
         }
-        // Every required stack must be present in full; a short stack refuses
-        // the whole hand-in before anything is consumed or granted.
-        if (quest.need.items.some(({ item, count }) => (player.inventory[item] ?? 0) < count)) {
+        // The current hand-in requirement is the next intermediate step while
+        // any remain, otherwise the final `need`. Every required stack of that
+        // requirement must be present in full; a short stack refuses the whole
+        // hand-in before anything is consumed, granted, advanced or cooldown
+        // stamped.
+        const progress = questStepProgress(player, npc.id, quest);
+        const currentNeed = questCurrentNeed(player, npc.id, quest);
+        if (currentNeed.items.some(({ item, count }) => (player.inventory[item] ?? 0) < count)) {
           return { ok: false, error: "You don't have everything for that errand yet.", code: "quest_not_ready" };
         }
-        applied = { quest, status: "completed" };
+        const stepCount = (quest.steps?.length ?? 0) + 1;
+        applied =
+          progress < stepCount - 1
+            ? { quest, status: "progress", step: progress + 1, stepCount, need: currentNeed }
+            : { quest, status: "completed" };
       }
     }
     if (
@@ -2475,6 +2562,10 @@ export class WorldRuntime {
       const quest = applied.quest;
       if (applied.status === "accepted") {
         setStoredQuestStatus(player, npc.id, quest.id, "active");
+        // Every activation starts at step 1. Delete stale progress from an
+        // earlier cycle (repeatable), an expired run or a config that no longer
+        // configures steps, mirroring the timer reset below.
+        deleteStoredQuestStep(player, npc.id, quest.id);
         if (quest.timeLimitSeconds !== null) {
           setStoredQuestAcceptedAt(player, npc.id, quest.id, context.now);
         } else {
@@ -2482,6 +2573,20 @@ export class WorldRuntime {
           // entry left by an older config or save.
           deleteStoredQuestAcceptedAt(player, npc.id, quest.id);
         }
+      } else if (applied.status === "progress") {
+        // Intermediate hand-ins consume only the current step's stacks and
+        // advance the persisted step counter. The quest stays active, its
+        // timer is unchanged and no reward, tool, tool use, energy or coin is
+        // granted.
+        for (const { item, count } of applied.need.items) {
+          const remaining = (player.inventory[item] ?? 0) - count;
+          if (remaining > 0) {
+            player.inventory[item] = remaining;
+          } else {
+            delete player.inventory[item];
+          }
+        }
+        setStoredQuestStep(player, npc.id, quest.id, applied.step);
       } else {
         // Consume every required stack before granting anything, so an item
         // that is both required and rewarded nets out correctly and a zero
@@ -2528,6 +2633,9 @@ export class WorldRuntime {
         setStoredQuestStatus(player, npc.id, quest.id, "done");
         // Completion ends the timer; done rows never carry a deadline.
         deleteStoredQuestAcceptedAt(player, npc.id, quest.id);
+        // Completion also clears the intermediate step counter so a repeatable
+        // re-accept starts at step 1.
+        deleteStoredQuestStep(player, npc.id, quest.id);
       }
     }
     // Mutate only after validation and the cooldown pass. A node with choices
@@ -2575,6 +2683,9 @@ export class WorldRuntime {
           questId: applied.quest.id,
           title: applied.quest.title,
           status: applied.status,
+          ...(applied.status === "progress"
+            ? { step: applied.step, stepCount: applied.stepCount }
+            : {}),
           at: context.now,
         },
       });
@@ -2590,7 +2701,16 @@ export class WorldRuntime {
         choices,
         ...(applied === undefined
           ? {}
-          : { quest: { npcId: npc.id, questId: applied.quest.id, status: applied.status } }),
+          : {
+              quest: {
+                npcId: npc.id,
+                questId: applied.quest.id,
+                status: applied.status,
+                ...(applied.status === "progress"
+                  ? { step: applied.step, stepCount: applied.stepCount }
+                  : {}),
+              },
+            }),
         at: context.now,
       },
     };

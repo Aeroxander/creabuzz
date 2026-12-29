@@ -93,40 +93,57 @@ supplying both or neither is rejected. Malformed config fails startup with `worl
 [{ item, count }, ...] }`. A quest may also set `repeatable: true` (optional boolean, default false; non-boolean fails
 `world-host: npc "<id>" quests[i].repeatable must be a boolean`). A quest may also set `timeLimitSeconds` (optional
 integer 1..86400; invalid fails `world-host: npc "<id>" quests[i].timeLimitSeconds must be an integer between 1 and
-86400`). Quests require a `dialogueTree`; every quest must be
+86400`). A quest may also set `steps` (optional ordered intermediate hand-ins, 1..7 entries, each `{ need }` using the
+same single/multi-item rules; invalid fails `world-host: npc "<id>" quests[i].steps must be an array`,
+`...steps must contain between 1 and 7 entries`, `...steps[j] must be an object` or the shared `...steps[j].need ...`
+errors). `need` remains the final hand-in. Quests require a `dialogueTree`; every quest must be
 referenced by at least one choice with `acceptQuest` and at least one with `completeQuest`; a choice sets at most one
 effect and must name a quest on the same NPC. A bare `talk {npcId}` never applies an effect. Accept activates when no
 status exists, or when status is `done` and the quest is `repeatable` (`done → active`, the only added transition);
 active accepts and done non-repeatable accepts stay idempotent (no event). Every activating accept (including a
 repeatable re-accept) re-runs the prerequisite gate. A completed repeatable quest stays `done` until re-accepted, and
 each completed cycle grants its rewards again (tools deduped, energy clamped). Complete requires status `active` and **every**
-required item stack in the player's inventory (all-or-nothing; having only some stacks is not a partial hand-in):
+required stack of the current hand-in (the next intermediate step while any remain, otherwise the final `need`) in the
+player's inventory (all-or-nothing; having only some stacks is not a partial hand-in):
 absent → `quest_not_active` "That errand is not active."; done → `quest_not_active` "That errand is already complete.";
 any stack short → `quest_not_ready` "You don't have everything for that errand yet."; an active timed quest past its
 deadline → `quest_expired` "That errand has expired." (also before the 250 ms cooldown and with no mutation/node
-advance/events) — all before the 250 ms cooldown and with no mutation, node advance or events. After cooldown, completion consumes every required stack (deleting keys
-at 0), then adds reward items (an item required and rewarded nets out), adds/clamps reward energy via the Garden's
-current pool, grants reward tools into `StoredPlayer.tools`, and marks `done`. The talk
-result gains `quest: { npcId, questId, status }` only when state changed; events are `npc:talk` then `world:event`
-`quest` (`{ from, name, npcId, questId, title, status: "accepted" | "completed", at }`). Timed quests record their
+advance/events) — all before the 250 ms cooldown and with no mutation, node advance or events. After cooldown, an
+intermediate hand-in consumes only the current step's stacks (deleting keys at 0), increments the per-player
+`StoredPlayer.questSteps` counter (`npcId → questId → integer 0..7`, optional/validated, old saves load, never
+exported/imported/portalled), grants no items/energy/tools/tool uses/coins or equip change, keeps the quest `active`
+and any timer unchanged, and sets the applied status to `progress` (the node still advances with the normal cooldown).
+A final hand-in consumes `need` (deleting keys at 0), then adds reward items (an item required and rewarded nets out),
+adds/clamps reward energy via the Garden's current pool, grants reward tools into `StoredPlayer.tools`, marks `done`,
+and clears the timer and step counter. Every activating accept deletes stored step progress so each cycle starts at
+step 1; idempotent accepts leave it. The talk result gains `quest: { npcId, questId, status }` only when state changed,
+and for `progress` also `step` (1-based step just completed) and `stepCount` (`steps.length + 1`); events are `npc:talk`
+then `world:event` `quest` (`{ from, name, npcId, questId, title, status: "accepted" | "progress" | "completed", at }`,
+with `step`/`stepCount` only on progress). Timed quests record their
 acceptance time per player in `StoredPlayer.questAcceptedAt` (`npcId → questId → epoch seconds`, optional/validated finite
 0..1e15; old saves load; repeatable re-accept resets it, completion clears it; host-local and never in
-exports/imports/portals). On every host tick (before interest), each stored player's active timed quest with `now >=
-acceptedAt + timeLimitSeconds` loses its status and timer and broadcasts `world:event` `quest` with `status: "expired"`
+exports/imports/portals). Sequential quests record completed intermediate hand-ins in `StoredPlayer.questSteps`
+(`npcId → questId → integer 0..7`; old saves load; activating accepts reset it, completion and expiry clear it;
+host-local and never in exports/imports/portals). On every host tick (before interest), each stored player's active timed quest with `now >=
+acceptedAt + timeLimitSeconds` loses its status, timer and any step progress and broadcasts `world:event` `quest` with `status: "expired"`
 (`{ from, name, npcId, questId, title, status: "expired", at }`, one per quest, no rewards/inventory/energy/tool/claim/
 dialogue change; offline players included; idempotent). Done timed quests never expire; expired quests can be accepted
 again with a fresh timer; expiry of a prerequisite removes its status; a missing timer on an active timed quest is
 initialized to the tick's `now` (full timer). Quest state persists per player as `StoredPlayer.quests` (`npcId →
-questId → "active" | "done"`), validated on load, host-local and never in exports/imports/portals. When any NPC defines quests, `world:interest.self.quests` lists the player's stored-status
+questId → "active" | "done"`) plus the host-local `questAcceptedAt` and `questSteps` maps, validated on load,
+host-local and never in exports/imports/portals. When any NPC defines quests, `world:interest.self.quests` lists the player's stored-status
 quests in NPC/quest config order. Single-stack quests keep the legacy `{ item, count, have }` fields (`have =
 min(inventory[item], count)`); multi-objective quests carry `items: [{ item, count, have }, ...]` in config order with
 each `have` capped at its `count`, and omit the legacy three fields. Repeatable quests additionally carry
 `repeatable: true` (omitted for non-repeatable rows, active and done). Active timed quests additionally carry
 `expiresAt` (`acceptedAt + timeLimitSeconds`) and `remainingSeconds` (`max(0, expiresAt - now)`, fresh per snapshot);
-untimed/done/unaccepted rows omit both. The client shows a **Quests** tracker (joining multi rows as e.g.
-`carrot 2/2 · turnip 1/1`, appending `↻` for repeatable rows and `· Ns left` countdowns for active timed rows) and
-renders `expired “<title>”` in chat. Quest saves keep the status map plus the host-local `questAcceptedAt` timers; no
-manifest/`/worlds`/export fields are added. A two-client browser run verified accept, tracker/reward text, both incomplete
+untimed/done/unaccepted rows omit both. Active rows of quests with `steps` show the current step's need (single-stack
+`item`/`count`/`have` or multi-stack `items[]`, shape may change between steps) and carry `step` (1-based current
+hand-in) and `stepCount` (`steps.length + 1`); done stepped rows show the final `need` and omit both step fields. The
+client shows a **Quests** tracker (joining multi rows as e.g. `carrot 2/2 · turnip 1/1`, appending `↻` for repeatable
+rows, prefixing active stepped rows with `Step N/M · ` and appending `· Ns left` countdowns for active timed rows) and
+renders `advanced “<title>” (n/m)` and `expired “<title>”` in chat. Quest saves keep the status map plus the host-local
+`questAcceptedAt` timers and `questSteps` progress; no manifest/`/worlds`/export fields are added. A two-client browser run verified accept, tracker/reward text, both incomplete
 hand-in refusals, farming (energy 6→3→1→0), hand-in (turnip consumed, carrot ×1, energy 0→4, `✓` tracker,
 accepted/completed chat) and the observer's lack of a tracker. A multi-objective browser run (2 carrots + 1 turnip →
 tomato ×1) showed the active row with `items` and no legacy fields, tracker progress `carrot 0/2 · turnip 0/1` →
@@ -141,7 +158,12 @@ carrot 2 + Hoe, re-accept active again, second hand-in carrot 4, chat counts 2/2
 `remainingSeconds` 7.67 with the same `expiresAt` and tracker `8s left`; at the deadline the tracker row disappeared
 (`quests: []`, inventory empty) with chat `expired “Mira's Turnip Run”`; re-accept gave a fresh ≈10 s timer and later
 `expiresAt`; farming/handing in before that deadline completed (`✓`, carrot ×1) and the done row carried no timer
-fields.
+fields. A sequential browser run (`homestead-errand`, repeatable: steps turnip ×1 then carrot + turnip, final tomato ×1
+→ carrot ×2) showed active `step: 1, stepCount: 3` with tracker `Step 1/3 · turnip 0/1`; a carrot-first wrong-order
+hand-in was refused (`quest_not_ready`) with no mutation; handing in a turnip advanced to `step: 2` with `items:
+[carrot 1/1, turnip 0/1]`, inventory `{carrot:1}` and no reward; handing in carrot + turnip advanced to `step: 3`
+(`tomato 0/1`, inventory empty); an empty final hand-in was refused; handing in a tomato completed (`✓`, inventory
+`{carrot:2}`, energy 38, done row without step fields); re-accept reset to `Step 1/3` with the reward kept.
 
 A quest can declare a prerequisite `requires: { npcId, questId }` (both trimmed 1..32 chars) naming a quest on the same
 or another NPC in the same world. Startup validates that the NPC exists, the quest exists on it, and the whole-world
@@ -569,4 +591,10 @@ save validation/old saves/export-import-portal non-leak/restart; accept sets/rep
 clears/untimed writes none; expiry tick boundaries, status+timer removal, `quest` expired event, no reward/inventory/
 energy/tool/claims/dialogue mutation, multiple/offline/idempotent/missing-timer init, prereq semantics; overdue hand-in
 `quest_expired` with no mutation/cooldown, after-tick `quest_not_active`; choice-filter integration; interest
-`expiresAt`/`remainingSeconds` only for active timed rows, countdown, per-player; demo unchanged; 483 tests total).
+`expiresAt`/`remainingSeconds` only for active timed rows, countdown, per-player; demo unchanged), 19 sequential-quest
+tests (`steps` config/bounds/shape/errors/resolved; `questSteps` save validation/old saves/export-import-portal
+non-leak/restart/pruning; accept reset/idempotent retention/repeatable cycle; intermediate hand-in consumes only current
+step, advances, grants no reward/energy/tool/coin and keeps status/timer; wrong-order and empty hand-in `quest_not_ready`
+without mutation; final completion reward/done/cleanup; multi-item step; filtering per current step; interest current
+need/shape/have plus `step`/`stepCount` only on active stepped rows, done row final need without step fields, timer
+composition; expiry clears progress and re-accept restarts at step 1; prereq/demo/manifest unchanged; 502 tests total).
