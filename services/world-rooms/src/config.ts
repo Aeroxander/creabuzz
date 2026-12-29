@@ -160,7 +160,8 @@ export interface ResolvedToolDefinition {
  * One segment of an optional host wall-clock weather cycle. While the segment
  * is active it scales Garden energy regeneration for every stored player and,
  * for crops planted during it, their effective growth duration. Unknown fields
- * are dropped on resolve.
+ * are dropped on resolve. A segment may also water every dry Garden crop for
+ * free on each host tick.
  */
 export interface WorldWeatherEntryDefinition {
   /** Unique identifier within the cycle; trimmed, 1..32 characters. */
@@ -174,6 +175,11 @@ export interface WorldWeatherEntryDefinition {
    * is active; finite, 0.25..4. Defaults to 1.
    */
   cropGrowthMultiplier?: number;
+  /**
+   * Whether this weather automatically waters every dry Garden crop for free on
+   * each host tick. Defaults to false.
+   */
+  watersCrops?: boolean;
 }
 
 /**
@@ -207,6 +213,7 @@ export interface ResolvedWorldWeatherEntry {
   name: string;
   energyRegenMultiplier: number;
   cropGrowthMultiplier: number;
+  watersCrops: boolean;
 }
 
 /** Normalized weather cycle with every default resolved. */
@@ -1378,9 +1385,10 @@ function resolveGardenSeasons(
  * Validate and normalize one world's optional host wall-clock environment.
  * Omitted `environment` disables the feature and keeps the resolved world's
  * exact prior shape. Only `dayLengthSeconds` and per-weather `id`/`name`/
- * `energyRegenMultiplier`/`cropGrowthMultiplier` are copied, so unknown fields
- * never reach `/worlds`. `weather` is omitted from the result when not
- * configured. All failures start with `world-host: environment for <worldId> ...`.
+ * `energyRegenMultiplier`/`cropGrowthMultiplier`/`watersCrops` are copied, so
+ * unknown fields never reach `/worlds`. `weather` is omitted from the result
+ * when not configured. All failures start with
+ * `world-host: environment for <worldId> ...`.
  */
 function resolveWorldEnvironment(worldId: string, raw: unknown): ResolvedWorldEnvironment | undefined {
   if (raw === undefined) return undefined;
@@ -1469,7 +1477,14 @@ function resolveWorldEnvironment(worldId: string, raw: unknown): ResolvedWorldEn
         }
         cropGrowthMultiplier = entry.cropGrowthMultiplier;
       }
-      return { id, name, energyRegenMultiplier, cropGrowthMultiplier };
+      let watersCrops = false;
+      if (entry.watersCrops !== undefined) {
+        if (typeof entry.watersCrops !== "boolean") {
+          throw new Error(`${entryLabel}.watersCrops must be a boolean`);
+        }
+        watersCrops = entry.watersCrops;
+      }
+      return { id, name, energyRegenMultiplier, cropGrowthMultiplier, watersCrops };
     });
     weather = { lengthSeconds, cycle };
   }

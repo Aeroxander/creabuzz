@@ -30,6 +30,8 @@ export interface WeatherView {
   energyRegenMultiplier: number;
   /** Divisor applied to crop growth durations frozen by planting during this weather. */
   cropGrowthMultiplier: number;
+  /** Whether the host automatically waters every dry Garden crop while this weather is active. */
+  watersCrops: boolean;
   /** Position through the current weather window, 0..1, rounded to four decimals. */
   progress: number;
   /** Seconds left in the current weather window, rounded to three decimals. */
@@ -111,6 +113,7 @@ export function weatherAt(weather: ResolvedWorldWeather, nowSeconds: number): We
     name: entry.name,
     energyRegenMultiplier: entry.energyRegenMultiplier,
     cropGrowthMultiplier: entry.cropGrowthMultiplier,
+    watersCrops: entry.watersCrops,
     progress: roundTo(position / length, 10000),
     remainingSeconds: roundTo(length - position, 1000),
     next: { index: nextIndex, id: nextEntry.id, name: nextEntry.name },

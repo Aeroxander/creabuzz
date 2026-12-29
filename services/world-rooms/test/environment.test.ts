@@ -67,10 +67,10 @@ const RULES: JsonValue = {
  */
 const T0 = 1_800_000_000;
 
-const CLEAR = { id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1 };
-const RAIN = { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25 };
-const HEAT = { id: "heat", name: "Heat", energyRegenMultiplier: 0.75, cropGrowthMultiplier: 0.8 };
-const STOP = { id: "stop", name: "Stop", energyRegenMultiplier: 0, cropGrowthMultiplier: 1 };
+const CLEAR = { id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1, watersCrops: false };
+const RAIN = { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25, watersCrops: false };
+const HEAT = { id: "heat", name: "Heat", energyRegenMultiplier: 0.75, cropGrowthMultiplier: 0.8, watersCrops: false };
+const STOP = { id: "stop", name: "Stop", energyRegenMultiplier: 0, cropGrowthMultiplier: 1, watersCrops: false };
 
 /** 4-minute day and four 60-second weather windows: clear, rain, heat, stop. */
 const ENVIRONMENT: WorldEnvironmentDefinition = {
@@ -83,6 +83,37 @@ const RESOLVED_ENVIRONMENT: ResolvedWorldEnvironment = {
   weather: { lengthSeconds: 60, cycle: [CLEAR, RAIN, HEAT, STOP] },
 };
 
+/**
+ * The same four-window cycle, but only rain carries `watersCrops: true`.
+ * Other entries make the false flag explicit.
+ */
+const RESOLVED_RAIN_WATERS_ENVIRONMENT: ResolvedWorldEnvironment = {
+  dayLengthSeconds: 240,
+  weather: { lengthSeconds: 60, cycle: [CLEAR, { ...RAIN, watersCrops: true }, HEAT, STOP] },
+};
+
+/** Raw weather cycle where only rain waters crops. */
+const RAIN_WATERS_ENVIRONMENT: WorldEnvironmentDefinition = {
+  dayLengthSeconds: 240,
+  weather: {
+    lengthSeconds: 60,
+    cycle: [CLEAR, { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25, watersCrops: true }, HEAT, STOP],
+  },
+};
+
+/** Same cycle as the demo, with every `watersCrops` omitted so the default applies. */
+const FLAGLESS_ENVIRONMENT: WorldEnvironmentDefinition = {
+  dayLengthSeconds: 240,
+  weather: {
+    lengthSeconds: 60,
+    cycle: [
+      { id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1 },
+      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25 },
+      { id: "heat", name: "Heat", energyRegenMultiplier: 0.75, cropGrowthMultiplier: 0.8 },
+    ],
+  },
+};
+
 /** The exact demo environment required in both worlds of both demo configs. */
 const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
   dayLengthSeconds: 240,
@@ -90,7 +121,7 @@ const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
     lengthSeconds: 45,
     cycle: [
       { id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1 },
-      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25 },
+      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25, watersCrops: true },
       { id: "heat", name: "Heat", energyRegenMultiplier: 0.75, cropGrowthMultiplier: 0.8 },
     ],
   },
@@ -100,9 +131,9 @@ const RESOLVED_DEMO_ENVIRONMENT: ResolvedWorldEnvironment = {
   weather: {
     lengthSeconds: 45,
     cycle: [
-      { id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1 },
-      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25 },
-      { id: "heat", name: "Heat", energyRegenMultiplier: 0.75, cropGrowthMultiplier: 0.8 },
+      { id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1, watersCrops: false },
+      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25, watersCrops: true },
+      { id: "heat", name: "Heat", energyRegenMultiplier: 0.75, cropGrowthMultiplier: 0.8, watersCrops: false },
     ],
   },
 };
@@ -114,6 +145,19 @@ const ENERGY: GardenEnergyOptions = {
   waterCost: 0,
   harvestCost: 0,
   regenPerSecond: 1.5,
+};
+
+/**
+ * Energy that charges plant/water/harvest but never regenerates, so any change
+ * across a tick is attributable to the action under test rather than regen.
+ */
+const STABLE_ENERGY: GardenEnergyOptions = {
+  max: 20,
+  starting: 10,
+  plantCost: 2,
+  waterCost: 2,
+  harvestCost: 3,
+  regenPerSecond: 0,
 };
 
 function resolveWorlds(worlds: WorldDefinition[]): ResolvedWorldDefinition[] {
@@ -173,6 +217,7 @@ function gardenWorld(
     seasons?: GardenSeasonsOptions | null;
     growSeconds?: number;
     crops?: string[];
+    inactivitySeconds?: number | null;
   } = {},
 ): WorldDefinition {
   const energy = params.energy === undefined ? ENERGY : params.energy;
@@ -190,6 +235,7 @@ function gardenWorld(
         { plotId: "plot-2", x: 10, z: 0, width: 5, depth: 5 },
       ],
       ...(params.crops === undefined ? {} : { crops: params.crops }),
+      ...(params.inactivitySeconds === undefined ? {} : { inactivitySeconds: params.inactivitySeconds }),
       ...(energy === null ? {} : { energy }),
       ...(seasons === null ? {} : { seasons }),
     },
@@ -273,7 +319,7 @@ test("environment config is optional, defaults clocks and weather, trims fields 
     dayLengthSeconds: 600,
     weather: {
       lengthSeconds: 60,
-      cycle: [{ id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1 }],
+      cycle: [{ id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1, watersCrops: false }],
     },
   });
   assert.deepEqual(Object.keys(weatherOnly!).sort(), ["dayLengthSeconds", "weather"]);
@@ -283,6 +329,7 @@ test("environment config is optional, defaults clocks and weather, trims fields 
     "energyRegenMultiplier",
     "id",
     "name",
+    "watersCrops",
   ]);
   assert.equal(JSON.stringify(weatherOnly).includes("extra"), false);
   assert.equal(JSON.stringify(weatherOnly).includes("unknown"), false);
@@ -304,9 +351,27 @@ test("environment config is optional, defaults clocks and weather, trims fields 
   assert.equal(bounds.dayLengthSeconds, MIN_DAY_LENGTH_SECONDS);
   assert.equal(bounds.weather!.lengthSeconds, MAX_WEATHER_LENGTH_SECONDS);
   assert.equal(bounds.weather!.cycle.length, MAX_WEATHER_ENTRIES);
-  assert.deepEqual(bounds.weather!.cycle[0], { id: "w0", name: "W0", energyRegenMultiplier: 0, cropGrowthMultiplier: 0.25 });
-  assert.deepEqual(bounds.weather!.cycle[7], { id: "w7", name: "W7", energyRegenMultiplier: 4, cropGrowthMultiplier: 4 });
-  assert.deepEqual(bounds.weather!.cycle[1], { id: "w1", name: "W1", energyRegenMultiplier: 1, cropGrowthMultiplier: 1 });
+  assert.deepEqual(bounds.weather!.cycle[0], {
+    id: "w0",
+    name: "W0",
+    energyRegenMultiplier: 0,
+    cropGrowthMultiplier: 0.25,
+    watersCrops: false,
+  });
+  assert.deepEqual(bounds.weather!.cycle[7], {
+    id: "w7",
+    name: "W7",
+    energyRegenMultiplier: 4,
+    cropGrowthMultiplier: 4,
+    watersCrops: false,
+  });
+  assert.deepEqual(bounds.weather!.cycle[1], {
+    id: "w1",
+    name: "W1",
+    energyRegenMultiplier: 1,
+    cropGrowthMultiplier: 1,
+    watersCrops: false,
+  });
 
   const max = resolveEnvironment({
     dayLengthSeconds: MAX_DAY_LENGTH_SECONDS,
@@ -417,6 +482,7 @@ test("weather cropGrowthMultiplier resolves defaults, trims entry fields, drops 
     name: "Clear",
     energyRegenMultiplier: 1,
     cropGrowthMultiplier: 1,
+    watersCrops: false,
   });
   assert.equal(JSON.stringify(minimal).includes("extra"), false);
 
@@ -430,9 +496,9 @@ test("weather cropGrowthMultiplier resolves defaults, trims entry fields, drops 
     },
   })!;
   assert.deepEqual(trimmed.weather!.cycle, [
-    { id: "rain", name: "Rain", energyRegenMultiplier: 1, cropGrowthMultiplier: 1.25 },
-    { id: "heat", name: "Heat", energyRegenMultiplier: 1, cropGrowthMultiplier: 0.25 },
-    { id: "bounty", name: "Bounty", energyRegenMultiplier: 1, cropGrowthMultiplier: 4 },
+    { id: "rain", name: "Rain", energyRegenMultiplier: 1, cropGrowthMultiplier: 1.25, watersCrops: false },
+    { id: "heat", name: "Heat", energyRegenMultiplier: 1, cropGrowthMultiplier: 0.25, watersCrops: false },
+    { id: "bounty", name: "Bounty", energyRegenMultiplier: 1, cropGrowthMultiplier: 4, watersCrops: false },
   ]);
   assert.equal(JSON.stringify(trimmed).includes("unknown"), false);
 
@@ -443,6 +509,59 @@ test("weather cropGrowthMultiplier resolves defaults, trims entry fields, drops 
       "world-host: environment for garden.weather.cycle[0].cropGrowthMultiplier must be a finite number between 0.25 and 4",
     );
   }
+});
+
+test("weather watersCrops defaults to false, trims entries, drops unknown fields and rejects non-booleans", () => {
+  // Omitted: resolved as false, and the resolved entry keeps only documented keys.
+  const minimal = resolveEnvironment({
+    weather: { cycle: [{ id: " clear ", name: " Clear ", extra: "dropped" }] },
+  })!;
+  assert.deepEqual(minimal.weather!.cycle[0], {
+    id: "clear",
+    name: "Clear",
+    energyRegenMultiplier: 1,
+    cropGrowthMultiplier: 1,
+    watersCrops: false,
+  });
+  assert.deepEqual(Object.keys(minimal.weather!.cycle[0]!).sort(), [
+    "cropGrowthMultiplier",
+    "energyRegenMultiplier",
+    "id",
+    "name",
+    "watersCrops",
+  ]);
+  assert.equal(JSON.stringify(minimal).includes("extra"), false);
+
+  // Explicit true/false is copied; unknown fields are dropped and trimming still applies.
+  const explicit = resolveEnvironment({
+    weather: {
+      cycle: [
+        { id: " rain ", name: " Rain ", watersCrops: true, unknown: "dropped" },
+        { id: "clear", name: "Clear", watersCrops: false },
+      ],
+    },
+  })!;
+  assert.deepEqual(
+    explicit.weather!.cycle.map((entry) => ({ id: entry.id, name: entry.name, watersCrops: entry.watersCrops })),
+    [
+      { id: "rain", name: "Rain", watersCrops: true },
+      { id: "clear", name: "Clear", watersCrops: false },
+    ],
+  );
+  assert.equal(JSON.stringify(explicit).includes("unknown"), false);
+
+  // Non-boolean values are rejected with the environment prefix rather than coerced or dropped.
+  for (const watersCrops of ["true", "false", 1, 0, null, {}, []]) {
+    assertEnvironmentError(
+      { weather: { cycle: [{ id: "rain", name: "Rain", watersCrops }] } },
+      "world-host: environment for garden.weather.cycle[0].watersCrops must be a boolean",
+    );
+  }
+  // The same error names the offending entry index.
+  assertEnvironmentError(
+    { weather: { cycle: [{ id: "clear", name: "Clear" }, { id: "rain", name: "Rain", watersCrops: "yes" }] } },
+    "world-host: environment for garden.weather.cycle[1].watersCrops must be a boolean",
+  );
 });
 
 test("environment resolves on both world kinds, is not Garden-gated, and leaves garden options untouched", () => {
@@ -525,6 +644,7 @@ test("weatherAt selects cycle boundaries, wraps, normalizes negatives and rounds
     name: "Clear",
     energyRegenMultiplier: 1,
     cropGrowthMultiplier: 1,
+    watersCrops: false,
     progress: 0,
     remainingSeconds: 60,
     next: { index: 1, id: "rain", name: "Rain" },
@@ -535,6 +655,7 @@ test("weatherAt selects cycle boundaries, wraps, normalizes negatives and rounds
     name: "Clear",
     energyRegenMultiplier: 1,
     cropGrowthMultiplier: 1,
+    watersCrops: false,
     progress: 0.5,
     remainingSeconds: 30,
     next: { index: 1, id: "rain", name: "Rain" },
@@ -545,6 +666,7 @@ test("weatherAt selects cycle boundaries, wraps, normalizes negatives and rounds
     name: "Clear",
     energyRegenMultiplier: 1,
     cropGrowthMultiplier: 1,
+    watersCrops: false,
     progress: 0.9917,
     remainingSeconds: 0.5,
     next: { index: 1, id: "rain", name: "Rain" },
@@ -577,6 +699,7 @@ test("weatherAt selects cycle boundaries, wraps, normalizes negatives and rounds
     name: "Stop",
     energyRegenMultiplier: 0,
     cropGrowthMultiplier: 1,
+    watersCrops: false,
     progress: 0.9833,
     remainingSeconds: 1,
     next: { index: 0, id: "clear", name: "Clear" },
@@ -587,6 +710,7 @@ test("weatherAt selects cycle boundaries, wraps, normalizes negatives and rounds
     name: "Stop",
     energyRegenMultiplier: 0,
     cropGrowthMultiplier: 1,
+    watersCrops: false,
     progress: 0,
     remainingSeconds: 60,
     next: { index: 0, id: "clear", name: "Clear" },
@@ -597,6 +721,7 @@ test("weatherAt selects cycle boundaries, wraps, normalizes negatives and rounds
     name: "Clear",
     energyRegenMultiplier: 1,
     cropGrowthMultiplier: 1,
+    watersCrops: false,
     progress: 0,
     remainingSeconds: 60,
     next: { index: 1, id: "rain", name: "Rain" },
@@ -610,7 +735,7 @@ test("weatherAt selects cycle boundaries, wraps, normalizes negatives and rounds
   // A single-entry cycle always reports index 0.
   const single = {
     lengthSeconds: 5,
-    cycle: [{ id: "only", name: "Only", energyRegenMultiplier: 2, cropGrowthMultiplier: 1 }],
+    cycle: [{ id: "only", name: "Only", energyRegenMultiplier: 2, cropGrowthMultiplier: 1, watersCrops: false }],
   };
   assert.deepEqual(weatherAt(single, 12), {
     index: 0,
@@ -618,6 +743,7 @@ test("weatherAt selects cycle boundaries, wraps, normalizes negatives and rounds
     name: "Only",
     energyRegenMultiplier: 2,
     cropGrowthMultiplier: 1,
+    watersCrops: false,
     progress: 0.4,
     remainingSeconds: 3,
     next: { index: 0, id: "only", name: "Only" },
@@ -630,9 +756,9 @@ test("weatherAt names the following entry with its index, id and name and wraps 
   const weather = {
     lengthSeconds: 10,
     cycle: [
-      { id: "alpha", name: "Alpha", energyRegenMultiplier: 2, cropGrowthMultiplier: 0.5 },
-      { id: "beta", name: "Beta", energyRegenMultiplier: 0.5, cropGrowthMultiplier: 2 },
-      { id: "gamma", name: "Gamma", energyRegenMultiplier: 1, cropGrowthMultiplier: 1.5 },
+      { id: "alpha", name: "Alpha", energyRegenMultiplier: 2, cropGrowthMultiplier: 0.5, watersCrops: false },
+      { id: "beta", name: "Beta", energyRegenMultiplier: 0.5, cropGrowthMultiplier: 2, watersCrops: false },
+      { id: "gamma", name: "Gamma", energyRegenMultiplier: 1, cropGrowthMultiplier: 1.5, watersCrops: false },
     ],
   };
 
@@ -655,6 +781,29 @@ test("weatherAt names the following entry with its index, id and name and wraps 
   assert.deepEqual(weatherAt(weather, -10).next, { index: 0, id: "alpha", name: "Alpha" });
 });
 
+test("weatherAt exposes the active entry's watersCrops flag without adding it to next", () => {
+  const weather = RESOLVED_RAIN_WATERS_ENVIRONMENT.weather!;
+  const at = (now: number) => weatherAt(weather, now);
+
+  assert.equal(at(0).watersCrops, false, "clear");
+  assert.equal(at(60).watersCrops, true, "rain");
+  assert.equal(at(120).watersCrops, false, "heat");
+  assert.equal(at(180).watersCrops, false, "stop");
+  assert.equal(at(240).watersCrops, false, "next day's clear");
+  assert.equal(at(300).watersCrops, true, "next day's rain");
+  assert.equal(at(-1).watersCrops, false, "negative time wraps into stop");
+
+  // `next` keeps its established index/id/name shape.
+  assert.deepEqual(at(60).next, { index: 2, id: "heat", name: "Heat" });
+  assert.equal(Object.hasOwn(at(60).next, "watersCrops"), false);
+
+  // A flagless cycle resolves false everywhere; one flagged entry reports true only in its own window.
+  const flagless = resolveEnvironment({ weather: { cycle: [{ id: "only", name: "Only" }] } })!.weather!;
+  assert.equal(weatherAt(flagless, 0).watersCrops, false);
+  assert.equal(weatherAt(weather, 60).energyRegenMultiplier, 1.5);
+  assert.equal(weatherAt(weather, 60).cropGrowthMultiplier, 1.25);
+});
+
 // ---------------------------------------------------------------------------
 // Runtime helpers
 // ---------------------------------------------------------------------------
@@ -667,6 +816,11 @@ class MockTransport implements SessionTransport {
   latest(type: "world:interest" | "world:event"): any {
     return [...this.messages].reverse().find((message) => message.type === type)?.payload;
   }
+}
+
+/** Every `world:event` payload sent to one transport, in order. */
+function eventPayloads(transport: MockTransport): any[] {
+  return transport.messages.filter((message) => message.type === "world:event").map((message) => message.payload);
 }
 
 interface TestClock {
@@ -873,6 +1027,7 @@ test("interest environment includes weather, is identical for observers per tick
         name: "Clear",
         energyRegenMultiplier: 1,
         cropGrowthMultiplier: 1,
+        watersCrops: false,
         progress: 0,
         remainingSeconds: 60,
         next: { index: 1, id: "rain", name: "Rain" },
@@ -891,6 +1046,7 @@ test("interest environment includes weather, is identical for observers per tick
         name: "Rain",
         energyRegenMultiplier: 1.5,
         cropGrowthMultiplier: 1.25,
+        watersCrops: false,
         progress: 0,
         remainingSeconds: 60,
         next: { index: 2, id: "heat", name: "Heat" },
@@ -911,6 +1067,7 @@ test("interest environment includes weather, is identical for observers per tick
         name: "Heat",
         energyRegenMultiplier: 0.75,
         cropGrowthMultiplier: 0.8,
+        watersCrops: false,
         progress: 0.5,
         remainingSeconds: 30,
         next: { index: 3, id: "stop", name: "Stop" },
@@ -935,6 +1092,7 @@ test("interest environment includes weather, is identical for observers per tick
         name: "Stop",
         energyRegenMultiplier: 0,
         cropGrowthMultiplier: 1,
+        watersCrops: false,
         progress: 0,
         remainingSeconds: 60,
         next: { index: 0, id: "clear", name: "Clear" },
@@ -966,6 +1124,67 @@ test("interest environment includes weather, is identical for observers per tick
   } finally {
     await runtime.dispose();
     await cleanup();
+  }
+});
+
+test("interest weather exposes watersCrops with observer parity while no-weather worlds keep their shape", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(
+    gardenWorld({ environment: RAIN_WATERS_ENVIRONMENT, energy: null }),
+    clock,
+    "interest-waters-crops",
+  );
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(runtime, "sA", a, OWNER_KEYS, "Ada", clock.seconds());
+    await join(runtime, "sB", b, OTHER_KEYS, "Bob", clock.seconds());
+
+    runtime.tick(1000);
+    const clear = a.latest("world:interest").environment;
+    assert.equal(clear.weather.id, "clear");
+    assert.equal(clear.weather.watersCrops, false);
+    assert.deepEqual(b.latest("world:interest").environment, clear, "observers agree in clear weather");
+
+    clock.set(T0 + 60);
+    runtime.tick(1000);
+    const rain = a.latest("world:interest").environment;
+    assert.equal(rain.weather.id, "rain");
+    assert.equal(rain.weather.watersCrops, true);
+    assert.deepEqual(b.latest("world:interest").environment, rain, "observers agree in rain");
+
+    clock.set(T0 + 120);
+    runtime.tick(1000);
+    const heat = a.latest("world:interest").environment;
+    assert.equal(heat.weather.id, "heat");
+    assert.equal(heat.weather.watersCrops, false);
+    assert.deepEqual(b.latest("world:interest").environment, heat, "observers agree in heat");
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+
+  // The absence rules for no-environment and time-of-day-only worlds are unchanged.
+  for (const [label, world] of [
+    ["no environment", gardenWorld({ energy: null })],
+    ["time-of-day only", gardenWorld({ environment: { dayLengthSeconds: 240 }, energy: null })],
+  ] as const) {
+    const plainClock = makeClock();
+    const plain = await runtimeInTemp(world, plainClock, `interest-waters-${label.replaceAll(" ", "-")}`);
+    try {
+      const transport = new MockTransport();
+      await join(plain.runtime, "sA", transport, OWNER_KEYS, "Ada", plainClock.seconds());
+      const payload = transport.latest("world:interest") as InterestPayload;
+      if (label === "no environment") {
+        assert.equal(Object.hasOwn(payload, "environment"), false);
+      } else {
+        assert.deepEqual(payload.environment, { timeOfDay: { hour: 0, phase: "night", darkness: 0.45 } });
+        assert.equal(Object.hasOwn(payload.environment!, "weather"), false);
+      }
+    } finally {
+      await plain.runtime.dispose();
+      await plain.cleanup();
+    }
   }
 });
 
@@ -1041,6 +1260,55 @@ test("GET /worlds exposes resolved environment or null while manifests, saves an
     await envGarden.flush();
     const saved = await readFile(envGarden.storePath, "utf8");
     assert.equal(saved.includes('"environment"'), false);
+  } finally {
+    await host.shutdown();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("GET /worlds exposes watersCrops per weather entry and omits weather for no-weather worlds", async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-waters-worlds-"));
+  const port = await freePort();
+  const keypair = generateServerKeypair();
+  const worlds: WorldDefinition[] = [
+    worldOf("plain", "plaza"),
+    worldOf("watering-plaza", "plaza", RAIN_WATERS_ENVIRONMENT),
+    { ...gardenWorld({ environment: { dayLengthSeconds: 600 }, energy: null }), worldId: "day-garden" },
+  ];
+  const host = await createWorldHost({
+    serverId: "waters-worlds-host",
+    url: `http://127.0.0.1:${port}`,
+    dataDir,
+    keypair,
+    ruleset: { gameId: "waters-worlds-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    origins: [`http://127.0.0.1:${port}`],
+    worlds,
+  });
+  try {
+    await host.listen(port, "127.0.0.1");
+    const response = await fetch(`http://127.0.0.1:${port}/worlds`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { worlds: any[] };
+    assert.deepEqual(
+      body.worlds.map((world) => world.worldId),
+      ["plain", "watering-plaza", "day-garden"],
+    );
+    assert.equal(body.worlds[0]!.environment, null);
+
+    assert.deepEqual(body.worlds[1]!.environment, RESOLVED_RAIN_WATERS_ENVIRONMENT);
+    assert.deepEqual(body.worlds[1]!.environment, host.runtimes.get("watering-plaza")!.world.environment);
+    assert.deepEqual(
+      body.worlds[1]!.environment.weather.cycle.map((entry: any) => entry.watersCrops),
+      [false, true, false, false],
+      "resolved weather entries carry watersCrops",
+    );
+    for (const entry of body.worlds[1]!.environment.weather.cycle) {
+      assert.equal(typeof entry.watersCrops, "boolean");
+    }
+
+    assert.deepEqual(body.worlds[2]!.environment, { dayLengthSeconds: 600 });
+    assert.equal(Object.hasOwn(body.worlds[2]!.environment, "weather"), false);
+    assert.deepEqual(body.worlds[2]!.environment, host.runtimes.get("day-garden")!.world.environment);
   } finally {
     await host.shutdown();
     await rm(dataDir, { recursive: true, force: true });
@@ -1298,6 +1566,7 @@ test("a Garden without energy stays unaffected by weather", async () => {
         name: "Rain",
         energyRegenMultiplier: 1.5,
         cropGrowthMultiplier: 1.25,
+        watersCrops: false,
         progress: 0,
         remainingSeconds: 60,
         next: { index: 2, id: "heat", name: "Heat" },
@@ -1710,15 +1979,364 @@ test("time-of-day-only and environment-free gardens keep the old three-key crop 
 });
 
 // ---------------------------------------------------------------------------
+// Rain waters crops for free
+// ---------------------------------------------------------------------------
+
+test("rain tick waters a dry crop for free, advances its time-based stage and emits no garden:watered event", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(
+    gardenWorld({ environment: RAIN_WATERS_ENVIRONMENT, energy: STABLE_ENERGY, growSeconds: 4 }),
+    clock,
+    "rain-waters-basic",
+  );
+  try {
+    const transport = new MockTransport();
+    await join(runtime, "sA", transport, OWNER_KEYS, "Ada", clock.seconds());
+    // Clear window, 2s before rain starts.
+    clock.set(T0 + 58);
+    runtime.tick(1000);
+    assert.equal(transport.latest("world:interest").environment.weather.id, "clear");
+    assert.equal((await send(runtime, "sA", clock, OWNER, "claim", { plotId: "plot-1" })).ok, true);
+    assert.deepEqual(await send(runtime, "sA", clock, OWNER, "plant", { plotId: "plot-1", crop: "turnip" }), {
+      ok: true,
+      result: { plotId: "plot-1", crop: "turnip", plantedAt: T0 + 58, watered: false },
+    });
+    assert.deepEqual(runtime.state.crops["plot-1"], {
+      crop: "turnip",
+      plantedAt: T0 + 58,
+      watered: false,
+      growSeconds: 4,
+    });
+    assert.equal(runtime.state.players[OWNER]!.energy, 8, "plant charged only its own 2 energy");
+    runtime.tick(1000);
+    assert.equal(plotViewOf(transport, "plot-1").crop.stage, 0);
+    const eventsBeforeRain = eventPayloads(transport).length;
+
+    // Rain starts at T0+60 and waters the crop before the interest snapshot is built.
+    clock.set(T0 + 60);
+    runtime.tick(1000);
+    assert.equal(transport.latest("world:interest").environment.weather.id, "rain");
+    assert.equal(transport.latest("world:interest").environment.weather.watersCrops, true);
+    assert.equal(runtime.state.crops["plot-1"]!.watered, true);
+    assert.equal(runtime.state.players[OWNER]!.energy, 8, "rain watering costs no energy");
+    assert.equal(eventPayloads(transport).length, eventsBeforeRain, "rain watering emits no event");
+    assert.equal(eventPayloads(transport).some((event) => event.type === "garden:watered"), false);
+    assert.equal(plotViewOf(transport, "plot-1").crop.watered, true);
+    assert.equal(plotViewOf(transport, "plot-1").crop.stage, 1, "elapsed 2s of the frozen 4s grow time");
+    assert.deepEqual(Object.keys(runtime.state.crops["plot-1"]!).sort(), ["crop", "growSeconds", "plantedAt", "watered"]);
+
+    clock.set(T0 + 61);
+    runtime.tick(1000);
+    assert.equal(plotViewOf(transport, "plot-1").crop.stage, 2, "elapsed 3s of 4s");
+
+    // The crop stays watered when the weather moves on to heat.
+    clock.set(T0 + 120);
+    runtime.tick(1000);
+    assert.equal(transport.latest("world:interest").environment.weather.id, "heat");
+    assert.equal(transport.latest("world:interest").environment.weather.watersCrops, false);
+    assert.equal(runtime.state.crops["plot-1"]!.watered, true);
+    assert.equal(plotViewOf(transport, "plot-1").crop.stage, 3);
+    assert.equal(eventPayloads(transport).some((event) => event.type === "garden:watered"), false);
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+});
+
+test("rain leaves already-watered crops unchanged and never extends claim activity", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(
+    gardenWorld({ environment: RAIN_WATERS_ENVIRONMENT, energy: STABLE_ENERGY }),
+    clock,
+    "rain-waters-already-watered",
+  );
+  try {
+    const transport = new MockTransport();
+    await join(runtime, "sA", transport, OWNER_KEYS, "Ada", clock.seconds());
+    assert.equal((await send(runtime, "sA", clock, OWNER, "claim", { plotId: "plot-1" })).ok, true);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "plant", { plotId: "plot-1", crop: "turnip" })).ok, true);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "water", { plotId: "plot-1" })).ok, true);
+    const watered = structuredClone(runtime.state.crops["plot-1"]);
+    assert.deepEqual(watered, { crop: "turnip", plantedAt: T0, watered: true, growSeconds: 20 });
+    assert.equal(runtime.state.claims.claims["plot-1"]!.lastActiveAt, T0);
+    assert.equal(runtime.state.players[OWNER]!.energy, 6, "10 - plant 2 - manual water 2");
+    const eventsBeforeRain = eventPayloads(transport).length;
+
+    clock.set(T0 + 60);
+    runtime.tick(1000);
+    assert.equal(transport.latest("world:interest").environment.weather.id, "rain");
+    assert.deepEqual(runtime.state.crops["plot-1"], watered, "already-watered crop is unchanged");
+    assert.equal(runtime.state.claims.claims["plot-1"]!.lastActiveAt, T0, "rain does not refresh lastActiveAt");
+    assert.equal(runtime.state.players[OWNER]!.energy, 6, "rain does not charge for an already-watered crop");
+    assert.equal(eventPayloads(transport).length, eventsBeforeRain, "rain emits no extra event");
+
+    clock.set(T0 + 100);
+    runtime.tick(1000);
+    assert.equal(runtime.state.claims.claims["plot-1"]!.lastActiveAt, T0);
+    assert.deepEqual(runtime.state.crops["plot-1"], watered);
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+});
+
+test("reclaim runs before rain watering: cleared crops are not watered while active claims are", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(
+    gardenWorld({ environment: RAIN_WATERS_ENVIRONMENT, energy: null, inactivitySeconds: 100 }),
+    clock,
+    "rain-waters-reclaim-order",
+  );
+  try {
+    const transport = new MockTransport();
+    await join(runtime, "sA", transport, OWNER_KEYS, "Ada", clock.seconds());
+    await join(runtime, "sB", transport, OTHER_KEYS, "Bob", clock.seconds());
+
+    // Ada claims and plants plot-1 at T0 (lastActiveAt T0); rain waters it at T0+60.
+    assert.equal((await send(runtime, "sA", clock, OWNER, "claim", { plotId: "plot-1" })).ok, true);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "plant", { plotId: "plot-1", crop: "turnip" })).ok, true);
+    clock.set(T0 + 60);
+    runtime.tick(1000);
+    assert.equal(runtime.state.crops["plot-1"]!.watered, true);
+    assert.equal(runtime.state.claims.claims["plot-1"]!.lastActiveAt, T0);
+
+    // Bob claims and plants plot-2 at T0+99, still dry until the next tick.
+    clock.set(T0 + 99);
+    assert.equal((await send(runtime, "sB", clock, OTHER, "claim", { plotId: "plot-2" })).ok, true);
+    assert.equal((await send(runtime, "sB", clock, OTHER, "plant", { plotId: "plot-2", crop: "carrot" })).ok, true);
+    assert.equal(runtime.state.crops["plot-2"]!.watered, false);
+
+    // At T0+100 Ada's claim is inactive (inclusive threshold) while Bob's is 1s old.
+    // Reclaim clears plot-1's crop first; watering then reaches only Bob's crop.
+    clock.set(T0 + 100);
+    runtime.tick(1000);
+    assert.equal(Object.hasOwn(runtime.state.claims.claims, "plot-1"), false);
+    assert.equal(runtime.state.crops["plot-1"], undefined, "cleared crop is not watered");
+    assert.equal(runtime.state.claims.claims["plot-2"]?.owner, OTHER);
+    assert.equal(runtime.state.crops["plot-2"]!.watered, true);
+    assert.equal(
+      eventPayloads(transport).some((event) => event.type === "garden:reclaimed" && event.data.plotId === "plot-1"),
+      true,
+    );
+    assert.equal(eventPayloads(transport).some((event) => event.type === "garden:watered"), false);
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+});
+
+test("crops stay dry in clear or heat, with the flag false, and without weather or an environment", async () => {
+  const cases: Array<{
+    label: string;
+    world: WorldDefinition;
+    plantAt: number;
+    environment: "weather" | "day-only" | "none";
+    weather: string | null;
+  }> = [
+    {
+      label: "clear",
+      world: gardenWorld({ environment: RAIN_WATERS_ENVIRONMENT, energy: null }),
+      plantAt: T0,
+      environment: "weather",
+      weather: "clear",
+    },
+    {
+      label: "heat",
+      world: gardenWorld({ environment: RAIN_WATERS_ENVIRONMENT, energy: null }),
+      plantAt: T0 + 120,
+      environment: "weather",
+      weather: "heat",
+    },
+    {
+      label: "flagless rain",
+      world: gardenWorld({ environment: FLAGLESS_ENVIRONMENT, energy: null }),
+      plantAt: T0 + 60,
+      environment: "weather",
+      weather: "rain",
+    },
+    {
+      label: "day only",
+      world: gardenWorld({ environment: { dayLengthSeconds: 240 }, energy: null }),
+      plantAt: T0,
+      environment: "day-only",
+      weather: null,
+    },
+    {
+      label: "no environment",
+      world: gardenWorld({ energy: null }),
+      plantAt: T0,
+      environment: "none",
+      weather: null,
+    },
+  ];
+  for (const testCase of cases) {
+    const clock = makeClock();
+    clock.set(testCase.plantAt);
+    const { runtime, cleanup } = await runtimeInTemp(
+      testCase.world,
+      clock,
+      `dry-${testCase.label.replaceAll(" ", "-")}`,
+    );
+    try {
+      const transport = new MockTransport();
+      await join(runtime, "sA", transport, OWNER_KEYS, "Ada", clock.seconds());
+      runtime.tick(1000);
+      const interest = transport.latest("world:interest");
+      if (testCase.environment === "none") {
+        assert.equal(Object.hasOwn(interest, "environment"), false, `${testCase.label}: no environment key`);
+      } else if (testCase.environment === "day-only") {
+        assert.equal(Object.hasOwn(interest.environment, "weather"), false, `${testCase.label}: no weather key`);
+      } else {
+        assert.equal(interest.environment.weather.id, testCase.weather, `${testCase.label}: active weather`);
+        assert.equal(interest.environment.weather.watersCrops, false, `${testCase.label}: flag is false`);
+      }
+
+      assert.equal((await send(runtime, "sA", clock, OWNER, "claim", { plotId: "plot-1" })).ok, true);
+      assert.equal((await send(runtime, "sA", clock, OWNER, "plant", { plotId: "plot-1", crop: "turnip" })).ok, true);
+      assert.equal(runtime.state.crops["plot-1"]!.watered, false, `${testCase.label}: dry after planting`);
+
+      clock.set(testCase.plantAt + 1);
+      runtime.tick(1000);
+      assert.equal(runtime.state.crops["plot-1"]!.watered, false, `${testCase.label}: dry after one tick`);
+      assert.equal(plotViewOf(transport, "plot-1").crop.stage, 0, `${testCase.label}: stage 0 while dry`);
+
+      clock.set(testCase.plantAt + 5);
+      runtime.tick(1000);
+      assert.equal(runtime.state.crops["plot-1"]!.watered, false, `${testCase.label}: still dry`);
+      assert.equal(
+        eventPayloads(transport).some((event) => event.type === "garden:watered"),
+        false,
+        `${testCase.label}: no watered event`,
+      );
+    } finally {
+      await runtime.dispose();
+      await cleanup();
+    }
+  }
+});
+
+test("rain waters crops on every plot and for offline players without touching either claim", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(
+    gardenWorld({ environment: RAIN_WATERS_ENVIRONMENT, energy: null }),
+    clock,
+    "rain-waters-multi",
+  );
+  try {
+    const transport = new MockTransport();
+    await join(runtime, "sA", transport, OWNER_KEYS, "Ada", clock.seconds());
+    await join(runtime, "sB", transport, OTHER_KEYS, "Bob", clock.seconds());
+    runtime.tick(1000);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "claim", { plotId: "plot-1" })).ok, true);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "plant", { plotId: "plot-1", crop: "turnip" })).ok, true);
+    assert.equal((await send(runtime, "sB", clock, OTHER, "claim", { plotId: "plot-2" })).ok, true);
+    assert.equal((await send(runtime, "sB", clock, OTHER, "plant", { plotId: "plot-2", crop: "carrot" })).ok, true);
+    assert.equal(runtime.state.crops["plot-1"]!.watered, false);
+    assert.equal(runtime.state.crops["plot-2"]!.watered, false);
+
+    // Bob goes offline before the rain; his stored player, claim and crop remain.
+    await runtime.leaveSession("sB");
+    assert.ok(runtime.state.players[OTHER]);
+    assert.equal(runtime.state.claims.claims["plot-2"]?.owner, OTHER);
+
+    clock.set(T0 + 60);
+    runtime.tick(1000);
+    assert.equal(transport.latest("world:interest").environment.weather.id, "rain");
+    assert.equal(runtime.state.crops["plot-1"]!.watered, true, "online owner's crop");
+    assert.equal(runtime.state.crops["plot-2"]!.watered, true, "offline owner's crop");
+    assert.equal(runtime.state.claims.claims["plot-1"]!.lastActiveAt, T0);
+    assert.equal(runtime.state.claims.claims["plot-2"]!.lastActiveAt, T0);
+    assert.equal(eventPayloads(transport).some((event) => event.type === "garden:watered"), false);
+
+    const plot1 = plotViewOf(transport, "plot-1");
+    const plot2 = plotViewOf(transport, "plot-2");
+    assert.equal(plot1.crop.watered, true);
+    assert.equal(plot1.owner, OWNER);
+    assert.equal(plot2.crop.watered, true, "interest still shows the offline owner's watered crop");
+    assert.equal(plot2.owner, OTHER);
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+});
+
+test("harvest after rain charges only the harvest cost and interact skips the water step", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(
+    gardenWorld({ environment: RAIN_WATERS_ENVIRONMENT, energy: STABLE_ENERGY, growSeconds: 4 }),
+    clock,
+    "rain-waters-harvest-interact",
+  );
+  try {
+    const transport = new MockTransport();
+    await join(runtime, "sA", transport, OWNER_KEYS, "Ada", clock.seconds());
+    clock.set(T0 + 58);
+    runtime.tick(1000);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "claim", { plotId: "plot-1" })).ok, true);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "claim", { plotId: "plot-2" })).ok, true);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "plant", { plotId: "plot-1", crop: "turnip" })).ok, true);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "plant", { plotId: "plot-2", crop: "carrot" })).ok, true);
+    assert.equal(runtime.state.players[OWNER]!.energy, 6, "10 - 2 plant - 2 plant, no water charged");
+
+    // Rain at T0+60 auto-waters both plots for free.
+    clock.set(T0 + 60);
+    runtime.tick(1000);
+    assert.equal(runtime.state.crops["plot-1"]!.watered, true);
+    assert.equal(runtime.state.crops["plot-2"]!.watered, true);
+    assert.equal(runtime.state.players[OWNER]!.energy, 6, "rain watering is free");
+    assert.equal(eventPayloads(transport).some((event) => event.type === "garden:watered"), false);
+
+    // At T0+61 both crops are still growing (3s of the frozen 4s). Interact on
+    // plot-1 must not fall back to the water step; it reports still growing.
+    clock.set(T0 + 61);
+    runtime.tick(1000);
+    assert.equal(plotViewOf(transport, "plot-1").crop.stage, 2);
+    assert.deepEqual(await send(runtime, "sA", clock, OWNER, "interact", { plotId: "plot-1" }), {
+      ok: false,
+      error: "That crop is still growing.",
+      code: "crop_not_ready",
+    });
+    assert.equal(runtime.state.players[OWNER]!.energy, 6);
+    assert.equal(eventPayloads(transport).some((event) => event.type === "garden:watered"), false);
+
+    // At T0+62 both are ready: interact harvests plot-1 and charges only harvest.
+    clock.set(T0 + 62);
+    runtime.tick(1000);
+    assert.deepEqual(await send(runtime, "sA", clock, OWNER, "interact", { plotId: "plot-1" }), {
+      ok: true,
+      result: { action: "harvest", plotId: "plot-1", crop: "turnip", count: 1 },
+    });
+    assert.equal(runtime.state.players[OWNER]!.energy, 3, "6 - harvest 3");
+
+    // A direct harvest of the other plot behaves the same: only harvest is charged.
+    assert.deepEqual(await send(runtime, "sA", clock, OWNER, "harvest", { plotId: "plot-2" }), {
+      ok: true,
+      result: { plotId: "plot-2", crop: "carrot", count: 1 },
+    });
+    assert.equal(runtime.state.players[OWNER]!.energy, 0, "10 - 2 plant - 2 plant - 3 harvest - 3 harvest");
+    assert.deepEqual(runtime.state.players[OWNER]!.inventory, { carrot: 1, turnip: 1 });
+    assert.equal(eventPayloads(transport).some((event) => event.type === "garden:watered"), false);
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Demo configs
 // ---------------------------------------------------------------------------
 
-test("both demo configs carry clear, rain and heat crop-growth multipliers in both worlds", async () => {
+test("both demo configs carry clear, rain and heat weather in both worlds and only rain waters crops", async () => {
   const exampleWorlds = await readExampleWorlds();
-  const expected = [
+  const rawExpected = [
     { id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1 },
-    { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25 },
+    { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25, watersCrops: true },
     { id: "heat", name: "Heat", energyRegenMultiplier: 0.75, cropGrowthMultiplier: 0.8 },
+  ];
+  const resolvedExpected = [
+    { id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1, watersCrops: false },
+    { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25, watersCrops: true },
+    { id: "heat", name: "Heat", energyRegenMultiplier: 0.75, cropGrowthMultiplier: 0.8, watersCrops: false },
   ];
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
@@ -1726,12 +2344,19 @@ test("both demo configs carry clear, rain and heat crop-growth multipliers in bo
   ] as const) {
     assert.deepEqual(worlds.map((world) => world.worldId), ["plaza", "garden"], `${label}: worlds`);
     for (const world of worlds) {
-      assert.deepEqual(world.environment?.weather?.cycle, expected, `${label}/${world.worldId}: raw weather cycle`);
+      assert.deepEqual(world.environment?.weather?.cycle, rawExpected, `${label}/${world.worldId}: raw weather cycle`);
       const resolved = resolveWorlds([world])[0]!;
+      const cycle = resolved.environment?.weather?.cycle;
       assert.deepEqual(
-        resolved.environment?.weather?.cycle,
-        expected,
+        cycle,
+        resolvedExpected,
         `${label}/${world.worldId}: resolved weather cycle`,
+      );
+      assert.equal(cycle?.find((entry) => entry.id === "rain")?.watersCrops, true, `${label}/${world.worldId}: rain waters`);
+      assert.deepEqual(
+        cycle?.filter((entry) => entry.id !== "rain").map((entry) => entry.watersCrops),
+        [false, false],
+        `${label}/${world.worldId}: clear and heat stay dry`,
       );
     }
   }

@@ -25,7 +25,7 @@
           "lengthSeconds": 45,
           "cycle": [
             { "id": "clear", "name": "Clear", "energyRegenMultiplier": 1, "cropGrowthMultiplier": 1 },
-            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5, "cropGrowthMultiplier": 1.25 },
+            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5, "cropGrowthMultiplier": 1.25, "watersCrops": true },
             { "id": "heat", "name": "Heat", "energyRegenMultiplier": 0.75, "cropGrowthMultiplier": 0.8 }
           ]
         }
@@ -458,7 +458,7 @@
           "lengthSeconds": 45,
           "cycle": [
             { "id": "clear", "name": "Clear", "energyRegenMultiplier": 1, "cropGrowthMultiplier": 1 },
-            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5, "cropGrowthMultiplier": 1.25 },
+            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5, "cropGrowthMultiplier": 1.25, "watersCrops": true },
             { "id": "heat", "name": "Heat", "energyRegenMultiplier": 0.75, "cropGrowthMultiplier": 0.8 }
           ]
         }

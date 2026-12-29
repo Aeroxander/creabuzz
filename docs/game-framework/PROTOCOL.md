@@ -220,16 +220,18 @@ effective `growSeconds` on the crop, so growth stages/`readyAt`/`interact` keep 
 harvesting the current season's favored crop yields one extra item in the existing `count` (result and event shapes are
 unchanged), while out-of-season/non-favored harvests yield one. Seasons are host config/derived state, not signed
 manifest data, saves or portal payloads. Optional host-local **environment** (`environment: { dayLengthSeconds?,
-weather?: { lengthSeconds?, cycle: [{ id, name, energyRegenMultiplier?, cropGrowthMultiplier? }] } }`) is likewise
+weather?: { lengthSeconds?, cycle: [{ id, name, energyRegenMultiplier?, cropGrowthMultiplier?, watersCrops? }] } }`) is likewise
 derived from the host wall clock: `/worlds.environment` carries the resolved config (else null) and
 `world:interest.environment` carries `{ timeOfDay: { hour, phase: "night"|"dawn"|"day"|"dusk", darkness }, weather?:
-{ index, id, name, energyRegenMultiplier, cropGrowthMultiplier, progress, remainingSeconds, next: { index, id, name } } }`
+{ index, id, name, energyRegenMultiplier, cropGrowthMultiplier, watersCrops, progress, remainingSeconds, next: { index, id, name } } }`
 only when configured (weather only when a cycle is configured; the same value for every observer of a tick; `next` is
-the following cycle entry, wrapping). Weather has two host-side gameplay effects: it scales Garden energy regeneration
-by `energyRegenMultiplier` (cap/rounding unchanged; `/worlds.energy.regenPerSecond` stays the base), and a crop planted
+the following cycle entry, wrapping). Weather has three host-side gameplay effects: it scales Garden energy regeneration
+by `energyRegenMultiplier` (cap/rounding unchanged; `/worlds.energy.regenPerSecond` stays the base); a crop planted
 during that weather freezes `base growSeconds / favored-season multiplier (if any) / cropGrowthMultiplier` (3 decimals)
 on its crop record for its whole growth (weather at planting only, stacking with seasons; old crops fall back to the
-base). Day/night and weather are otherwise presentation, not client-settable, saved, signed or exported. Optional host-local **tools**
+base); and while `watersCrops` is true the Garden tick marks every dry crop `watered = true` for free (no water energy
+charge, claim touch or `garden:watered` event; all plots/owners, online or offline), after which normal growth/harvest
+rules apply. A rain-watered crop stays watered when the weather changes. Day/night and weather are otherwise presentation, not client-settable, saved, signed or exported. Optional host-local **tools**
 (`tools: [{ id, name, effect, value }]`, effects `plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
 `harvestBonus`) are advertised in `/worlds.tools`; players own none initially and unlock them only through host-validated
 quest rewards `reward.tools` (ids must name configured tools). On quest completion the host grants the ids to
@@ -476,7 +478,7 @@ interface InterestPayload {
              progress: number; remainingSeconds: number };  // only when the Garden enables seasons
   environment?: { timeOfDay: { hour: number; phase: "night" | "dawn" | "day" | "dusk"; darkness: number };
                   weather?: { index: number; id: string; name: string; energyRegenMultiplier: number;
-                              cropGrowthMultiplier: number; progress: number; remainingSeconds: number;
+                              cropGrowthMultiplier: number; watersCrops: boolean; progress: number; remainingSeconds: number;
                               next: { index: number; id: string; name: string } } };
                   // only when the world configures an environment; weather only with a cycle
   players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;

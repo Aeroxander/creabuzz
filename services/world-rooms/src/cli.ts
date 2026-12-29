@@ -132,7 +132,8 @@ const DEMO_GARDEN_SEASONS: GardenSeasonsOptions = {
 /**
  * Shared demo weather: a 4-minute day/night cycle and a 45-second weather
  * cycle (clear 1×, rain 1.5×, heat 0.75× Garden energy regen; clear 1×,
- * rain 1.25×, heat 0.8× crop growth) in both worlds.
+ * rain 1.25×, heat 0.8× crop growth) in both worlds. Rain also waters every
+ * dry Garden crop for free.
  */
 const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
   dayLengthSeconds: 240,
@@ -140,7 +141,7 @@ const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
     lengthSeconds: 45,
     cycle: [
       { id: "clear", name: "Clear", energyRegenMultiplier: 1, cropGrowthMultiplier: 1 },
-      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25 },
+      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5, cropGrowthMultiplier: 1.25, watersCrops: true },
       { id: "heat", name: "Heat", energyRegenMultiplier: 0.75, cropGrowthMultiplier: 0.8 },
     ],
   },

@@ -279,15 +279,16 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    state) and host fetch quests on tree NPCs (`quests` + `acceptQuest`/`completeQuest` choices, persisted per-player
    status, item/energy rewards, HUD quest tracker, `quest` events, optional single prerequisite `requires` for
    same-/cross-NPC acyclic chains and `quest_locked` on premature accepts). The demo worlds include quest-giver Bram.
-   An optional world environment derives host-clock day/night phases and a weather cycle, shown as HUD/overlays and
-   scaling Garden energy regeneration via `energyRegenMultiplier`; it is derived, host-local and never persisted or
-   exported. Quest rewards can grant world **tools** (`plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
+   An optional world environment derives host-clock day/night phases and a weather cycle (with a next-weather forecast),
+   shown as HUD/overlays, scaling Garden energy regeneration via `energyRegenMultiplier`, freezing planting-time crop
+   growth via `cropGrowthMultiplier` (stacking with seasons) and auto-watering dry crops for free when a weather entry
+   sets `watersCrops`; it is derived, host-local and never persisted or exported. Quest rewards can grant world **tools** (`plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
    `harvestBonus`) into per-player host-local ownership; immune to client grants, they change charged energy costs and
    harvest counts host-side and appear as `Tools: <names>`. The world lab also exposes live renderer telemetry and a
    persisted low-power render tier (30 fps cap, dynamic resolution) that defaults on narrow/touch viewports, with a
    documented browser/emulated device budget. Host-restart persistence with client auto-reconnect is browser-verified.
    Next: NPC needs and deeper quests (multi-objective steps, repeatable/timed objectives, locked-choice filtering),
-   deeper tools (switching/durability/trading), deeper weather (3D lighting, rain auto-watering/pests), physical-device
+   deeper tools (switching/durability/trading), deeper weather (3D lighting, pests), physical-device
    and long-session performance coverage, and content-pipeline work (more villager characters/outfits and clips,
    converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.

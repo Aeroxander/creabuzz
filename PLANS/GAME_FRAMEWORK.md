@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 230 new host tests (world-rooms 272); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 240 new host tests (world-rooms 282); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -106,7 +106,13 @@ The generic v0 plan below is implemented on `gameframework`:
   0.507/s clear, 0.739/s rain, 0.381/s heat; a later weather-growth run measured frozen planting durations 3.000 / 2.400
   / 3.750 s (base 3 s, clear/rain/heat) with the forecast/growth HUD and normal harvests; a no-env host showed no
   keys/HUD/overlays, and the live demo read `Night · 00:10 · Rain · regen ×1.5 · growth ×1.25 · next Heat in 14s`. Demo
-  worlds use a 240 s day and 45 s clear/rain/heat cycle (growth ×1/×1.25/×0.8). World-level
+  worlds use a 240 s day and 45 s clear/rain/heat cycle (growth ×1/×1.25/×0.8). Weather entries can also set
+  `watersCrops` (boolean, default false): while true the Garden tick sets `watered = true` on every dry crop for free
+  (no water energy, claim touch or `garden:watered` event; all plots/owners, online or offline), leaving already-watered
+  crops and dry crops under other weather untouched; a rain-watered crop stays watered. HUD shows `· waters crops` when
+  active. Demo rain sets it true (clear/heat false). A browser run verified a turnip planted in clear and left unwatered
+  was watered by rain (stage 0 → 1, focus `Water turnip` → `Turnip is growing…`), energy stayed 7 (no water cost) with
+  HUD `Rain · waters crops · next Heat in 3s`, harvest cost only 1 (7→6), and heat showed no `waters crops` marker. World-level
   **tools** (`tools`: 1..8 entries `{id, name, effect, value}`; effects plantEnergyDiscount/waterEnergyDiscount/
   harvestEnergyDiscount with value >0..10000 or harvestBonus integer 1..10) are unlocked per player only by quest
   `reward.tools` (1..8 unique ids naming configured tools; a tool can be the only reward); grants land in persisted
@@ -159,8 +165,8 @@ The generic v0 plan below is implemented on `gameframework`:
   repeatable/timed objectives, locked-choice filtering) are absent (contextual rules, branching dialogue trees, fetch
   quests and single-prerequisite/cross-NPC chains are in place, with demo quest-giver Bram), no additional distinct
   villager designs/CC0 packs are built yet, deeper tools (switching/durability/trading/shops) and deeper weather (3D
-  lighting, rain auto-watering/pests) are absent though quest-unlocked stat tools and day/night phases plus a weather
-  cycle with HUD overlays, forecast, energy-regen and planting-time growth effects are in place, physical-device/
+  lighting, pests) are absent though quest-unlocked stat tools and day/night phases plus a weather cycle with HUD
+  overlays, forecast, energy-regen, planting-time growth and rain auto-watering effects are in place, physical-device/
   long-session performance coverage is still missing though an emulated browser device budget and low-power mode are in
   place, and the lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using

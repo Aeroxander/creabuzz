@@ -649,6 +649,24 @@ function reclaimInactiveGardenClaims(context: FeatureContext<WorldSave>, policy:
 }
 
 /**
+ * Weather-driven watering on the simulation tick. When the active weather
+ * segment has `watersCrops`, every stored dry crop is marked watered for free:
+ * no energy is charged, no claim is touched and no event is emitted. Rain falls
+ * on the whole Garden, so every plot, owner and offline player is covered. A
+ * no-op without an environment, a weather cycle, or the flag. Reclaimed claims
+ * are cleared by {@link reclaimInactiveGardenClaims} before this runs, so their
+ * crops are never resurrected.
+ */
+function tickWeatherWatering(context: FeatureContext<WorldSave>, environment?: ResolvedWorldEnvironment): void {
+  const watersCrops =
+    environment?.weather === undefined ? false : weatherAt(environment.weather, context.now).watersCrops;
+  if (!watersCrops) return;
+  for (const crop of Object.values(context.state.crops)) {
+    if (crop.watered === false) crop.watered = true;
+  }
+}
+
+/**
  * Advance host-authoritative energy for every stored player, including
  * offline players. A missing value initializes to the configured starting
  * amount (clamped), while an existing value regenerates by
@@ -697,6 +715,7 @@ export function createGardenModule(
     },
     onTick(context, dtSeconds) {
       reclaimInactiveGardenClaims(context, policy);
+      tickWeatherWatering(context, environment);
       tickGardenEnergy(context, options, dtSeconds, environment);
     },
   };

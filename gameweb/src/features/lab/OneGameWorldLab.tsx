@@ -210,6 +210,8 @@ interface WeatherView {
   name: string;
   energyRegenMultiplier: number;
   cropGrowthMultiplier: number;
+  /** When true the host automatically waters dry crops during this weather (rain). */
+  watersCrops?: boolean;
   progress: number;
   remainingSeconds: number;
   /** Next cycle entry after the active one (wraps); used for the HUD forecast. */
@@ -549,6 +551,9 @@ function environmentHudText(environment: EnvironmentView): string {
     }
     if (typeof weather.cropGrowthMultiplier === "number" && weather.cropGrowthMultiplier !== 1) {
       text += ` · growth ×${weather.cropGrowthMultiplier}`;
+    }
+    if (weather.watersCrops === true) {
+      text += " · waters crops";
     }
     if (weather.next && typeof weather.next.name === "string") {
       text += ` · next ${weather.next.name} in ${Math.max(0, Math.ceil(weather.remainingSeconds))}s`;
