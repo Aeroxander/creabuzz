@@ -64,7 +64,8 @@ The generic v0 plan below is implemented on `gameframework`:
   restarts at line 0) drive the demo Guide's low-energy, turnip-in-pocket and patrolling lines. A two-client browser run
   verified base cycling → activity line → inventory line beating activity, broadcast to the observer.
   `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager rig named by their `avatar` — Wren,
-  gardener Moss or merchant Pip; players stay sprout), with activity
+  gardener Moss or merchant Pip; players stay sprout), offers on-screen touch D-pad/Jump/E controls on coarse-pointer or
+  narrow viewports (mobile 390×844 run verified move/release, jump, claim and plant; hidden on desktop), with activity
   labels, prompts talkable ones on E (Garden plots keep priority), shows broadcast dialogue and composes the Baku
   café/tree/homestead scene. Optional Garden **energy** (config-gated; max/starting/costs/regen; plant/water/harvest
   charged once including through `interact`; `not_enough_energy`; per-player persisted pool, tick regen; `self.energy`/

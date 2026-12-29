@@ -146,6 +146,13 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   the cross-host travel flow do not trigger reconnect because the effect cleanup cancels the old room first. Reconnect
   reuses the previously verified world entry and still performs the normal authenticated join; if the host's
   ruleset/config changed, the join fails and a page refresh re-discovers/verifies worlds.
+- **Touch controls:** on coarse-pointer devices (phones/tablets) or narrow viewports (<768px) `/lab/world` renders a
+  bottom-left D-pad (forward/back/left/right) and bottom-right **Jump** / **E** buttons above the global tab bar
+  (`world-touch-controls`, `world-touch-forward`/`-back`/`-left`/`-right`/`-jump`/`-interact`, with accessible labels).
+  Held direction buttons feed the same `keysRef` codes as WASD and release on pointerup/cancel/lost-capture (pointer
+  capture keeps a drifting finger from sticking a key); Jump/Interact set the same one-shot refs as Space/E. The HUD
+  gains bottom padding when controls are shown, controls have `touch-action: none`, and fine-pointer desktop at 1400px
+  renders none of them. No gamepad remapping, click-to-move or target picking yet.
 - Remote positions, height and yaw are interpolated toward each 10 Hz interest update at display rate (exponential
   smoothing; large corrections snap), so remote motion no longer snaps at the tick rate.
 - **Host NPCs, schedules and scripted dialogue:** the runtime simulates configured NPC routes with the shared
@@ -237,6 +244,12 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   same owner label for both clients. The restored crop then grew to the `Harvest turnip` prompt, E harvested it
   (`turnip × 1`, energy 17.41 → 16.42) and both clients saw the row cleared. Screenshot:
   [images/one-game-world-lab-reconnect.png](images/one-game-world-lab-reconnect.png);
+- a **mobile touch run** in a 390×844 touch viewport (`hasTouch`, `isMobile`, DPR 2) against the Garden: all six
+  controls were visible with accessible names; tapping **E** claimed plot-2 (row owned, `Plant turnip`); holding
+  **→** moved to x=1.45 and releasing stopped at speed 0; holding **←** returned to x=0.02 and plot focus came back;
+  tapping **Jump** reached `y=0.17`, `state=jump`, `clip=Jump`, landed and returned to idle; tapping **E** planted
+  (`turnip stage 0`, `Water turnip`). A desktop page at 1400×1000 rendered none of the touch controls. Screenshot:
+  [images/one-game-world-lab-mobile.png](images/one-game-world-lab-mobile.png);
 - a **gardening energy run** with two clients against a Garden configured with `max 5`, `starting 5`, `plantCost 3`,
   `waterCost 1`, `harvestCost 1`, `regenPerSecond 0.5` and a 2 s grow window: both clients started at `5.0 / 5` and the
   HUD read `Energy 5.0 / 5 · plant 3 · water 1 · harvest 1 · +0.5/s`. Claiming plot-2 cost 0; planting left ~2.05;
@@ -360,8 +373,9 @@ Idle).
   post-restart harvest. Still missing: tools, seasons, economy, and the lab's standalone `FarmModel` becoming the host
   Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
-  supports proximity + E for the next Garden step; the lab still uses nearest-in-range + E, and no target picking is
-  wired.
+  supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
+  uses nearest-in-range + E, has no target picking, camera-relative touch look beyond the existing drag orbit, and no
+  low-end device matrix/performance budgets.
 - **Asset coverage:** three original procedural packs now total **16 GLBs / 27,542 tris / 23 previews**: the spike set
   (9 GLBs / 16,106 tris / ~1.1 MB / 10 previews: tree, 5 turnip stages, café, sprout), the homestead pack (4 GLBs /
   2,274 tris / 149.6 KB / 5 previews: well, bench, lantern, fence) and the **villager character pack** (3 GLBs /

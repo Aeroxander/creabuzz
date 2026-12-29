@@ -157,6 +157,12 @@ world). The page:
   It then clears the notice and re-syncs position, claims/crops, inventory and energy from host snapshots. Intentional
   world switches/portal travel do not trigger reconnect; reconnect reuses the previously verified world entry and a
   changed host ruleset/config requires a refresh to re-discover worlds;
+- has **on-screen touch controls** on coarse-pointer devices (phones/tablets) or narrow viewports (<768px): a bottom-left
+  D-pad (forward/back/left/right) and bottom-right **Jump** and **E** buttons, lifted above the global tab bar
+  (`world-touch-controls`, `world-touch-forward`/`-back`/`-left`/`-right`/`-jump`/`-interact`, accessible labels). Holding
+  a direction feeds the same key state as WASD and releases on pointerup/cancel/lost-capture; Jump/E use the same one-shot
+  refs as Space/E. The HUD gains bottom padding while shown; fine-pointer desktop at 1400px renders none of them, and no
+  gamepad remapping or click-to-move exists yet;
 - has a **portal travel** panel: see the host's seed directory (own + trusted + configured peers), discover another
   host/world, export the soft profile, sign player consent, request
   the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
@@ -211,6 +217,11 @@ Verified in Chromium with WebGPU:
   (`Connected · Restart Garden`, notice gone): position stayed x=0.94, energy 17.28 (not reset to 20), inventory stayed
   empty, and both clients saw the same owner with `turnip stage 2`. The crop then reached the harvest prompt; E gave
   `turnip × 1`, energy 17.41 → 16.42, and both clients saw the plot cleared.
+- **Mobile touch controls:** in a 390×844 `hasTouch`/`isMobile`/DPR-2 viewport, all six controls were visible and
+  accessible; tapping E claimed plot-2 (`Plant turnip`), holding → reached x=1.45 and release stopped at speed 0, holding
+  ← returned to x=0.02 with plot focus restored, tapping Jump reached `y=0.17` / `state=jump` / `clip=Jump` and landed to
+  idle, then tapping E planted (`turnip stage 0`, `Water turnip`). A 1400×1000 desktop page showed no touch controls.
+  Screenshot: `docs/game-framework/images/one-game-world-lab-mobile.png`.
 - Two authenticated clients joined a live Plaza, saw each other in range, exchanged chat/emotes, and later both
   travelled to the Garden host; a claim made by one appeared for the other.
 - The **browser portal flow across two hosts** worked: Player A exported from Host A Plaza, signed consent, Host A
@@ -384,10 +395,10 @@ missing asset reports `scene.error` without blocking the join; the test hook exp
 signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. In the world lab, the Seed
 selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory readout (`world-lab-inventory`) and the
 optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Terrain slopes/steps/Jolt,
-NPC needs/branching dialogue, tools/seasons and further asset production (more villager characters/outfits and clips,
-converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD shows
-their activity); host-restart persistence with auto-reconnect is browser-verified; legacy absolute `move` is disabled by
-default on the host,
+NPC needs/branching dialogue, tools/seasons, a low-end/mobile device performance matrix and further asset production
+(more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed
+schedules are host-side and the HUD shows their activity); host-restart persistence with auto-reconnect and mobile touch
+controls are browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build

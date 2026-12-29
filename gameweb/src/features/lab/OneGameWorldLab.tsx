@@ -355,6 +355,51 @@ function describeEvent(event: any): ChatLine | null {
   return null;
 }
 
+/**
+ * A momentary on-screen control for touch/small screens. Pointer capture keeps the press active while a finger
+ * drifts, and pointerup/cancel/lost-capture always release the held movement key so the avatar cannot get stuck.
+ */
+function HoldButton({
+  label,
+  testId,
+  onPress,
+  onRelease,
+  children,
+}: {
+  label: string;
+  testId: string;
+  onPress: () => void;
+  onRelease: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      aria-label={label}
+      className="flex size-12 touch-none items-center justify-center rounded-full border border-white/20 bg-black/55 text-lg font-semibold text-ink backdrop-blur select-none active:bg-white/20"
+      data-testid={testId}
+      onContextMenu={(event) => event.preventDefault()}
+      onLostPointerCapture={onRelease}
+      onPointerCancel={onRelease}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // Synthetic pointers may not be capturable; pointerup still releases.
+        }
+        onPress();
+      }}
+      onPointerUp={(event) => {
+        event.preventDefault();
+        onRelease();
+      }}
+      type="button"
+    >
+      {children}
+    </button>
+  );
+}
+
 export function OneGameWorldLab() {
   const { pubkey: accountPubkey } = useAccount();
   const [labPubkey, setLabPubkey] = useState<string | null>(null);
@@ -380,6 +425,8 @@ export function OneGameWorldLab() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const [joinAttempt, setJoinAttempt] = useState(0);
+  /** Show the on-screen controls on coarse pointers (tablets/phones) or narrow viewports. */
+  const [touchControls, setTouchControls] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
   const [players, setPlayers] = useState<PlayerView[]>([]);
   const [plots, setPlots] = useState<PlotView[]>([]);
@@ -480,6 +527,19 @@ export function OneGameWorldLab() {
       setIdentityError(error instanceof Error ? error.message : "Could not create a local player identity.");
     }
   }, [accountPubkey]);
+
+  useEffect(() => {
+    const coarse = window.matchMedia("(pointer: coarse)");
+    const narrow = window.matchMedia("(max-width: 767px)");
+    const update = () => setTouchControls(coarse.matches || narrow.matches);
+    update();
+    coarse.addEventListener("change", update);
+    narrow.addEventListener("change", update);
+    return () => {
+      coarse.removeEventListener("change", update);
+      narrow.removeEventListener("change", update);
+    };
+  }, []);
 
   // Load both skinned five-clip avatars once: sprout for players, villager for host NPCs. Joining waits for both so
   // spawns never race the assets; if sprout fails the lab uses boxes, if villager fails NPCs fall back to sprout.
@@ -1744,7 +1804,7 @@ export function OneGameWorldLab() {
         world={world}
       />
       <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/70" />
-      <div className="relative z-10 mx-auto flex min-h-dvh max-w-xl flex-col gap-3 p-4 pb-24">
+      <div className={`relative z-10 mx-auto flex min-h-dvh max-w-xl flex-col gap-3 p-4 ${touchControls ? "pb-44" : "pb-24"}`}>
         <div className="flex items-center justify-between gap-2">
           <Link className="btn btn-ghost btn-sm text-ink" href="/play">
             ← Play
@@ -2305,6 +2365,79 @@ export function OneGameWorldLab() {
           </form>
         </section>
       </div>
+      {touchControls ? (
+        <div
+          className="pointer-events-none fixed inset-x-0 z-20 flex items-end justify-between gap-3 px-4 pb-2"
+          data-testid="world-touch-controls"
+          style={{ bottom: "calc(var(--tabbar-height, 64px) + env(safe-area-inset-bottom, 0px))" }}
+        >
+        <div className="pointer-events-auto grid grid-cols-3 gap-1.5" data-testid="world-touch-dpad">
+          <span aria-hidden="true" />
+          <HoldButton
+            label="Move forward"
+            onPress={() => keysRef.current.add("KeyW")}
+            onRelease={() => keysRef.current.delete("KeyW")}
+            testId="world-touch-forward"
+          >
+            ↑
+          </HoldButton>
+          <span aria-hidden="true" />
+          <HoldButton
+            label="Move left"
+            onPress={() => keysRef.current.add("KeyA")}
+            onRelease={() => keysRef.current.delete("KeyA")}
+            testId="world-touch-left"
+          >
+            ←
+          </HoldButton>
+          <span aria-hidden="true" className="flex size-12 items-center justify-center text-2xs text-muted select-none">
+            Move
+          </span>
+          <HoldButton
+            label="Move right"
+            onPress={() => keysRef.current.add("KeyD")}
+            onRelease={() => keysRef.current.delete("KeyD")}
+            testId="world-touch-right"
+          >
+            →
+          </HoldButton>
+          <span aria-hidden="true" />
+          <HoldButton
+            label="Move back"
+            onPress={() => keysRef.current.add("KeyS")}
+            onRelease={() => keysRef.current.delete("KeyS")}
+            testId="world-touch-back"
+          >
+            ↓
+          </HoldButton>
+          <span aria-hidden="true" />
+        </div>
+        <div className="pointer-events-auto flex items-end gap-2">
+          <button
+            aria-label="Jump"
+            className="flex size-14 touch-none items-center justify-center rounded-full border border-white/20 bg-black/55 text-xs font-semibold text-ink backdrop-blur select-none active:bg-white/20"
+            data-testid="world-touch-jump"
+            onClick={() => {
+              jumpRequestedRef.current = true;
+            }}
+            type="button"
+          >
+            Jump
+          </button>
+          <button
+            aria-label="Interact"
+            className="flex size-16 touch-none items-center justify-center rounded-full border border-mint-ink/50 bg-mint-ink/20 text-lg font-semibold text-mint-ink backdrop-blur select-none active:bg-mint-ink/35"
+            data-testid="world-touch-interact"
+            onClick={() => {
+              interactRequestedRef.current = true;
+            }}
+            type="button"
+          >
+            E
+          </button>
+        </div>
+        </div>
+      ) : null}
     </main>
   );
 }
