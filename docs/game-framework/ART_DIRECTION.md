@@ -68,7 +68,8 @@ issues that only showed up in the real runtime.
   merged HUD adds `shrink-0` to the mobile dock rows and a one-row horizontally scrollable plot
   picker, makes `.btn-sm` 44 px on phones and raises chat/tool targets to 44 px. The final phone
   audit shows a fully visible 214 px Garden card, the outer dock scrolling (443/520 px) instead of
-  hiding the actions, and **zero** sub-44 px controls in the mobile HUD.
+  hiding the actions, and **zero** sub-44 px controls on the in-world mobile HUD (the initial audit; some pre-existing
+  secondary pills inside the menu/social drawer remain smaller).
 - **Atmosphere winner: B, “hand-painted atmosphere & rain”.** B beat the renderer-native candidate A
   on the actual complaint: its painted cloudscape/fronds are a large, visible authored change (painted
   layer present in clear and rain, ~46% of pixels with alpha > 8), its rain has 388 drops, curtains,
@@ -81,7 +82,7 @@ issues that only showed up in the real runtime.
   the day edge scrim to 0.28 and added a 7% warm day wash (5.5% in rain). The final merged build
   (with HUD-A) measures 194.9 luma in rain and 209.5 in clear on desktop; rain is visibly cooler and
   darker than clear. The exposed engine scene itself was ~238 luma before the overlay; the painted
-  layer, grain and wash now bring it down by ~25 luma without touching host lighting.
+  layer, grain and wash now bring it down by ~20 luma without touching host lighting.
 - **Not merged:** B’s HUD icon set/heart meter (larger optional port), and A’s custom TypeGPU
   `Scene.effect` shader, light-look rewrite, `atmosphere-look.ts` and two extra test files. Keeping
   the winner’s source small and standard-engine-based was deliberate risk management.

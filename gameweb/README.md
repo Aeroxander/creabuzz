@@ -904,7 +904,8 @@ lighting inputs. The full decision record, tooling evaluation and limits are in
   `html.retro` app theme outranked the plain `.hm-world` rules, so the same buttons/glass/headings are restated under
   `html.retro .hm-world` to restore the intended 14 px rounded controls, serif titles and reduced-motion
   `transition: none`. On phones the bottom dock scrolls as one sheet, the Garden card is fully visible (214 px) once a
-  plot is focused, and all HUD controls are ≥44 px. Every existing test id, aria label, copy string, handler and
+  plot is focused, and every in-world HUD control is ≥44 px (some pre-existing secondary menu/social pills remain
+  smaller). Every existing test id, aria label, copy string, handler and
   network call is preserved (desktop 50 / mobile 44 ids; adds `world-lab-almanac` and `world-lab-painted-atmosphere`).
 - **Cast — ultra-chibi pass.** All five HM characters now scale the body 0.84× and head/hair/headwear 1.2× about the
   neck in the generator, with rig offsets, clips and validator rest pose recomputed; heights are 1.258–1.326 m with
