@@ -85,15 +85,19 @@ import {
   addStoredCoins,
   applySoftState,
   cleanDisplayName,
+  deleteStoredQuestAcceptedAt,
+  deleteStoredQuestStatus,
   effectiveCoins,
   emptyWorldSave,
   ensureStoredPlayer,
+  getStoredQuestAcceptedAt,
   getStoredQuestStatus,
   getStoredTradeCount,
   grantStoredTools,
   grantStoredToolUses,
   incrementStoredTradeCount,
   remainingToolUses,
+  setStoredQuestAcceptedAt,
   setStoredQuestStatus,
   setStoredCoins,
   softStateOf,
@@ -144,6 +148,8 @@ const MUTED_ERROR = "You are muted by a host moderator.";
 const UNKNOWN_DIALOGUE_CHOICE_ERROR = "That reply is not available.";
 /** Minimum milliseconds between two successful `talk` commands from one session. */
 const TALK_COOLDOWN_MS = 250;
+/** Rejection text for handing in an active timed quest whose deadline has passed. */
+const QUEST_EXPIRED_ERROR = "That errand has expired.";
 
 export interface SessionTransport {
   /** Send a named message to this client only. */
@@ -429,6 +435,16 @@ interface QuestViewBase {
    * their exact prior shape. Read-only tracker data derived from host config.
    */
   repeatable?: boolean;
+  /**
+   * Host epoch seconds when this active timed quest expires. Present only for
+   * active quests that configure a time limit; untimed and done rows omit it.
+   */
+  expiresAt?: number;
+  /**
+   * Remaining seconds until `expiresAt`, derived from the host clock for each
+   * snapshot. Present only for active timed quests and never negative.
+   */
+  remainingSeconds?: number;
 }
 
 /**
@@ -925,6 +941,7 @@ export class WorldRuntime {
           ...(quest.reward.coins === undefined ? {} : { coins: quest.reward.coins }),
         },
         repeatable: quest.repeatable,
+        timeLimitSeconds: quest.timeLimitSeconds,
         ...(quest.requires === undefined ? {} : { requires: { ...quest.requires } }),
       })),
       trades: (definition.trades ?? []).map((trade) => ({
@@ -1495,14 +1512,17 @@ export class WorldRuntime {
    * Build this player's quest tracker rows: only quests with a stored status,
    * in NPC config order then quest config order. `have` is derived from the
    * player's live authoritative inventory (capped at the required count).
+   * Active timed rows also expose their deadline and fresh countdown.
    */
-  private questViews(player: StoredPlayer): QuestView[] {
+  private questViews(player: StoredPlayer, now: number): QuestView[] {
     const views: QuestView[] = [];
     for (const npc of this.npcRunners) {
       if (npc.quests.length === 0) continue;
       for (const quest of npc.quests) {
         const status = getStoredQuestStatus(player, npc.id, quest.id);
         if (status === undefined) continue;
+        const timer =
+          status === "active" ? this.questTimerFields(player, npc.id, quest, now) : undefined;
         const reward = {
           items: { ...quest.reward.items },
           energy: quest.reward.energy,
@@ -1522,6 +1542,7 @@ export class WorldRuntime {
             count,
             have: Math.min(count, player.inventory[item] ?? 0),
             status,
+            ...(timer === undefined ? {} : timer),
             reward,
             ...repeatable,
           });
@@ -1537,6 +1558,7 @@ export class WorldRuntime {
               have: Math.min(count, player.inventory[item] ?? 0),
             })),
             status,
+            ...(timer === undefined ? {} : timer),
             reward,
             ...repeatable,
           });
@@ -1544,6 +1566,25 @@ export class WorldRuntime {
       }
     }
     return views;
+  }
+
+  /**
+   * Deadline and countdown fields for one active timed quest. A missing or
+   * malformed acceptance time is treated as accepted now (the tick initializes
+   * it), so the tracker never shows a missing or negative deadline. Untimed
+   * quests return undefined and keep their exact prior row shape.
+   */
+  private questTimerFields(
+    player: StoredPlayer,
+    npcId: string,
+    quest: ResolvedNpcQuest,
+    now: number,
+  ): { expiresAt: number; remainingSeconds: number } | undefined {
+    const timeLimitSeconds = quest.timeLimitSeconds;
+    if (timeLimitSeconds === null) return undefined;
+    const acceptedAt = getStoredQuestAcceptedAt(player, npcId, quest.id) ?? now;
+    const expiresAt = acceptedAt + timeLimitSeconds;
+    return { expiresAt, remainingSeconds: Math.max(0, expiresAt - now) };
   }
 
   /**
@@ -1624,7 +1665,7 @@ export class WorldRuntime {
           };
     // Quest tracking is opt-in per world: only a world with at least one quest
     // adds `quests`, so quest-free worlds keep the exact prior self shape.
-    const quests = this.worldHasQuests() ? this.questViews(player) : undefined;
+    const quests = this.worldHasQuests() ? this.questViews(player, now) : undefined;
     // Tools are opt-in per world too: a world without a tool config keeps the
     // exact prior self shape, while a configured world always adds `tools` and
     // `equippedTool` (null in stack worlds or before any configured tool is owned).
@@ -1677,6 +1718,9 @@ export class WorldRuntime {
     const now = this.nowSeconds();
     this.clock.advance(dt);
     this.state.clock = this.clock.snapshot();
+    // Expire overdue timed quests before any feature tick or interest snapshot
+    // so every observer sees the same post-expiry status and tracker rows.
+    this.expireOverdueQuests(now);
     // Feature ticks run before interest snapshots so reclaimed claims and their
     // cleared crops are reflected immediately. Modules are synchronous here,
     // but the SDK hook is async; a rejection is logged and the loop continues.
@@ -1756,6 +1800,48 @@ export class WorldRuntime {
     for (const session of this.sessions.values()) this.sendInterest(session, now);
     this.markDirty();
     if (this.now() - this.lastSaveAttemptAt >= 1000) this.scheduleFlush();
+  }
+
+  /**
+   * Expire every active timed quest whose host-clock deadline has passed.
+   * Stored players are processed whether online or offline, one `quest` event
+   * with status `expired` is broadcast per expired quest, and only that quest's
+   * status and acceptance timer are removed. Active timed quests without a
+   * valid acceptance time (old saves, or a time limit added later) receive a
+   * fresh timer from this tick instead of expiring immediately. Done, untimed,
+   * removed and unknown quest timers are left alone, so a second tick emits
+   * nothing.
+   */
+  private expireOverdueQuests(now: number): void {
+    for (const player of Object.values(this.state.players)) {
+      for (const npc of this.npcRunners) {
+        if (npc.quests.length === 0) continue;
+        for (const quest of npc.quests) {
+          if (quest.timeLimitSeconds === null) continue;
+          if (getStoredQuestStatus(player, npc.id, quest.id) !== "active") continue;
+          const acceptedAt = getStoredQuestAcceptedAt(player, npc.id, quest.id);
+          if (acceptedAt === undefined) {
+            setStoredQuestAcceptedAt(player, npc.id, quest.id, now);
+            continue;
+          }
+          if (now < acceptedAt + quest.timeLimitSeconds) continue;
+          deleteStoredQuestStatus(player, npc.id, quest.id);
+          deleteStoredQuestAcceptedAt(player, npc.id, quest.id);
+          this.broadcastEvent({
+            type: "quest",
+            data: {
+              from: player.pubkey,
+              name: player.name,
+              npcId: npc.id,
+              questId: quest.id,
+              title: quest.title,
+              status: "expired",
+              at: now,
+            },
+          });
+        }
+      }
+    }
   }
 
   private handleMove(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
@@ -2221,12 +2307,14 @@ export class WorldRuntime {
    * and inventory). Choices without a quest effect are always available.
    * Accept requires that accepting would activate the quest (no status, or a
    * done repeatable quest) and that its prerequisite, when configured, is
-   * done; complete requires an active quest with every required stack present.
+   * done; complete requires an active quest that is not past its timed
+   * deadline and has every required stack present.
    */
   private dialogueChoiceAvailable(
     npc: NpcRunner,
     player: StoredPlayer,
     choice: ResolvedNpcDialogueChoice,
+    now: number,
   ): boolean {
     if (choice.acceptQuest !== undefined) {
       const quest = npc.quests.find((candidate) => candidate.id === choice.acceptQuest);
@@ -2242,6 +2330,10 @@ export class WorldRuntime {
       const quest = npc.quests.find((candidate) => candidate.id === choice.completeQuest);
       if (quest === undefined) return false;
       if (getStoredQuestStatus(player, npc.id, quest.id) !== "active") return false;
+      if (quest.timeLimitSeconds !== null) {
+        const acceptedAt = getStoredQuestAcceptedAt(player, npc.id, quest.id);
+        if (acceptedAt !== undefined && now >= acceptedAt + quest.timeLimitSeconds) return false;
+      }
       return quest.need.items.every(({ item, count }) => (player.inventory[item] ?? 0) >= count);
     }
     return true;
@@ -2287,7 +2379,7 @@ export class WorldRuntime {
       // node, the talk cooldown and any effect, mutation, advance or event.
       if (
         this.world.filterDialogueChoices === true &&
-        !this.dialogueChoiceAvailable(npc, player, selectedChoice)
+        !this.dialogueChoiceAvailable(npc, player, selectedChoice, context.now)
       ) {
         return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
       }
@@ -2352,6 +2444,15 @@ export class WorldRuntime {
         if (status === "done") {
           return { ok: false, error: "That errand is already complete.", code: "quest_not_active" };
         }
+        // A timed quest past its deadline is refused before the item check and
+        // the talk cooldown, even before a tick removes the status. Nothing is
+        // mutated, advanced, emitted or stamped on this failure path.
+        if (quest.timeLimitSeconds !== null) {
+          const acceptedAt = getStoredQuestAcceptedAt(player, npc.id, quest.id);
+          if (acceptedAt !== undefined && context.now >= acceptedAt + quest.timeLimitSeconds) {
+            return { ok: false, error: QUEST_EXPIRED_ERROR, code: "quest_expired" };
+          }
+        }
         // Every required stack must be present in full; a short stack refuses
         // the whole hand-in before anything is consumed or granted.
         if (quest.need.items.some(({ item, count }) => (player.inventory[item] ?? 0) < count)) {
@@ -2374,6 +2475,13 @@ export class WorldRuntime {
       const quest = applied.quest;
       if (applied.status === "accepted") {
         setStoredQuestStatus(player, npc.id, quest.id, "active");
+        if (quest.timeLimitSeconds !== null) {
+          setStoredQuestAcceptedAt(player, npc.id, quest.id, context.now);
+        } else {
+          // An untimed activation never carries a timer, including a stale
+          // entry left by an older config or save.
+          deleteStoredQuestAcceptedAt(player, npc.id, quest.id);
+        }
       } else {
         // Consume every required stack before granting anything, so an item
         // that is both required and rewarded nets out correctly and a zero
@@ -2418,6 +2526,8 @@ export class WorldRuntime {
           addStoredCoins(player, this.world.coins, quest.reward.coins);
         }
         setStoredQuestStatus(player, npc.id, quest.id, "done");
+        // Completion ends the timer; done rows never carry a deadline.
+        deleteStoredQuestAcceptedAt(player, npc.id, quest.id);
       }
     }
     // Mutate only after validation and the cooldown pass. A node with choices
@@ -2437,7 +2547,8 @@ export class WorldRuntime {
     const choices = node.choices
       .filter(
         (choice) =>
-          this.world.filterDialogueChoices !== true || this.dialogueChoiceAvailable(npc, player, choice),
+          this.world.filterDialogueChoices !== true ||
+          this.dialogueChoiceAvailable(npc, player, choice, context.now),
       )
       .map(({ id, label }) => ({ id, label }));
     this.broadcastEvent({

@@ -258,6 +258,9 @@ interface QuestView {
   items?: Array<{ item: string; count: number; have: number }>;
   /** Present only for repeatable quests (they can be accepted and completed again). */
   repeatable?: boolean;
+  /** Host-clock deadline / remaining seconds; present only for active timed quests. */
+  expiresAt?: number;
+  remainingSeconds?: number;
   status: "active" | "done";
   reward: { items: Record<string, number>; energy: number | null; coins?: number };
 }
@@ -533,7 +536,12 @@ function describeEvent(event: any): ChatLine | null {
       id,
       kind: "event",
       who: data.name || shortKey(data.from),
-      text: data.status === "completed" ? `completed “${title}”` : `accepted “${title}”`,
+      text:
+        data.status === "completed"
+          ? `completed “${title}”`
+          : data.status === "expired"
+            ? `expired “${title}”`
+            : `accepted “${title}”`,
     };
   }
   if (event?.type === "trade") {
@@ -564,6 +572,11 @@ function questRewardText(quest: QuestView): string {
   if (typeof quest.reward.coins === "number") parts.push(`${quest.reward.coins} coins`);
   if (typeof quest.reward.energy === "number") parts.push(`+${quest.reward.energy} energy`);
   return parts.length > 0 ? parts.join(", ") : "none";
+}
+
+/** Countdown suffix for an active timed quest (host-computed remaining seconds). */
+function questTimerText(quest: QuestView): string {
+  return typeof quest.remainingSeconds === "number" ? ` · ${Math.max(0, Math.ceil(quest.remainingSeconds))}s left` : "";
 }
 
 /** Human-readable progress summary for single- or multi-objective quests. */
@@ -2741,6 +2754,7 @@ export function OneGameWorldLab() {
                       <span className="text-muted">
                         {" "}
                         — {questNeedsText(quest)} · reward {questRewardText(quest)}
+                        {questTimerText(quest)}
                       </span>
                     </>
                   )}

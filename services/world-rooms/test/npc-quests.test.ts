@@ -469,9 +469,17 @@ test("npc quest config resolves quests, effect choices and defaults while droppi
       need: { items: [{ item: "turnip", count: 2 }] },
       reward: { items: { carrot: 1, tomato: 2 }, energy: 3 },
       repeatable: false,
+      timeLimitSeconds: null,
     },
   ]);
-  assert.deepEqual(Object.keys(guide!.quests![0]!), ["id", "title", "need", "reward", "repeatable"]);
+  assert.deepEqual(Object.keys(guide!.quests![0]!), [
+    "id",
+    "title",
+    "need",
+    "reward",
+    "repeatable",
+    "timeLimitSeconds",
+  ]);
   assert.deepEqual(Object.keys(guide!.quests![0]!.need), ["items"]);
   assert.deepEqual(Object.keys(guide!.quests![0]!.need.items[0]!), ["item", "count"]);
   assert.deepEqual(Object.keys(guide!.quests![0]!.reward), ["items", "energy"]);
@@ -515,8 +523,16 @@ test("npc quest repeatable defaults to false, accepts true, and rejects non-bool
     need: { items: [{ item: "turnip", count: 2 }] },
     reward: { items: { carrot: 1 }, energy: null },
     repeatable: false,
+    timeLimitSeconds: null,
   });
-  assert.deepEqual(Object.keys(defaultQuest), ["id", "title", "need", "reward", "repeatable"]);
+  assert.deepEqual(Object.keys(defaultQuest), [
+    "id",
+    "title",
+    "need",
+    "reward",
+    "repeatable",
+    "timeLimitSeconds",
+  ]);
 
   for (const value of [true, false]) {
     const resolved = resolveQuestConfig([rawQuestNpc([rawQuest("q1", { repeatable: value })])]);
@@ -635,6 +651,7 @@ test("npc quest ids, titles and need items enforce trimmed limits, types and uni
     need: { items: [{ item: "turnip", count: 1 }] },
     reward: { items: { carrot: 1 }, energy: null },
     repeatable: false,
+    timeLimitSeconds: null,
   });
 
   for (const [label, value] of [
@@ -2841,6 +2858,7 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
     need: { items: [{ item: "turnip", count: 1 }] },
     reward: { items: { carrot: 2 }, energy: null, tools: ["hoe"] },
     repeatable: true,
+    timeLimitSeconds: null,
   };
 
   for (const [label, worlds] of [

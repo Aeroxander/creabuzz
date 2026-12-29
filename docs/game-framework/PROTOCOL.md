@@ -330,7 +330,12 @@ NPC/quest, or when the quest is host-configured `repeatable: true` and already `
 (requires an `active`
 quest and every required inventory stack — a host-config `need` is either legacy `{ item, count }` or multi-objective
 `{ items: { <item>: count, ... } }`, resolved internally to one or more stacks; completion is all-or-nothing, and failures
-`quest_not_active` / `quest_not_ready` leave state, node and cooldown stamps untouched). A quest may declare a host-config prerequisite `requires: { npcId, questId }` on another (or the same)
+`quest_not_active` / `quest_expired` ("That errand has expired.") / `quest_not_ready` leave state, node and cooldown stamps
+untouched). A quest may declare optional host-config `timeLimitSeconds` (integer 1..86400): acceptance records a
+per-player host-local timer (`StoredPlayer.questAcceptedAt`, `npcId → questId → epoch seconds`, optional/validated, never
+exported/imported/portalled; repeatable re-accept overwrites it, completion clears it), completion before the deadline is
+unchanged, and an overdue hand-in (`now >= acceptedAt + timeLimitSeconds`) fails `quest_expired` before the item check and
+cooldown with no mutation/node advance/cooldown stamp. A quest may declare a host-config prerequisite `requires: { npcId, questId }` on another (or the same)
 villager in the same world; the graph is validated acyclic at startup. When an accept would newly activate such a quest
 (first accept, or re-accept of a done repeatable quest) and the prerequisite is not `done` for that player, the talk
 fails with `quest_locked` (`"Finish the earlier errand first."`) before any mutation/node advance/event/cooldown stamp.
@@ -343,7 +348,7 @@ world configures `coins` and appears in the interest `reward` object only then (
 `filterDialogueChoices: true` (default false). When enabled, the host omits choices whose quest effect cannot currently
 succeed for the speaking player from both the `talk` result and the `npc:talk` event `choices`: non-effect choices
 always remain, an `acceptQuest` choice only when it would activate and its prerequisite (if any) is `done`, and a
-`completeQuest` choice only when the quest is `active` and every required stack is present. The stored active node is
+`completeQuest` choice only when the quest is `active`, not past its deadline, and every required stack is present. The stored active node is
 unchanged (a node with all choices filtered returns `choices: []`); observers receive the speaker's list. Sending a
 choice that exists on the active node but is filtered for that player fails with `unknown_dialogue_choice` before the
 cooldown, effects, node advance or any mutation, so the legacy `quest_locked` / `quest_not_active` / `quest_not_ready`
@@ -351,18 +356,27 @@ codes only arise on hosts without filtering. Filtering is derived host-side from
 (never client input) and the wire shape is unchanged. Effects apply only to selected choices (never a bare restart talk), and the cooldown is checked after
 eligibility but before mutation. On success the host consumes every required stack (removing zero keys), then grants reward items (so an
 item both required and rewarded nets out), adds the Garden-energy reward clamped to max, grants reward tools to
-`StoredPlayer.tools`, marks the quest `done`, broadcasts `npc:talk` then `world:event` `quest`
+`StoredPlayer.tools`, marks the quest `done` (clearing its timer), broadcasts `npc:talk` then `world:event` `quest`
 (`{ from, name, npcId, questId, title, status: "accepted" | "completed", at }`), and adds
-`quest: { npcId, questId, status }` to the talk result only when state changed. Quest progress is per-player, persisted
+`quest: { npcId, questId, status }` to the talk result only when state changed. **Expiry:** on every host tick (before
+interest snapshots), for every stored player (online or offline), each active timed quest with `now >= acceptedAt +
+timeLimitSeconds` loses its status/timer and broadcasts `world:event` `{ type: "quest", data: { from, name, npcId,
+questId, title, status: "expired", at } }` with no reward/inventory/energy/tool/claim/dialogue change (one event per
+expired quest; idempotent). Done timed quests never expire; expired quests can be accepted again with a fresh timer;
+expired prerequisites remove their status so new dependents are locked as usual; a missing timer on an active timed quest
+is initialized to the tick's `now` (full timer, no instant expiry). Quest progress is per-player, persisted
 host-locally in the world save (`StoredPlayer.quests`, `npcId → questId → "active" | "done"`), and never exported,
 imported or carried through portals. `world:interest.self.quests` (present only when any NPC configures quests) exposes
 the player's stored-status quests for client trackers. Rows for quests with exactly one required stack keep the legacy
 shape `{ npcId, npcName, questId, title, item, count, have, status, reward }`; rows for multi-objective quests (two or
 more stacks) carry `items: [{ item, count, have }, ...]` in config order instead and omit the legacy `item`/`count`/`have`
 keys. Each `have = min(inventory[item], count)` is live host-derived data. Rows for host-configured repeatable quests
-(active or done, either shape) also carry `repeatable: true`; non-repeatable rows omit the field. Multi-objective and
-repeatable quests add no save fields, manifest data or portal/export state (progress stays in `StoredPlayer.quests`; a
-repeatable quest reuses the same `active`/`done` statuses).
+(active or done, either shape) also carry `repeatable: true`; non-repeatable rows omit the field. Rows for active timed
+quests (either shape) additionally carry `expiresAt` (`acceptedAt + timeLimitSeconds`, host epoch seconds) and
+`remainingSeconds` (`max(0, expiresAt - now)`, fresh per snapshot); untimed/done/unaccepted rows omit both, and a
+missing timer reports the full limit. Multi-objective, repeatable and timed quests add no manifest or portal/export
+fields (progress stays in `StoredPlayer.quests`; timed quests add the host-local per-player `questAcceptedAt` map, never
+carried by soft exports/imports or portals).
 Tree success returns `{ npcId, name, kind, line, nodeId, choices: [{ id, label }], at }` (no `lineIndex`) and
 broadcasts `npc:talk` with `{ from, name, npcId, kind, line, nodeId, choices, at }`; choice labels are host-configured
 and sent to every observer, while only the speaking client renders the buttons. A terminal node clears the player's
@@ -553,14 +567,17 @@ interface InterestPayload {
           inventory: Record<string, number>;
           quests?: Array<
             | { npcId: string; npcName: string; questId: string; title: string; item: string;
-                count: number; have: number; repeatable?: true; status: "active" | "done";
+                count: number; have: number; repeatable?: true; expiresAt?: number; remainingSeconds?: number;
+                status: "active" | "done";
                 reward: { items: Record<string, number>; energy: number | null; coins?: number } }
             | { npcId: string; npcName: string; questId: string; title: string;
                 items: Array<{ item: string; count: number; have: number }>; repeatable?: true;
+                expiresAt?: number; remainingSeconds?: number;
                 status: "active" | "done";
                 reward: { items: Record<string, number>; energy: number | null; coins?: number } }>;
             // present (possibly []) only when at least one NPC configures quests; single-stack quests carry
-            // item/count/have, multi-objective quests carry items and omit those three legacy fields
+            // item/count/have, multi-objective quests carry items and omit those three legacy fields;
+            // expiresAt/remainingSeconds are present only for active timed quests
           tools?: Array<{ id: string; name: string; effect: string; value: number;
                           uses?: number; usesLeft?: number }>;
             // present (possibly []) only when the world configures tools; owned tools only;

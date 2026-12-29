@@ -280,9 +280,11 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    fetch quests on tree NPCs (`quests` + `acceptQuest`/`completeQuest` choices, persisted per-player
    status, legacy single-item or multi-objective 1..4-stack needs handed in all-or-nothing, item/energy/tool rewards,
    HUD quest tracker with legacy `item/count/have` rows or `items[]` rows plus a `↻` marker and `repeatable: true`
-   interest flag for repeatable quests, `quest` events, optional single prerequisite `requires` for same-/cross-NPC
-   acyclic chains and `quest_locked` on premature accepts). The demo worlds include quest-giver Bram with a repeatable
-   errand.
+   interest flag for repeatable quests, optional `timeLimitSeconds` deadlines with host-local `questAcceptedAt` timers,
+   tick expiry (`quest` event with status `expired`, no rewards), `quest_expired` on overdue hand-ins, `expiresAt`/
+   `remainingSeconds` countdown rows and tracker countdowns, `quest` events, optional single prerequisite `requires` for
+   same-/cross-NPC acyclic chains and `quest_locked` on premature accepts). The demo worlds include quest-giver Bram
+   with a repeatable errand (no time limits).
    An optional world environment derives host-clock day/night phases and a weather cycle (with a next-weather forecast),
    shown as HUD/overlays, scaling Garden energy regeneration via `energyRegenMultiplier`, freezing planting-time crop
    growth via `cropGrowthMultiplier` (stacking with seasons) and auto-watering dry crops for free when a weather entry
@@ -312,7 +314,7 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    the HUD, while activity/timer/pose remain ephemeral; demo Tilly cycles resting/strolling/tending in clear daytime,
    rests in rain/heat/night and prefers tending to resting when watched). Host-restart persistence with client
    auto-reconnect is browser-verified.
-   Next: deeper quests (sequential steps, timed objectives), dynamic
+   Next: deeper quests (sequential steps), dynamic
    replanning/crowd separation and random utility weighting or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (3D lighting),
    physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
    clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,

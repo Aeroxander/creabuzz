@@ -399,25 +399,38 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   requires an `active` status and **every** required stack in the inventory (all-or-nothing — a partial set is refused),
   consumes all required stacks, grants configured item/energy/tool rewards plus `coins` when configured (energy clamped
   to max, coins clamped at 1e9), and fails atomically
-  (`quest_not_active` / `quest_not_ready`) without moving the node or consuming anything (the 250 ms cooldown is checked
-  after eligibility and before mutation). A quest may also set `repeatable: true` (optional boolean, default false;
+  (`quest_not_active` / `quest_expired` / `quest_not_ready`) without moving the node or consuming anything (the 250 ms
+  cooldown is checked after eligibility and before mutation). A quest may also set `repeatable: true` (optional boolean, default false;
   non-boolean fails `world-host: npc "<id>" quests[i].repeatable must be a boolean`): after it is `done`, a later accept
   re-activates it (`done → active`) and each completion grants its rewards again; active accepts and done non-repeatable
   accepts stay idempotent, and every activating accept (including a repeatable re-accept) re-runs the prerequisite gate.
   A completed repeatable quest must be re-accepted before another hand-in (`That errand is already complete.`
-  otherwise). A completion adds `quest: { npcId, questId, status }` to the tree result and
-  broadcasts `world:event` `quest` after `npc:talk` (`accepted`/`completed`, rendered in chat as
-  `<player> accepted “<title>”`). Quest rewards may also include `tools` (configured tool ids), which are granted
+  otherwise). A quest may also set `timeLimitSeconds` (optional integer 1..86400; invalid values fail `world-host: npc
+  "<id>" quests[i].timeLimitSeconds must be an integer between 1 and 86400`): accepting records a per-player host-local
+  timer in `StoredPlayer.questAcceptedAt` (`npcId → questId → epoch seconds`, validated, never exported/imported/portalled;
+  repeatable re-accept overwrites it, completion clears it, untimed quests write none). An overdue active timed quest
+  fails hand-in with `quest_expired` (`That errand has expired.`) before item checks/cooldown and without mutation, and
+  on every host tick each stored player's overdue active timed quest (online or offline) loses its status and timer and
+  broadcasts a `quest` event with `status: "expired"` (`<player> expired “<title>”` in chat) with no reward/inventory/
+  energy/tool/claim/dialogue change; done timed quests never expire, expired quests can be accepted again with a fresh
+  timer, expiry of a prerequisite removes its status (new dependents lock as usual; active/done dependents unaffected),
+  and a missing timer on an active timed quest is initialized to the tick's `now` (full timer). A completion adds `quest:
+  { npcId, questId, status }` to the tree result and broadcasts `world:event` `quest` after `npc:talk`
+  (`accepted`/`completed`, rendered in chat as `<player> accepted “<title>”`). Quest rewards may also include `tools` (configured tool ids), which are granted
   permanently to the player on completion. Quest progress is per player, persisted as `StoredPlayer.quests`
   (`npcId → questId → active|done`), host-local and excluded from exports/portals. When any NPC configures quests,
   `world:interest.self.quests` lists the player's stored-status quests: single-stack quests keep the legacy
   `item`/`count`/`have` fields, while multi-objective quests carry `items: [{ item, count, have }, ...]` in config order
   and omit those legacy fields (each `have` capped at its `count`). Repeatable quests additionally carry
-  `repeatable: true` (omitted for non-repeatable rows). `/lab/world` shows a **Quests** tracker (`world-lab-quests`,
+  `repeatable: true` (omitted for non-repeatable rows), and active timed quests carry `expiresAt` (`acceptedAt +
+  timeLimitSeconds`, host epoch seconds) plus `remainingSeconds` (`max(0, expiresAt − now)`, fresh per snapshot; omitted
+  for untimed/done/unaccepted rows). `/lab/world` shows a **Quests** tracker (`world-lab-quests`,
   `world-lab-quest-<npcId>-<questId>`) with `title — item have/count · reward ...` for single-stack quests and
   `title — carrot have/2 · turnip have/1 · reward ...` for multi-objective ones while active, and `✓ title` when done;
-  repeatable rows append a `↻` marker after the title. Quest saves keep the same `StoredPlayer.quests` status map;
-  multi-objective and repeatable quests add no save, manifest, `/worlds` or export fields. A quest can declare a host-config **prerequisite** `requires: { npcId,
+  repeatable rows append a `↻` marker after the title, and active timed rows append a countdown (`· Ns left`, ceil of
+  `remainingSeconds`). Quest saves keep the same `StoredPlayer.quests` status map plus the host-local
+  `questAcceptedAt` timer map; multi-objective, repeatable and timed quests add nothing to manifests, `/worlds` or
+  exports. A quest can declare a host-config **prerequisite** `requires: { npcId,
   questId }` pointing at another quest on the same or another villager in the same world (the dependency graph is
   validated acyclic at startup). When an accept would newly activate a quest whose prerequisite is not `done` for that
   player, the talk fails with `quest_locked` (`Finish the earlier errand first.`) and does not mutate state, advance the
@@ -528,6 +541,14 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2`; after farming plot-1 and handing in, `✓ Bram's Turnip
   Errand ↻` with carrot 2 + Hoe; re-accepting showed the active row again; a second farm and hand-in gave carrot 4.
   Accepted and completed chat messages each appeared twice and the final tracker was `✓ Bram's Turnip Errand ↻`;
+- a **timed-quest run** in a Garden with a repeatable 1-turnip → carrot quest carrying `timeLimitSeconds: 10` (grow 2 s,
+  energy 60/50, costs 1/1/1): accepting showed active row `expiresAt`/`remainingSeconds` ≈ 10 and tracker `Mira's Turnip
+  Run ↻ — turnip 0/1 · reward carrot ×1 · 10s left`; 2 s later `remainingSeconds` was 7.67 with the same `expiresAt` and
+  tracker `8s left`. At the deadline the tracker disappeared (`quests: []`, inventory empty) and chat showed
+  `expired “Mira's Turnip Run”`. Offer → accept re-activated it with a fresh ≈10 s timer and later `expiresAt`; farming
+  and handing in before that deadline completed it (`✓ Mira's Turnip Run ↻`, carrot ×1, chat completed) and the done row
+  had no `expiresAt`/`remainingSeconds`. Screenshot:
+  [images/one-game-world-lab-quest-timed.png](images/one-game-world-lab-quest-timed.png);
 - a **dialogue-choice-filter run** in a Garden with `filterDialogueChoices: true` and a repeatable quest (`turnip-run`:
   1 turnip → carrot ×1; grow 2 s, energy max 60 starting 50, costs 1/1/1; tree nodes greet [offer, handin, bye], errand
   [accept, decline], accepted [handin, later]): a fresh player's `greet` returned only `['offer','bye']` (no hand-in
@@ -809,12 +830,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **467 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **483 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-+ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin + 17 pest tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -881,10 +902,11 @@ Idle).
   cycle (≤16 lines, ≤280 chars, 250 ms cooldown, 2.5 m shared range) with contextual activity/inventory/energy rules,
   plus optional host-configured branching trees (≤16 nodes, ≤4 choices per node, ≤60-char labels, terminal nodes,
   cycles allowed) and optional fetch quests (≤4 per NPC; accept/complete choices; persisted per-player quest status;
-  item/energy/tool rewards; multi-objective quests with 1..4 item stacks handed in all-or-nothing; repeatable quests
-  re-accepted from done with fresh rewards; one optional prerequisite pointing at a same/cross-NPC quest in the same
-  world, acyclic). There is still no sequential multi-step
-  quest, timed/random objective, quest log UI/history beyond active/done rows, voice/sound, player-written text or model
+  item/energy/tool/coin rewards; multi-objective quests with 1..4 item stacks handed in all-or-nothing; repeatable
+  quests re-accepted from done with fresh rewards; optional timed quests with host-clock deadlines, expiry events and a
+  tracker countdown; one optional prerequisite pointing at a same/cross-NPC quest in the same world, acyclic). There is
+  still no sequential multi-step
+  quest, random objective, quest log UI/history beyond active/done rows, voice/sound, player-written text or model
   call; talking does
   not affect NPC movement. NPC activity/timer/pose state, dialogue cursors, active tree nodes and cooldowns are ephemeral
   and reset on restart or reconnect; utility need values and quest status persist in the world save. The `/lab/play` solo lab still uses its own
@@ -936,9 +958,9 @@ Idle).
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
    root-motion handling and a tool/harvest action set; extend the Baku/glTF pipeline with more villager characters,
    outfits and clips (sitting, carrying, waving, tool use).
-4. **NPC depth.** Deeper quests (sequential steps, timed objectives)
-   beyond single prerequisites, cross-NPC chains, multi-item and repeatable fetch quests (fetch quests, contexts,
-   multi-objective needs, repeatable quests, choice filtering and branching dialogue trees exist now), dynamic obstacle replanning, crowd separation/behaviour trees, random utility weighting, and additional
+4. **NPC depth.** Deeper quests (sequential steps)
+   beyond single prerequisites, cross-NPC chains, multi-item, repeatable and timed fetch quests (fetch quests, contexts,
+   multi-objective needs, repeatable/timed quests, choice filtering and branching dialogue trees exist now), dynamic obstacle replanning, crowd separation/behaviour trees, random utility weighting, and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
 5. **Game loop.** Add a general shop UI/economy layer, deeper weather (3D lighting) and a
@@ -960,7 +982,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 467 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest tests
+pnpm --filter @creaton/world-rooms test        # 483 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest tests
 
 # web client/package tests + build
 cd gameweb

@@ -675,8 +675,9 @@ the source manifest from trust, verifies the export
   `filterDialogueChoices` boolean (default false; hides unavailable quest choices, see above); optional quests (1..4 per NPC, id ≤32,
   title ≤60, need either legacy item ≤32 + integer count 1..1000 or 1..4 item entries with keys ≤32 and integer counts
   1..1000 (forms not combinable), reward items ≤8 with integer counts 1..1000, energy reward >0 and
-  ≤10000 only when Garden energy is enabled, optional `repeatable` boolean (default false), optional `requires { npcId,
-  questId }` each ≤32 chars naming a quest on an NPC in the same world, acyclic dependency graph, each quest referenced
+  ≤10000 only when Garden energy is enabled, optional `repeatable` boolean (default false), optional `timeLimitSeconds`
+  integer 1..86400 (player `questAcceptedAt` timers validated finite 0..1e15, host-local, never exported), optional
+  `requires { npcId, questId }` each ≤32 chars naming a quest on an NPC in the same world, acyclic dependency graph, each quest referenced
   by accept and complete choices, choice effects
   mutually exclusive and naming an existing quest on that NPC); `avatar` must be `wren`, `gardener` or `merchant`
   (default `wren`); all active routes are path-found and validated when the runtime is created.
@@ -922,7 +923,11 @@ with items`, `need.items must contain between 1 and 4 entries`, `need.items key 
 quest resolves to `need: { items: [{ item, count }, ...] }` in config/map order. A quest may also declare `repeatable: true`
 (optional boolean, default false; non-boolean values fail `world-host: npc "<id>" quests[i].repeatable must be a
 boolean`): after a repeatable quest is `done`, a later accept re-activates it, and each completion grants its rewards
-again. A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
+again. A quest may also declare `timeLimitSeconds` (optional integer 1..86400; non-integer/out-of-range fails
+`world-host: npc "<id>" quests[i].timeLimitSeconds must be an integer between 1 and 86400`; default null = untimed). A
+timed quest's acceptance time is stored host-locally per player in `StoredPlayer.questAcceptedAt` (`npcId → questId →
+epoch seconds`, optional/validated finite 0..1e15, old saves load, never exported/imported/portalled; repeatable re-accept
+overwrites it, completion and expiry delete it, untimed accepts write nothing). A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
 referenced NPC must exist in the same world and define that quest; the dependency graph across all quests in the world
 must be acyclic (self-references and cycles fail startup with `world-host: npc "<id>" quests[i].requires ...`; forward
 and cross-NPC references are allowed, so a chain can span two villagers in one world). At least one reward kind is
@@ -936,12 +941,14 @@ run the prerequisite gate when `requires` is configured, and the prerequisite mu
 choice fails with `{ ok:false, code:"quest_locked", error:"Finish the earlier errand first." }` and no mutation, node
 advance, event or cooldown stamp. Accepting an already-active quest, or a done non-repeatable quest, stays idempotent
 (no reset, no event) even if the prerequisite state is unusual. Re-accepting a done repeatable quest emits the same
-`quest: accepted` result/event/chat as a first accept.
+`quest: accepted` result/event/chat as a first accept. Accepting a timed quest records the acceptance time; untimed
+accepts leave/clear no timer.
 **Complete** requires an `active` quest and **every** required item stack in the player's inventory (all-or-nothing:
 2 carrots + 1 turnip needs both stacks; having only one is not a partial hand-in); otherwise the talk fails with no
 mutation, node advance or event (`quest_not_active` — "That errand is not active." / "That errand is already complete."
-— or `quest_not_ready` — "You don't have everything for that errand yet."), leaving inventory, cooldown and active node
-untouched. The tree's normal 250 ms cooldown applies and is checked after eligibility but before any mutation, so a
+— `quest_expired` — "That errand has expired." when the active quest is timed and `now >= acceptedAt + timeLimitSeconds`
+even before the expiry tick — or `quest_not_ready` — "You don't have everything for that errand yet."), leaving
+inventory, cooldown and active node untouched. Completion clears the quest's timer; a done timed quest never expires. The tree's normal 250 ms cooldown applies and is checked after eligibility but before any mutation, so a
 rate-limited hand-in consumes nothing. On success (after cooldown) the host consumes every required stack (deleting
 inventory keys at zero), then adds the reward items (so an item both required and rewarded nets out), adds/clamps the
 energy reward to the Garden's current pool, grants any reward tools to `StoredPlayer.tools` (deduplicated), marks the
@@ -951,7 +958,15 @@ advances the node, broadcasts `npc:talk` followed by `world:event`
 `{ type:"quest", data:{ from, name, npcId, questId, title, status:"accepted"|"completed", at } }` when state changed, and
 adds `quest: { npcId, questId, status }` to the talk result only for that change. Quest state lives on the player as
 `StoredPlayer.quests` (`npcId → questId → "active" | "done"`), is validated on save load, persists across restarts, and
-is **host-local**: soft exports/imports and portals never include or clear it. `world:interest.self.quests` is present
+is **host-local**: soft exports/imports and portals never include or clear it. **Timed expiry:** on every host tick
+(after the clock advances and before interest snapshots), for every stored player (online or offline) each active timed
+quest whose stored acceptance time satisfies `now >= acceptedAt + timeLimitSeconds` is expired: its status and timer are
+deleted and the host broadcasts `world:event` `{ type:"quest", data:{ from, name, npcId, questId, title,
+status:"expired", at } }` (one per expired quest) with no reward, inventory, energy, tool, claim or dialogue change. Done
+timed quests never expire, expired statuses can be accepted again (fresh timer), and expiry of a prerequisite removes its
+status so new dependent accepts are locked as usual while active/done dependents stay untouched. If an active timed quest
+has no stored timer at tick time (old save or config gained a limit), it is initialized to the tick's `now` (full timer,
+no instant expiry); repeated ticks are idempotent. `world:interest.self.quests` is present
 (possibly `[]`) only when at least one NPC in the world configures quests, in NPC/quest config order, with
 `{ npcId, npcName, questId, title, item, count, have, status, reward: { items, energy } }` for quests with exactly one
 required stack (legacy single-item quests **and** `items` with one entry), with `have` the live inventory count capped at
@@ -959,11 +974,15 @@ required stack (legacy single-item quests **and** `items` with one entry), with 
 ...], status, reward }` in config order, each `have` capped at its `count`, and omit the legacy `item`/`count`/`have`
 keys; row ordering, stored-status filtering, done rows and reward objects are the same. Both row shapes gain
 `repeatable: true` only when the quest is repeatable (omitted for non-repeatable quests, so prior rows stay identical),
-and `reward.coins` only when the quest configures coins (so coin-free reward objects stay `{ items, energy }`).
+`reward.coins` only when the quest configures coins (so coin-free reward objects stay `{ items, energy }`), and — only
+for active timed quests — `expiresAt` (acceptedAt + timeLimitSeconds, host epoch seconds) plus `remainingSeconds`
+(`max(0, expiresAt - now)`, fresh per snapshot). Untimed/done/unaccepted rows omit both timer fields; a missing timer at
+snapshot time reports the full limit.
 `/lab/world` shows a **Quests**
 tracker (`world-lab-quests`, rows `world-lab-quest-<npcId>-<questId>`) with `item have/count · reward` (joining several
 stacks as `carrot 2/2 · turnip 1/1`) while active and `✓ <title>` when done, plus a `↻` marker after the title for
-repeatable quests, and chat lines for accept/complete events.
+repeatable quests and a countdown (`· Ns left`, ceil of `remainingSeconds`) for active timed quests, and chat lines for
+accept/complete events plus `expired “<title>”` for expiry events.
 Locked quests are not listed in interest/tracker until accepted. Quest saves keep the same `StoredPlayer.quests` status
 map; multi-item and repeatable quests require no new save fields and add nothing to manifests, `/worlds` or exports. The
 demo NPCs and `examples/local.json` give Bram the legacy 1-turnip errand rewarding 2 carrots and the Hoe (no energy
@@ -979,6 +998,14 @@ offer → accept re-activated it (`active`, fresh `turnip 0/1`); a second farm a
 with accepted/completed chat twice (energy 50 → 47 → 44). On the live demo, a fresh player completed Bram's repeatable
 errand twice: `↻` active → `✓ … ↻` with carrot 2 + Hoe, re-accept → active again, second hand-in → carrot 4 with
 accepted/completed chat counts of 2 each; the tracker read `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2`.
+The demo has no `timeLimitSeconds`, so demo quest rows/saves carry no timer fields. A timed-quest browser run
+(`turnip-run`: 1 turnip → carrot ×1, repeatable, `timeLimitSeconds: 10`) showed the active row with
+`expiresAt`/`remainingSeconds` (~10 s) and tracker `… · reward carrot ×1 · 10s left`; 2 s later `remainingSeconds` was
+7.67 with the same `expiresAt` and tracker `8s left`. At the deadline the row disappeared (tracker absent, `quests: []`,
+inventory untouched) and chat showed `expired “Mira's Turnip Run”`; offer → accept re-activated it with a fresh ~10 s
+timer and later `expiresAt`. Farming and handing in before that deadline completed the quest (`✓ … ↻`, carrot ×1, chat
+completed) and the done row carried no `expiresAt`/`remainingSeconds`. Screenshot:
+`images/one-game-world-lab-quest-timed.png`.
 
 **Trading with NPCs.** Any talkable NPC (base `dialogue`, at least one `dialogueRules` entry or a `dialogueTree`) may
 define `trades` (1..8 per NPC): each is `{ id, label, give: { items?: { <item>: count }, coins?: number }, receive: {

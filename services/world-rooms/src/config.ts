@@ -649,6 +649,11 @@ export interface NpcQuestDefinition {
    * Defaults to false; non-repeatable quests keep their one-time behavior.
    */
   repeatable?: boolean;
+  /**
+   * Optional time limit in seconds after accepting. Must be an integer
+   * 1..86400; omitting it leaves the quest untimed (resolved `null`).
+   */
+  timeLimitSeconds?: number;
 }
 
 /** One normalized required stack of an NPC quest. */
@@ -692,6 +697,8 @@ export interface ResolvedNpcQuest {
   reward: ResolvedNpcQuestReward;
   /** Whether a `done` status may be re-accepted to repeat the quest. */
   repeatable: boolean;
+  /** Time limit in seconds after accepting, or `null` for an untimed quest. */
+  timeLimitSeconds: number | null;
   /** Present only when the input quest configured `requires`. */
   requires?: ResolvedNpcQuestRequirement;
 }
@@ -1292,6 +1299,8 @@ export const MAX_QUEST_REQUIREMENT_ID_LENGTH = 32;
 export const MAX_QUEST_REWARD_ITEMS = 8;
 /** Largest allowed energy reward for one NPC quest. */
 export const MAX_QUEST_ENERGY_REWARD = 10000;
+/** Largest allowed time limit for one NPC quest, in seconds. */
+export const MAX_QUEST_TIME_LIMIT_SECONDS = 86400;
 /** Smallest number of tools configured for one world. */
 export const MIN_TOOLS = 1;
 /** Upper bound on tools configured for one world. */
@@ -2757,12 +2766,12 @@ function resolveNpcDialogueTree(id: string, raw: unknown): ResolvedNpcDialogueTr
 
 /**
  * Validate and normalize one NPC's optional quests. Only `id`/`title`/`need`/
- * `reward`/`requires`/`repeatable` are copied, so unknown fields never reach
- * the runtime. Energy rewards are accepted only when the world's Garden enables
- * energy, tool rewards only when the world configures tools (`toolIds`) and
- * coin rewards only when the world configures `coins`. All failures start with
- * `world-host: npc "<id>" quests ...` so an operator can find both the actor
- * and the feature.
+ * `reward`/`requires`/`repeatable`/`timeLimitSeconds` are copied, so unknown
+ * fields never reach the runtime. Energy rewards are accepted only when the
+ * world's Garden enables energy, tool rewards only when the world configures
+ * tools (`toolIds`) and coin rewards only when the world configures `coins`.
+ * All failures start with `world-host: npc "<id>" quests ...` so an operator
+ * can find both the actor and the feature.
  */
 function resolveNpcQuests(
   id: string,
@@ -3005,6 +3014,22 @@ function resolveNpcQuests(
       }
       repeatable = rawQuest.repeatable;
     }
+    let timeLimitSeconds: number | null = null;
+    if (rawQuest.timeLimitSeconds !== undefined) {
+      const rawTimeLimit = rawQuest.timeLimitSeconds;
+      if (
+        typeof rawTimeLimit !== "number" ||
+        !Number.isFinite(rawTimeLimit) ||
+        !Number.isInteger(rawTimeLimit) ||
+        rawTimeLimit < 1 ||
+        rawTimeLimit > MAX_QUEST_TIME_LIMIT_SECONDS
+      ) {
+        throw new Error(
+          `world-host: ${label}.timeLimitSeconds must be an integer between 1 and ${MAX_QUEST_TIME_LIMIT_SECONDS}`,
+        );
+      }
+      timeLimitSeconds = rawTimeLimit;
+    }
     return {
       id: questId,
       title,
@@ -3016,6 +3041,7 @@ function resolveNpcQuests(
         ...(rewardCoins === undefined ? {} : { coins: rewardCoins }),
       },
       repeatable,
+      timeLimitSeconds,
       ...(requires === undefined ? {} : { requires }),
     };
   });

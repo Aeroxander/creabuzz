@@ -322,6 +322,7 @@ const EXPECTED_BRAM: ResolvedNpcDefinition = {
       need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 2 }, energy: null, tools: ["hoe"] },
       repeatable: true,
+      timeLimitSeconds: null,
     },
   ],
 };

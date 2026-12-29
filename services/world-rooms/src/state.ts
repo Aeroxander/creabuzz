@@ -20,11 +20,17 @@ import {
  */
 export const SAVE_FORMAT_VERSION = 2;
 
+/** Upper bound for a persisted quest acceptance host-clock timestamp (Unix seconds). */
+export const MAX_QUEST_ACCEPTED_AT = 1e15;
+
 /** Lifecycle of one player's NPC quest: accepted and hand-in pending, or completed. */
 export type QuestStatus = "active" | "done";
 
 /** Per-player quest statuses keyed by NPC id, then quest id. Host-local only. */
 export type StoredPlayerQuests = Record<string, Record<string, QuestStatus>>;
+
+/** Per-player timed quest acceptance times keyed by NPC id, then quest id. Host-local only. */
+export type StoredPlayerQuestAcceptedAt = Record<string, Record<string, number>>;
 
 /** Per-player completed trade counts keyed by NPC id, then trade id. Host-local only. */
 export type StoredPlayerTradeCounts = Record<string, Record<string, number>>;
@@ -49,6 +55,13 @@ export interface StoredPlayer {
    * exports/imports or portal payloads.
    */
   quests?: StoredPlayerQuests;
+  /**
+   * Host-local host-clock epoch seconds when each active timed quest was
+   * accepted, keyed by NPC id, then quest id. Absent until the player first
+   * accepts a timed quest; never part of portable soft state, soft
+   * exports/imports or portal payloads.
+   */
+  questAcceptedAt?: StoredPlayerQuestAcceptedAt;
   /**
    * Host-local completed barter trade counts keyed by NPC id, then trade id.
    * Absent until the player first completes a stocked trade; never part of
@@ -180,6 +193,11 @@ function isNonEmptyString(value: unknown): value is string {
 
 function isUnixSeconds(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+/** Whether a value is a valid host-clock quest acceptance timestamp. */
+export function isValidQuestAcceptedAt(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_QUEST_ACCEPTED_AT;
 }
 
 function isJsonValue(value: unknown, ancestors: Set<object> = new Set()): value is JsonValue {
@@ -330,6 +348,19 @@ export function validateWorldSave(value: unknown): value is WorldSave {
         }
       }
     }
+    // Timed quest acceptance times are host-local and optional so old saves
+    // without them still load; a present value must be a plain npcId -> questId
+    // -> finite, non-negative timestamp map bounded by MAX_QUEST_ACCEPTED_AT.
+    if (player.questAcceptedAt !== undefined) {
+      if (!isPlainObject(player.questAcceptedAt)) return false;
+      for (const [npcId, npcTimers] of Object.entries(player.questAcceptedAt)) {
+        if (!isNonEmptyString(npcId) || !isPlainObject(npcTimers)) return false;
+        for (const [questId, acceptedAt] of Object.entries(npcTimers)) {
+          if (!isNonEmptyString(questId)) return false;
+          if (!isValidQuestAcceptedAt(acceptedAt)) return false;
+        }
+      }
+    }
     // Trade counts are host-local and optional so old saves without them still
     // load; a present value must be a plain npcId -> tradeId -> integer count
     // map bounded by the historical stock maximum (a count may exceed a stock
@@ -456,10 +487,20 @@ export function ensureStoredPlayer(
  * prototype keys. Loaded saves keep their existing maps.
  */
 export function ensureStoredQuests(player: StoredPlayer): StoredPlayerQuests {
-  if (player.quests !== undefined) return player.quests;
+  if (isPlainObject(player.quests)) return player.quests;
   const created = Object.create(null) as StoredPlayerQuests;
   player.quests = created;
   return created;
+}
+
+/** Define an own enumerable data property so arbitrary ids never hit object prototypes. */
+function defineRecordValue<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
 }
 
 /** Read one player's quest status without creating any state. */
@@ -469,10 +510,11 @@ export function getStoredQuestStatus(
   questId: string,
 ): QuestStatus | undefined {
   const quests = player.quests;
-  if (quests === undefined || !Object.hasOwn(quests, npcId)) return undefined;
+  if (!isPlainObject(quests) || !Object.hasOwn(quests, npcId)) return undefined;
   const npcQuests = quests[npcId];
-  if (npcQuests === undefined || !Object.hasOwn(npcQuests, questId)) return undefined;
-  return npcQuests[questId];
+  if (!isPlainObject(npcQuests) || !Object.hasOwn(npcQuests, questId)) return undefined;
+  const status = npcQuests[questId];
+  return status === "active" || status === "done" ? status : undefined;
 }
 
 /**
@@ -487,12 +529,80 @@ export function setStoredQuestStatus(
   status: QuestStatus,
 ): void {
   const quests = ensureStoredQuests(player);
-  let npcQuests = quests[npcId];
-  if (npcQuests === undefined) {
+  let npcQuests = Object.hasOwn(quests, npcId) ? quests[npcId] : undefined;
+  if (!isPlainObject(npcQuests)) {
     npcQuests = Object.create(null) as Record<string, QuestStatus>;
-    quests[npcId] = npcQuests;
+    defineRecordValue(quests, npcId, npcQuests);
   }
-  npcQuests[questId] = status;
+  defineRecordValue(npcQuests, questId, status);
+}
+
+/**
+ * Remove one player's quest status without touching any other quest. Empty
+ * inner and outer maps are pruned, so an expired quest leaves no empty save
+ * containers behind. Missing entries and malformed maps are no-ops.
+ */
+export function deleteStoredQuestStatus(player: StoredPlayer, npcId: string, questId: string): void {
+  const quests = player.quests;
+  if (!isPlainObject(quests) || !Object.hasOwn(quests, npcId)) return;
+  const npcQuests = quests[npcId];
+  if (!isPlainObject(npcQuests) || !Object.hasOwn(npcQuests, questId)) return;
+  delete npcQuests[questId];
+  if (Object.keys(npcQuests).length === 0) delete quests[npcId];
+  if (Object.keys(quests).length === 0) delete player.quests;
+}
+
+/** Read one player's timed-quest acceptance time without creating any state. */
+export function getStoredQuestAcceptedAt(
+  player: StoredPlayer,
+  npcId: string,
+  questId: string,
+): number | undefined {
+  const timers = player.questAcceptedAt;
+  if (!isPlainObject(timers) || !Object.hasOwn(timers, npcId)) return undefined;
+  const npcTimers = timers[npcId];
+  if (!isPlainObject(npcTimers) || !Object.hasOwn(npcTimers, questId)) return undefined;
+  const acceptedAt = npcTimers[questId];
+  return isValidQuestAcceptedAt(acceptedAt) ? acceptedAt : undefined;
+}
+
+/**
+ * Store one player's timed-quest acceptance time, creating the outer and inner
+ * maps lazily as null-prototype records. Properties are defined directly so
+ * arbitrary ids such as "__proto__" stay data instead of hitting prototypes.
+ */
+export function setStoredQuestAcceptedAt(
+  player: StoredPlayer,
+  npcId: string,
+  questId: string,
+  acceptedAt: number,
+): void {
+  let timers = player.questAcceptedAt;
+  if (!isPlainObject(timers)) {
+    timers = Object.create(null) as StoredPlayerQuestAcceptedAt;
+    player.questAcceptedAt = timers;
+  }
+  let npcTimers = Object.hasOwn(timers, npcId) ? timers[npcId] : undefined;
+  if (!isPlainObject(npcTimers)) {
+    npcTimers = Object.create(null) as Record<string, number>;
+    defineRecordValue(timers, npcId, npcTimers);
+  }
+  defineRecordValue(npcTimers, questId, acceptedAt);
+}
+
+/**
+ * Remove one player's timed-quest acceptance time. Empty inner and outer maps
+ * are pruned, including the player field itself when no timers remain. Missing
+ * entries and malformed maps are no-ops.
+ */
+export function deleteStoredQuestAcceptedAt(player: StoredPlayer, npcId: string, questId: string): void {
+  const timers = player.questAcceptedAt;
+  if (!isPlainObject(timers) || !Object.hasOwn(timers, npcId)) return;
+  const npcTimers = timers[npcId];
+  if (!isPlainObject(npcTimers) || !Object.hasOwn(npcTimers, questId)) return;
+  delete npcTimers[questId];
+  if (Object.keys(npcTimers).length === 0) delete timers[npcId];
+  if (Object.keys(timers).length === 0) delete player.questAcceptedAt;
 }
 
 /**
@@ -635,8 +745,8 @@ export function incrementStoredTradeCount(
 /**
  * Portable soft view of one player: display name, inventory counts and imported
  * profile fields. Claims, plots, crops, host-local gardening energy, NPC quest
- * progress, trade counts, owned tools, remaining tool charges, the equipped
- * tool and coins are deliberately absent.
+ * progress, timed quest acceptance times, trade counts, owned tools, remaining
+ * tool charges, the equipped tool and coins are deliberately absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};

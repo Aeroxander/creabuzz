@@ -466,6 +466,7 @@ test("npc quest prerequisites resolve same-NPC and cross-NPC references and are 
       need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 1 }, energy: null },
       repeatable: false,
+      timeLimitSeconds: null,
     },
     {
       id: "second",
@@ -473,18 +474,27 @@ test("npc quest prerequisites resolve same-NPC and cross-NPC references and are 
       need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 1 }, energy: null },
       repeatable: false,
+      timeLimitSeconds: null,
       requires: { npcId: "guide", questId: "first" },
     },
   ]);
   // A quest without `requires` keeps its exact pre-requires shape.
   assert.equal(Object.hasOwn(resolvedGuide.quests![0]!, "requires"), false);
-  assert.deepEqual(Object.keys(resolvedGuide.quests![0]!), ["id", "title", "need", "reward", "repeatable"]);
+  assert.deepEqual(Object.keys(resolvedGuide.quests![0]!), [
+    "id",
+    "title",
+    "need",
+    "reward",
+    "repeatable",
+    "timeLimitSeconds",
+  ]);
   assert.deepEqual(Object.keys(resolvedGuide.quests![1]!), [
     "id",
     "title",
     "need",
     "reward",
     "repeatable",
+    "timeLimitSeconds",
     "requires",
   ]);
   assert.deepEqual(resolvedElder.quests, [
@@ -494,6 +504,7 @@ test("npc quest prerequisites resolve same-NPC and cross-NPC references and are 
       need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 1 }, energy: null },
       repeatable: false,
+      timeLimitSeconds: null,
       requires: { npcId: "guide", questId: "second" },
     },
   ]);
@@ -514,7 +525,15 @@ test("prerequisite ids are trimmed, unknown fields dropped and capped at 32 char
   const dependent = resolved.worlds[0]!.npcs[0]!.quests![1]!;
   assert.deepEqual(dependent.requires, { npcId: "guide", questId: "target" });
   assert.deepEqual(Object.keys(dependent.requires!), ["npcId", "questId"]);
-  assert.deepEqual(Object.keys(dependent), ["id", "title", "need", "reward", "repeatable", "requires"]);
+  assert.deepEqual(Object.keys(dependent), [
+    "id",
+    "title",
+    "need",
+    "reward",
+    "repeatable",
+    "timeLimitSeconds",
+    "requires",
+  ]);
   assert.equal("icon" in dependent, false);
   assert.equal("note" in dependent.requires!, false);
 
