@@ -408,7 +408,9 @@ is the active schedule segment's label, or `null` when the NPC has no schedule; 
 for `elapsedSeconds % cycleSeconds` using half-open `[from, to)` intervals and resets the NPC to that segment's route
 start on a change. Clients receive every configured NPC on every interest tick and must treat its transform and
 activity as authoritative. NPC routes, schedules, dialogue lines and talk state are host config/session state and are
-not part of the signed manifest `gameplay` descriptor or portal exports.
+not part of the signed manifest `gameplay` descriptor or portal exports. The reference client renders host NPCs with
+`/world-assets/villager/villager.glb` (five clips) and players with `/world-assets/spike/sprout.glb`; that avatar choice
+is cosmetic client presentation, not protocol data.
 
 The host sends `world:interest` and `world:event` to clients and receives `world:command`; results go back on
 `world:command-result` with the originating `commandId`. Chat/emote, Garden, generic `player:action` and `npc:talk`

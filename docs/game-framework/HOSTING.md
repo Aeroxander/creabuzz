@@ -449,7 +449,10 @@ Clients reconcile from `world:interest.self` when predicted and accepted positio
 client. Every leg is validated at runtime creation, so a bad route is an operator error instead of an NPC stuck against a
 wall. NPC state is ephemeral: a restart sends every NPC back to the start of whichever base route or schedule segment
 matches the persisted world clock. Clients treat interest `npcs` as server-authoritative targets and interpolate/render
-them alongside remote players.
+them alongside remote players. The reference client renders host NPCs with the skinned **villager** asset
+(`/world-assets/villager/villager.glb`, 15 joints, Idle/Walk/Run/Jump/Use) while players keep `sprout.glb`; if the
+villager asset fails to load, NPCs fall back to sprout (or box) rendering. Avatar choice is client-side presentation and
+is not sent by the host or required by the protocol.
 
 **NPC schedules.** An optional `schedule` is a repeating cycle of `[from, to)` segments keyed by the persisted world
 clock's `elapsedSeconds`; each segment supplies an `activity` and `route`. When a schedule exists its segment routes are

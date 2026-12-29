@@ -30,6 +30,7 @@ import { composeScenePart } from "./scene-props";
 const DEFAULT_HOST = "http://localhost:4200";
 const DEFAULT_BOUNDS_HALF_EXTENT = 24;
 const AVATAR_GLB = "/world-assets/spike/sprout.glb";
+const NPC_AVATAR_GLB = "/world-assets/villager/villager.glb";
 const INITIAL_CAMERA_ORBIT = { yaw: 0, pitch: 0.58, radius: 12 };
 const MIN_CAMERA_PITCH = 0.2;
 const MAX_CAMERA_PITCH = 1.28;
@@ -69,8 +70,24 @@ interface AvatarAssets {
   clips: Record<string, number> & { Idle: number };
 }
 
+async function fetchAvatarAssets(url: string): Promise<AvatarAssets> {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const bytes = await response.arrayBuffer();
+  const clips: Record<string, number> & { Idle: number } = {
+    Idle: Animation.clip({ glb: bytes, animation: "Idle" }),
+    Walk: Animation.clip({ glb: bytes, animation: "Walk" }),
+    Run: Animation.clip({ glb: bytes, animation: "Run" }),
+    Jump: Animation.clip({ glb: bytes, animation: "Jump" }),
+    Use: Animation.clip({ glb: bytes, animation: "Use" }),
+  };
+  return { prefab: Scene.prefab(bytes), clips };
+}
+
 interface RemoteAvatar {
   entity: number;
+  /** True for host NPCs (villager avatar), false for remote players (sprout avatar). */
+  npc: boolean;
   animation: AnimationStateMachine;
   clip: string;
   speed: number;
@@ -359,6 +376,7 @@ export function OneGameWorldLab() {
   const [seed, setSeed] = useState<SeedCrop>("turnip");
   const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
+  const [npcAssets, setNpcAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
 
   const roomRef = useRef<ColyseusRoom | null>(null);
   const roomMetaRef = useRef<RoomMeta | null>(null);
@@ -428,27 +446,32 @@ export function OneGameWorldLab() {
     }
   }, [accountPubkey]);
 
-  // Load the skinned five-clip avatar once. Joining waits for the result so spawns never race the asset; if it fails,
-  // the world still joins with the original box avatars.
+  // Load both skinned five-clip avatars once: sprout for players, villager for host NPCs. Joining waits for both so
+  // spawns never race the assets; if sprout fails the lab uses boxes, if villager fails NPCs fall back to sprout.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const response = await fetch(AVATAR_GLB, { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const bytes = await response.arrayBuffer();
-        const clips: Record<string, number> & { Idle: number } = {
-          Idle: Animation.clip({ glb: bytes, animation: "Idle" }),
-          Walk: Animation.clip({ glb: bytes, animation: "Walk" }),
-          Run: Animation.clip({ glb: bytes, animation: "Run" }),
-          Jump: Animation.clip({ glb: bytes, animation: "Jump" }),
-          Use: Animation.clip({ glb: bytes, animation: "Use" }),
-        };
-        const prefab = Scene.prefab(bytes);
-        if (!cancelled) setAvatarAssets({ prefab, clips });
+        const assets = await fetchAvatarAssets(AVATAR_GLB);
+        if (!cancelled) setAvatarAssets(assets);
       } catch (error) {
         console.warn("world lab: sprout avatar unavailable; falling back to box avatars", error);
         if (!cancelled) setAvatarAssets("failed");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const assets = await fetchAvatarAssets(NPC_AVATAR_GLB);
+        if (!cancelled) setNpcAssets(assets);
+      } catch (error) {
+        console.warn("world lab: villager NPC avatar unavailable; falling back to sprout avatars", error);
+        if (!cancelled) setNpcAssets("failed");
       }
     })();
     return () => {
@@ -598,7 +621,7 @@ export function OneGameWorldLab() {
   // gameplay controller locally as prediction. The host remains authoritative: it clamps step speed and resolves the
   // same collision world, and the accepted position reconciles back from `world:interest.self`.
   useEffect(() => {
-    if (!activeWorld || !playerPubkey || !hostServerId || avatarAssets === "loading") return;
+    if (!activeWorld || !playerPubkey || !hostServerId || avatarAssets === "loading" || npcAssets === "loading") return;
     if (activeWorld.manifestVerified !== true) {
       setStatus("Refusing to join: manifest verification failed");
       setConnectionError(
@@ -609,6 +632,8 @@ export function OneGameWorldLab() {
     let cancelled = false;
     let room: ColyseusRoom | null = null;
     const avatarSet = avatarAssets === "failed" ? null : avatarAssets;
+    // Host NPCs use the villager rig when available; a failed villager fetch falls back to the sprout avatar.
+    const npcPlayback = npcAssets === "failed" ? avatarSet : npcAssets;
     const collisionWorld = collisionWorldFor(activeWorld);
     const worldGameplay = gameplayFor(activeWorld);
     const interactionRange =
@@ -662,6 +687,17 @@ export function OneGameWorldLab() {
         Scene.Transform({ position: [x, 0.9, z], rotation: Scene.turn(yaw) }),
         Scene.Model({ mesh, material: Scene.standard, color: Scene.color(self ? "#63c88e" : "#f0b6ff") }),
       );
+    };
+
+    const spawnNpcAvatar = (x: number, z: number, yaw: number): number => {
+      if (npcPlayback) {
+        return world.spawn(
+          Scene.Transform({ position: [x, 0, z], rotation: Scene.turn(yaw) }),
+          Scene.Instance({ prefab: npcPlayback.prefab }),
+          Animation.Player({ clip: npcPlayback.clips.Idle, loop: true, playing: true, speed: 1 }),
+        );
+      }
+      return spawnAvatar(x, z, yaw, false);
     };
 
     const despawnAll = () => {
@@ -750,6 +786,7 @@ export function OneGameWorldLab() {
         if (avatar === undefined) {
           avatar = {
             entity: spawnAvatar(player.x, player.z, avatarYaw, false),
+            npc: false,
             animation: new AnimationStateMachine(),
             clip: "Idle",
             speed: 0,
@@ -796,7 +833,8 @@ export function OneGameWorldLab() {
         let avatar = npcEntities.get(npc.id);
         if (avatar === undefined) {
           avatar = {
-            entity: spawnAvatar(npc.x, npc.z, npcYaw, false),
+            entity: spawnNpcAvatar(npc.x, npc.z, npcYaw),
+            npc: true,
             animation: new AnimationStateMachine(),
             clip: "Idle",
             speed: 0,
@@ -1029,11 +1067,11 @@ export function OneGameWorldLab() {
         }
       }
 
-      const movingAvatars: Array<{ avatar: RemoteAvatar; isNpc: boolean }> = [
-        ...[...playerEntities.values()].map((avatar) => ({ avatar, isNpc: false })),
-        ...[...npcEntities.values()].map((avatar) => ({ avatar, isNpc: true })),
-      ];
-      for (const { avatar, isNpc } of movingAvatars) {
+      const movingAvatars = [...playerEntities.values(), ...npcEntities.values()];
+      for (const avatar of movingAvatars) {
+        const isNpc = avatar.npc;
+        // Remote players use the sprout rig; host NPCs use the villager rig (or sprout when the villager fetch failed).
+        const playback = isNpc ? npcPlayback : avatarSet;
         // Interpolate the 10 Hz host updates so remote motion is smooth at display rate (snap on a large correction).
         const distance = Math.hypot(
           avatar.targetX - avatar.renderX,
@@ -1054,16 +1092,16 @@ export function OneGameWorldLab() {
           avatar.renderYaw += yawDelta * alpha;
         }
         const transform = world.entity(avatar.entity).get(Scene.Transform);
-        transform.position.set(avatar.renderX, avatarSet ? avatar.renderY : 0.9 + avatar.renderY, avatar.renderZ);
+        transform.position.set(avatar.renderX, playback ? avatar.renderY : 0.9 + avatar.renderY, avatar.renderZ);
         transform.rotation.set(...Scene.turn(avatar.renderYaw));
 
-        if (avatarSet) {
+        if (playback) {
           if (!isNpc) avatar.speed *= Math.exp(-dt * 5);
           if (avatar.speed < 0.02) avatar.speed = 0;
           const snap = avatar.animation.update(dt, { speed: avatar.speed, grounded: avatar.grounded });
           const blending = world.has(avatar.entity, Animation.Blend);
           if (!blending && snap.clip !== avatar.clip) {
-            const to = avatarSet.clips[snap.clip] ?? avatarSet.clips.Idle;
+            const to = playback.clips[snap.clip] ?? playback.clips.Idle;
             if (to !== undefined) {
               world.add(avatar.entity, Animation.Blend({ to, duration: Math.max(snap.fade, 0.12) }));
               avatar.clip = snap.clip;
@@ -1095,6 +1133,8 @@ export function OneGameWorldLab() {
       joined: roomRef.current !== null,
       worldId: activeWorld.worldId,
       avatar: avatarSet ? "sprout" : "box",
+      npcAvatar: npcAssets === "failed" ? (avatarSet ? "sprout-fallback" : "box") : "villager",
+      npcAvatarFallback: npcAssets === "failed",
       self: controller
         ? { ...controller.state, events: { ...controller.events } }
         : null,
@@ -1259,6 +1299,7 @@ export function OneGameWorldLab() {
     camera,
     displayName,
     avatarAssets,
+    npcAssets,
   ]);
 
   // Movement keys. Ignore typing in inputs so chat does not walk the avatar; clear on blur/hidden tab to avoid stuck keys.
@@ -2066,6 +2107,13 @@ export function OneGameWorldLab() {
               : avatarAssets === "failed"
                 ? "Box avatar fallback (sprout asset unavailable)"
                 : "Five-clip sprout avatar (Idle/Walk/Run/Jump/Use)"}
+          </p>
+          <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-npc-avatar">
+            {npcAssets === "loading"
+              ? "Loading villager NPC avatar…"
+              : npcAssets === "failed"
+                ? "Host NPC avatar: sprout fallback (villager asset unavailable)"
+                : "Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)"}
           </p>
           <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-interact-hint">
             {interactHint}

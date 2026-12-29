@@ -140,8 +140,10 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `NavigationGrid`/`PathFollower`, optionally following a contiguous timed `schedule` of activity segments keyed by the
   persisted world clock, and sends every observer `world:interest.npcs` (`id`, `name`, `kind`, `x`, `z`, `yaw`, current
   `speed`, `talkable`, `activity`). On a segment change the host resets the NPC to that segment's start; an active
-  one-point segment stands still. `/lab/world` renders them as sprout avatars (box fallback), interpolates their
-  transforms, animates from the host-reported speed (`Walk` when moving, `Idle` when stopped) and lists them with their
+  one-point segment stands still. `/lab/world` renders host NPCs with the skinned **villager** avatar (`villager.glb`;
+  sprout fallback if the asset is unavailable, box fallback if neither loads), while players keep the sprout avatar
+  (box fallback). It interpolates their transforms, animates from the host-reported speed (`Walk` when moving, `Idle`
+  when stopped) and lists them with their
   current `activity` under **Host NPCs** in the Players panel (`world-lab-npcs`, e.g. `Guide guide · greeting`). A
   Garden plot in range keeps priority; otherwise the client
   uses the shared `findNearestTalkableNpc`/`NPC_TALK_RANGE` (2.5 m) helper to prompt `E — Talk to <name>` for the
@@ -186,6 +188,12 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   (`targetDelta 0`, render delta 0.02), the HUD showed `Guide guide` with live coordinates, alice's walk did not stop
   the NPC and the avatar/collision regression stayed green; the screenshot is
   [images/one-game-world-lab-npcs.png](images/one-game-world-lab-npcs.png);
+- a **villager NPC run** with two clients against a host whose Guide was walking: both clients loaded
+  `sprout.glb` and `villager.glb`, reported `avatar: "sprout"`, `npcAvatar: "villager"` (fallback false) and the HUD
+  `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)`. The Guide played `Walk`/`walk` at speed 1.6 with identical
+  interest targets on both clients (`targetDelta 0`), and players stayed sprout avatars. The live demo simultaneously
+  loaded the villager, sprout and all six scene assets (nine props / 105 entities). Screenshot:
+  [images/one-game-world-lab-villager.png](images/one-game-world-lab-villager.png);
 - a **host NPC dialogue run** with two clients against a talk-enabled host (a stationary `Greeter` with three lines and a
   silent walker) showed `talkable` true/false, `focus: { kind: "npc", npcId: "greeter", prompt: "Talk to Greeter" }` and
   the prompt `E — Talk to Greeter` while skipping the silent NPC. Alice's first E broadcast line 0 to both clients'
@@ -269,10 +277,11 @@ Idle).
   prediction/reconciliation, interpolated remotes and animated avatars are wired. Collision, bounds, radius,
   interaction range and spawn are carried in the signed manifest `gameplay` descriptor (with `/worlds` fallback).
   Host-side A* NPCs with interest replication, client rendering/animation, timed schedules/activities and scripted
-  per-player dialogue (`talk`, `npc:talk`) are now in place, and the world lab renders host-advertised Baku café/tree
-  scenery; legacy `move` is disabled by default. Still missing: the lab's `FarmModel` as host Garden (the host Garden is
-  authoritative, but tools/energy and seasons are not built), NPC needs/utility AI, branching/state-aware dialogue,
-  activity-specific dialogue, humanoid villager assets and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
+  per-player dialogue (`talk`, `npc:talk`) are now in place, the world lab renders host NPCs with the skinned villager
+  avatar and host-advertised Baku café/tree/homestead scenery; legacy `move` is disabled by default. Still missing: the
+  lab's `FarmModel` as host Garden (the host Garden is authoritative, but tools/energy and seasons are not built), NPC
+  needs/utility AI, branching/state-aware dialogue, activity-specific dialogue, additional villager characters/animations
+  and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -299,11 +308,13 @@ Idle).
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step; the lab still uses nearest-in-range + E, and no target picking is
   wired.
-- **Asset coverage:** one stylized sprout avatar and two original Baku-generated packs: the spike set (9 GLBs, 16,106
-  tris, ~1.1 MB: tree, 5 turnip stages, café, sprout) and the new homestead pack (4 GLBs, 2,274 tris, 149.6 KB, 5 previews:
-  well, bench, lantern, fence), for **13 GLBs / 18,380 tris / 15 previews**; the multiplayer world lab renders the Baku
-  café, orchard trees and homestead props via host `scene` props (plus sprout avatars/plot boxes/pillars). Still missing:
-  humanoid villagers, animals, transition/tool animations, LODs, texture/KTX2 pipeline, asset-derived colliders,
+- **Asset coverage:** three original procedural packs now total **14 GLBs / 21,434 tris / 21 previews**: the spike set
+  (9 GLBs / 16,106 tris / ~1.1 MB / 10 previews: tree, 5 turnip stages, café, sprout), the homestead pack (4 GLBs /
+  2,274 tris / 149.6 KB / 5 previews: well, bench, lantern, fence) and the **villager character pack** (`villager.glb`:
+  3,054 tris, 6,570 verts, 18 materials, 15 joints, 5 clips, 347.3 KB, 6 previews: hero + Walk/Run/Jump/Use + 2×2 sheet;
+  Wren, the village guide, 1.762 m tall). `/lab/world` renders players as sprout and host NPCs as the villager, plus the
+  Baku café/orchard trees and homestead props via host `scene` props. Still missing: additional villager characters,
+  outfits and clips, animals, sitting/carrying/tool animations, LODs, texture/KTX2 pipeline, asset-derived colliders,
   performance budgets and converted CC0 packs; visual sign-off is a human task.
 
 ## Next steps
@@ -313,16 +324,17 @@ Idle).
 2. **Controller depth.** Ramps/steps/height, slopes and moving obstacles; retest `one/game/physics` after One upgrades;
    add falling/step-up logic and server/client reconciliation tests.
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
-   root-motion handling and a tool/harvest action set; continue the Baku/glTF pipeline for humanoid villagers.
+   root-motion handling and a tool/harvest action set; extend the Baku/glTF pipeline with more villager characters,
+   outfits and clips (sitting, carrying, waving, tool use).
 4. **NPC depth.** Needs/utility-based activity selection (beyond fixed timed schedules), branching/state-aware and
-   activity-specific dialogue trees/quests, dynamic obstacle replanning, crowd separation and real villager assets; NPC
-   state/save semantics, signed/content-owned routes and a typed `NpcDecisionProvider` seam for optional server-side
-   models.
+   activity-specific dialogue trees/quests, dynamic obstacle replanning, crowd separation and additional villager
+   characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
+   `NpcDecisionProvider` seam for optional server-side models.
 5. **Game loop.** Browser-verify host-restart farm persistence, add tools/energy and seasons, a combined
    homestead/town world with claims and social groups, and a multi-player vertical slice.
-6. **Content pipeline.** Extend the Baku pipeline: generate humanoid villagers and additional sets, convert/curate CC0
-   packs, add LODs/texture(KTX2)/collider tooling and performance budgets; visual approval and device coverage need a
-   human.
+6. **Content pipeline.** Extend the Baku pipeline: more villager characters/outfits and additional sets, convert/curate
+   CC0 packs, add LODs/texture(KTX2)/collider tooling and performance budgets; visual approval and device coverage need
+   a human.
 
 ## Reproduce
 

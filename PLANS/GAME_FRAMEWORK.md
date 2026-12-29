@@ -47,16 +47,21 @@ The generic v0 plan below is implemented on `gameframework`:
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
   plaza (café, two trees, well, bench, lantern, three fences = 9 props) and garden (8 props, no café) with separately
   declared host collision. The **homestead pack** adds 4 Baku-generated GLBs (well, bench, lantern, fence; 2,274 tris,
-  149.6 KB, 5 previews) with its own validator/manifest (Khronos glTF-Validator 0 errors/warnings), bringing the
-  original procedural assets to 13 GLBs / 18,380 tris / 15 previews. The host simulates configured A*
+  149.6 KB, 5 previews) with its own validator/manifest (Khronos glTF-Validator 0 errors/warnings), and the **villager
+  pack** adds the skinned **Wren** guide (15 joints, 5 clips Idle/Walk/Run/Jump/Use, 3,054 tris, 18 materials, 347.3 KB,
+  6 previews) via a Node glTF generator + Baku preview and its own validator/manifest (Khronos 0 errors/warnings),
+  bringing the original procedural assets to **14 GLBs / 21,434 tris / 21 previews**. `/lab/world` renders players as
+  sprout, host NPCs as villager (sprout fallback; box fallback if both fail) and shows `npcAvatar` in the test hook. The
+  host simulates configured A*
   NPC routes deterministically, replicates them in `world:interest.npcs` to every observer, follows fixed timed
   schedules (contiguous 0..cycle segments with activity labels; segment routes validated at creation; reset to segment
   start on change) and serves scripted per-player dialogue via `talk {npcId}` / `npc:talk` (2.5 m shared range, 250 ms
   cooldown, 1..16 lines, ephemeral cursors; routes/schedules/dialogue are host config, not signed gameplay).
-  `/lab/world` renders/interpolates NPCs with activity labels, prompts talkable ones on E (Garden plots keep priority),
-  shows broadcast dialogue and composes the Baku café/tree scene. Still partial: the controller is flat-ground without
-  slopes/steps or Jolt, NPC needs/utility AI and branching dialogue are absent, no humanoid villagers/CC0 packs are
-  converted yet, and the lab's standalone farm is not host gameplay. Legacy
+  `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager Wren; players stay sprout), with activity
+  labels, prompts talkable ones on E (Garden plots keep priority), shows broadcast dialogue and composes the Baku
+  café/tree/homestead scene. Still partial: the controller is flat-ground without slopes/steps or Jolt, NPC
+  needs/utility AI and branching dialogue are absent, no additional villager characters/CC0 packs are built yet, and the
+  lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth

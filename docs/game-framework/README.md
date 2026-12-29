@@ -20,9 +20,9 @@ implemented and verified.
 | Generic world SDK | [`packages/game-world-sdk`](../../packages/game-world-sdk) | Spatial interest grid with radius hysteresis, idempotent command router with bounded per-player cache, atomic JSON snapshots, single-writer instance lock, world clock + seeded PRNG, transfer replay ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes, host manifest/offer/health builders, optional feature-module hooks |
 | Optional claims module | [`packages/game-claims`](../../packages/game-claims) | Land-claim primitives: centered x/z rectangles, overlap/point queries, roles (owner/co-owner/trusted/visitor) and permissions, role grants, transfer, owner exit/promotion, inactivity/absolute reclaim. **Integrated into Garden** (`claim`/`unclaim`/`plant`/`water`/`harvest` plus `assign-role`, `remove-member`, `transfer-claim`, `leave-claim`); Plaza stays claim-free. |
 | Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests carrying the gameplay descriptor (collision/bounds/radius/interaction range/spawn), `/offers`, `/health`, **seed-host `/directory`**, relay offer publish/query, auth-gated portal accept and soft export/import, portal issue, **host-authoritative collision and `walk` input simulation** (per-world boxes/circles and spawn configured on the host, signed into the manifest, also advertised in `/worlds`), **host-side A* NPC routes with timed schedules/activities, interest replication and scripted per-player dialogue (`talk`/`npc:talk`)**, **host-local decorative scene props (`/worlds.scene`) rendered as the Baku café, orchard trees and homestead props (well/bench/lantern/fence)**, **host-local private social graph** (friend requests, directed blocks, invite-only/open groups with roles), player reports with **admin resolution**, **admin ban/mute/kick moderation**, CLI |
-| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, verifies manifest signatures/expiry via the linked framework, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, **signed gameplay manifests, camera-relative prediction with shared host collision + reconciliation, walk input intents, host-simulated jump, proximity E interaction for Garden plots and host NPC dialogue, interpolated remotes and host-event Use replay**, **skinned sprout avatars and follow/orbit camera**, **host-advertised Baku café/tree/homestead scene composition**, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), **Private social & groups** (host-local friends/blocks/groups/reports), WebGPU fallback. `/lab/moderation` is the operator report/moderation lab; `/lab/one-game`, `/lab/assets` and `/lab/engine` remain |
+| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, verifies manifest signatures/expiry via the linked framework, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, **signed gameplay manifests, camera-relative prediction with shared host collision + reconciliation, walk input intents, host-simulated jump, proximity E interaction for Garden plots and host NPC dialogue, interpolated remotes and host-event Use replay**, **skinned sprout player avatars, skinned villager NPC avatars, and follow/orbit camera**, **host-advertised Baku café/tree/homestead scene composition**, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), **Private social & groups** (host-local friends/blocks/groups/reports), WebGPU fallback. `/lab/moderation` is the operator report/moderation lab; `/lab/one-game`, `/lab/assets` and `/lab/engine` remain |
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
-| 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set (8 static GLBs); a Node-generated, Baku-previewed skinned **sprout** adds five clips (Idle/Walk/Run/Jump/Use). GLBs load into live One Game labs and Baku previews/contact sheet are shown. Procedural only (no packs converted yet). The original spike has 9 GLBs / 16,106 tris / ~1.1 MB; the **homestead pack** (`scripts/world-assets/homestead`) adds 4 GLBs (well, bench, lantern, fence) / 2,274 tris / 149.6 KB / 5 previews with its own validator/manifest and Khronos glTF-Validator 0 errors/warnings, for **13 GLBs / 18,380 tris / 15 previews**. The multiplayer `/lab/world` renders the café, trees and homestead props via host `scene` props (plaza 9 props; garden 8) with matching collision in the demo configs; scene props are unsigned presentation and derive no collision |
+| 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set (8 static GLBs); a Node-generated, Baku-previewed skinned **sprout** adds five clips (Idle/Walk/Run/Jump/Use). GLBs load into live One Game labs and Baku previews/contact sheet are shown. Procedural only (no packs converted yet). The original spike has 9 GLBs / 16,106 tris / ~1.1 MB; the **homestead pack** (`scripts/world-assets/homestead`) adds 4 GLBs (well, bench, lantern, fence) / 2,274 tris / 149.6 KB / 5 previews; the **villager pack** (`scripts/world-assets/villager`) adds the skinned **Wren** guide (1 GLB, 15 joints, 5 clips, 3,054 tris, 347.3 KB, 6 previews). Both new packs have their own validator/manifest and Khronos glTF-Validator 0 errors/warnings, for **14 GLBs / 21,434 tris / 21 previews**. The multiplayer `/lab/world` renders players as sprout, host NPCs as the villager, and café/trees/homestead props via host `scene` props (plaza 9 props; garden 8) with matching collision in the demo configs; scene props are unsigned presentation and derive no collision |
 | One Game capability spike | [`gameweb` `/lab/engine`](../../gameweb/src/features/lab/OneGameEngineLab.tsx) + [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md) | Proven in Chromium: skinned GLB clips + crossfade, custom character controller with circle/AABB collision and wall sliding, pointer ray-picking, proximity/`E` interaction, Web Audio. Gaps: no built-in character controller, animation state machine/IK, nav/terrain, streaming music; Jolt ships in the One runtime but `one/game/physics` does not resolve in the web build (One 3.27.1 bundler defect); WebGPU only. Verdict: viable web client with a custom gameplay layer. **One Game is the single planned client; Godot is only a decision-trigger fallback, not a parallel client** |
 | One Game gameplay layer | [`packages/game-play`](../../packages/game-play) (`@creaton/game-play`, shared by host + web) + [`/lab/play`](../../gameweb/src/features/lab/OneGamePlayLab.tsx) + [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md) | Pure, tested modules: XZ collision with wall sliding, character controller (walk/run/jump/gravity/grounding/events), five-state animation machine with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower, and a local till→plant→water→grow→harvest farm loop. Host imports it for the `walk` CharacterController simulation (collision, jump/gravity, `y` broadcast), authoritative `interact` and proximity checks, NPC A* routes and the shared 2.5 m talk-range helper; `/lab/world` imports it for prediction, avatars, animation, E plot/NPC focus prompts and interpolated remotes, replaying `Use` from host `player:action`/Garden events; `/lab/play` is the full solo Sprout Hollow lab (Baku tree/café/crops, A* NPC, farm loop, audio). Browser-verified across both labs; legacy `move` is disabled by default (`allowLegacyMove` opt-in), and manifest-carried collision/interaction data is verified by the browser |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
@@ -184,13 +184,15 @@ What the tests cover, mapped to the acceptance list:
   signed session proofs for each join/accept/export/import (missing/invalid/replayed proofs rejected; admin bypass only
   when a token is configured and correct), and both hosts' seed directories converging on the two manifests.
 - **Asset packs:** Baku 0.7.5/Blender EEVEE produced 8 static GLBs and 9 previews; a Node-generated skinned sprout adds
-  a 9th GLB with five clips (and a Baku preview), for 9 GLBs / 10 previews / 16,106 tris total. The new **homestead
-  pack** (`scripts/world-assets/homestead/`) generates well, bench, lantern and fence (4 GLBs, 2,274 tris, 149.6 KB, 4
-  previews + contact sheet) through its own Baku run, validator and manifest; Khronos glTF-Validator reports zero
-  errors/warnings on all four, and rebuilds are byte-identical. Combined: 13 GLBs / 18,380 tris / 15 previews. Chromium
-  loaded 7/7 spike scene GLBs in One Game (tree, café, 5 crop stages), the gameplay lab loads the skinned sprout, and
-  the world lab now loads all six scene assets (spike café/tree + homestead props). The art still needs human visual
-  approval.
+  a 9th GLB with five clips (and a Baku preview), for 9 GLBs / 10 previews / 16,106 tris total. The **homestead pack**
+  (`scripts/world-assets/homestead/`) generates well, bench, lantern and fence (4 GLBs, 2,274 tris, 149.6 KB, 4
+  previews + contact sheet), and the **villager pack** (`scripts/world-assets/villager/`) generates **Wren, the village
+  guide** (1 GLB, 3,054 tris, 6,570 verts, 18 materials, 15 joints, 5 clips Idle/Walk/Run/Jump/Use, 347.3 KB, 6
+  previews) through a Node glTF generator + Baku preview, each with its own validator/manifest. Khronos glTF-Validator
+  reports zero errors/warnings on all five new assets, and rebuilds are byte-identical. Combined: **14 GLBs / 21,434
+  tris / 21 previews**. Chromium loaded 7/7 spike scene GLBs in One Game (tree, café, 5 crop stages), the gameplay lab
+  loads the skinned sprout, the world lab loads all six scene assets (spike café/tree + homestead props) and now renders
+  players as sprout and host NPCs as the skinned villager. The art still needs human visual approval.
 - **Engine spike:** `/lab/engine` verified skinned GLB animation/crossfade, a custom controller (jump/grounding/AABB+circle
   collision/sliding), pointer picking, interaction and Web Audio in Chromium/WebGPU; the report records the missing
   built-in physics/controller and architecture recommendation.
@@ -215,8 +217,10 @@ What the tests cover, mapped to the acceptance list:
   cycling, wrap, cooldown, walk-away), a two-client NPC schedule run (greeting station/Idle/talk → patrolling route
   reset/movement → wrap back to greeting; HUD activity labels), three two-client world scene runs (base café + two trees:
   3 props / 63 entities; full homestead scene: nine props / six assets loaded / **105 prop entities** per client,
-  unchanged while walking, absent from signed `manifest.gameplay`) and the cross-host portal flow with the target host
-  join. The browser suite was rerun under both `walk` and signed gameplay;
+  unchanged while walking, absent from signed `manifest.gameplay`), a two-client villager NPC run (both clients loaded
+  sprout.glb + villager.glb, reported `npcAvatar: "villager"` and walked the Guide with the villager rig while players
+  stayed sprout) and the cross-host portal flow with the target host join. The browser suite was rerun under both `walk`
+  and signed gameplay;
   gameweb has 86 tests including 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper and 5 scene-transform
   unit tests, and a tampered-`gameplay` browser run was rejected (`manifest_bad_signature`, no worlds/join) while valid
   hosts verified.
@@ -265,14 +269,16 @@ Yes, the core loop can now start on this foundation:
   Idle/Walk/Run/Jump/Use state machine, proximity interaction, A* navigation and a farm loop; `/lab/play` exercises
   them). The host imports it for authoritative collision, walk/jump simulation, Garden interaction, configured NPC
   routes and the shared talk-range helper, while `/lab/world` predicts with it and renders/interpolates remote players
-  and NPCs (including E dialogue and schedule activity), while host-advertised Baku café/tree/homestead props are
-  composed into the multiplayer scene. Next: NPC needs/branching dialogue, tools/energy, farm save/load and
-  content-pipeline work (humanoid villagers, converted CC0 packs, LODs/textures). No built-in
+  and NPCs (players as sprout, host NPCs as the skinned villager; E dialogue and schedule activity), while
+  host-advertised Baku café/tree/homestead props are composed into the multiplayer scene. Next: NPC needs/branching
+  dialogue, tools/energy, farm save/load and content-pipeline work (more villager characters/animations, converted CC0
+  packs, LODs/textures). No built-in
   character controller/state machine exists in One, and Jolt does not currently resolve in the web build. Keep the
   protocol engine-agnostic, but plan one primary client; if native reach or richer physics become hard requirements,
   decide then whether to pivot rather than run Godot in parallel;
-- use the Baku asset pipeline as the starting point (spike + homestead prop pack now; generate humanoid villagers,
-  convert/curate the Quaternius/KayKit CC0 packs next and add colliders/LODs/animation clips).
+- use the Baku asset pipeline as the starting point (spike + homestead props + skinned villager Wren now; add more
+  villager characters/outfits and animation clips, convert/curate the Quaternius/KayKit CC0 packs next, and add
+  colliders/LODs).
 - build the Homestead → town → portal product shape with the existing consent boundary.
 
 Still to build **before or during** that game (framework/product work, not blockers to starting):
@@ -285,10 +291,11 @@ Still to build **before or during** that game (framework/product work, not block
 4. hard-asset/economy work only when a concrete value feature and legal/economic design exist;
 5. optional TEE/WAVS/ZK/Trustgraphs/Jev/LLM layers where a specific claim needs them.
 
-This remains a **framework-first** pass; host NPCs with fixed timed schedules and scripted line-cycle dialogue exist and
-the multiplayer lab composes Baku café/tree/homestead assets, but no needs/utility AI, branching NPC story/quests,
-humanoid villager assets, converted CC0 packs, seasons, economy or full game content has been built. The art remains
-original procedural Baku work (spike + homestead packs) with human visual approval still pending.
+This remains a **framework-first** pass; host NPCs with fixed timed schedules and scripted line-cycle dialogue exist, the
+multiplayer lab composes Baku café/tree/homestead assets and renders host NPCs with the skinned villager Wren, but no
+needs/utility AI, branching NPC story/quests, additional villager characters, converted CC0 packs, seasons, economy or
+full game content has been built. The art remains original procedural work (spike + homestead + villager packs) with
+human visual approval still pending.
 
 ## Where to read next
 
