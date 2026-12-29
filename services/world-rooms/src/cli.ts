@@ -85,28 +85,48 @@ const DEMO_TREE_PROPS: ScenePropDefinition[] = [
   { asset: "tree", x: 14, z: 7, scale: 1 },
 ];
 
+/** Homestead-pack footprints from gameweb/public/world-assets/homestead/manifest.json. */
+const DEMO_WELL_CIRCLE: DemoCircle = { id: "well", x: 9.5, z: 5, radius: 1.1 };
+const DEMO_LANTERN_CIRCLE: DemoCircle = { id: "lantern", x: 1, z: 8.2, radius: 0.17 };
+const DEMO_BENCH_BOX: DemoBox = { id: "bench", minX: 2.28, maxX: 4.12, minZ: 3.61, maxZ: 4.39 };
+/** Three 2 m fence segments centred at x=3/5/7, z=8.6 (depth 0.24 including posts). */
+const DEMO_FENCE_BOX: DemoBox = { id: "fence-east", minX: 2, maxX: 8, minZ: 8.48, maxZ: 8.72 };
+
+/** Decorative homestead props shared by both demo worlds; collision is declared separately below. */
+const DEMO_HOMESTEAD_PROPS: ScenePropDefinition[] = [
+  { asset: "well", x: 9.5, z: 5, scale: 1 },
+  { asset: "bench", x: 3.2, z: 4, scale: 1 },
+  { asset: "lantern", x: 1, z: 8.2, scale: 1 },
+  { asset: "fence", x: 3, z: 8.6, scale: 1 },
+  { asset: "fence", x: 5, z: 8.6, scale: 1 },
+  { asset: "fence", x: 7, z: 8.6, scale: 1 },
+];
+
 const DEMO_PLAZA_COLLISION: DemoCollision = {
   boxes: [
     ...DEMO_PILLAR_BOXES,
     { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 },
+    DEMO_BENCH_BOX,
+    DEMO_FENCE_BOX,
   ],
-  circles: [...DEMO_TREE_CIRCLES],
+  circles: [...DEMO_TREE_CIRCLES, DEMO_WELL_CIRCLE, DEMO_LANTERN_CIRCLE],
 };
 
 const DEMO_GARDEN_COLLISION: DemoCollision = {
-  boxes: [...DEMO_PILLAR_BOXES],
-  circles: [...DEMO_TREE_CIRCLES],
+  boxes: [...DEMO_PILLAR_BOXES, DEMO_BENCH_BOX, DEMO_FENCE_BOX],
+  circles: [...DEMO_TREE_CIRCLES, DEMO_WELL_CIRCLE, DEMO_LANTERN_CIRCLE],
 };
 
 const DEMO_PLAZA_SCENE: NonNullable<WorldDefinition["scene"]> = {
   props: [
     { asset: "cafe-set", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
     ...DEMO_TREE_PROPS,
+    ...DEMO_HOMESTEAD_PROPS,
   ],
 };
 
 const DEMO_GARDEN_SCENE: NonNullable<WorldDefinition["scene"]> = {
-  props: [...DEMO_TREE_PROPS],
+  props: [...DEMO_TREE_PROPS, ...DEMO_HOMESTEAD_PROPS],
 };
 
 /**

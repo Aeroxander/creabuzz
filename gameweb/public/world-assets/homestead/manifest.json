@@ -1,0 +1,1404 @@
+{
+  "schema": "creaton.world-assets.homestead/1",
+  "pack": {
+    "id": "creaton-world-assets-homestead",
+    "branch": "gameframework",
+    "title": "Creaton homestead props — village well, garden bench, lantern post, picket fence",
+    "summary": "A self-contained four-asset homestead props pack for the Harvest Moon-style Creaton world: a stone well, a slatted garden bench, a timber lantern post with a warm emissive head, and a modular picket fence segment. Original procedural low-poly geometry generated with Baku/Psychoscript; no third-party art packs, textures, fonts or models.",
+    "generatorScripts": "scripts/world-assets/homestead/",
+    "assetsDir": "gameweb/public/world-assets/homestead/",
+    "previewsDir": "gameweb/public/world-assets/homestead/previews/"
+  },
+  "tooling": {
+    "name": "Baku",
+    "version": "0.7.5",
+    "testedVersion": "0.7.5",
+    "install": "curl -fsSL https://anoma.ly/release/baku/cli/stable/install | sh",
+    "runtime": "Baku-bundled Blender 5.3.0 (in-process bpy), EEVEE on Apple Silicon (Metal) GPU",
+    "language": "Psychoscript (Baku JavaScript dialect of Blender bpy)",
+    "source": "https://github.com/anomalyco/baku",
+    "license": "GPL-3.0-or-later — build-time tool only; Baku/Blender code is not linked into the generated assets.",
+    "render": {
+      "engine": "BLENDER_EEVEE",
+      "viewTransform": "Standard",
+      "look": "None",
+      "exposure": 0,
+      "previewSize": "1024x768",
+      "samples": "48 (64 for the lantern preview)",
+      "lighting": "procedural gradient world sky + warm key sun + cool shadowless fill sun; the lantern preview uses a slightly later-day sky so the emissive head reads"
+    },
+    "externalValidation": "Khronos glTF-Validator 2.0.0-dev.3.10 (npm gltf-validator) run manually on this build: all 4 GLBs reported 0 errors, 0 warnings, 0 infos and 0 hints. Not part of run.sh; see README \"Optional extra validation\"."
+  },
+  "license": {
+    "assets": "Original procedural work created for Creaton. No third-party art assets, textures, fonts or models are included; all four GLBs are generated from the geometry code in scripts/world-assets/homestead/props.js.",
+    "attribution": "Procedurally generated for Creaton by scripts/world-assets/homestead/props.js (Baku / Psychoscript), December 2026.",
+    "thirdPartyAssets": "None. No asset packs, fonts, textures or reference models were downloaded or imported.",
+    "tooling": "Baku 0.7.5 is GPL-3.0-or-later and is a build-time tool only. Blender is a trademark of the Blender Foundation."
+  },
+  "conventions": {
+    "units": "metres",
+    "up": "+Y (glTF 2.0 convention; Blender source is +Z up, converted by the exporter)",
+    "front": "assets face +Z in glTF (Blender -Y). The bench front and the well/hanging-bucket side face +Z; the lantern and fence are front/back symmetric (the fence pickets are on the front, +Z side in glTF, with the posts set behind them).",
+    "origin": "ground/base at y = 0, centred on x/z (see per-asset originNote and measured centeredXZ)",
+    "shading": "flat-shaded low-poly; Principled BSDF base colours only (no textures, no UVs, no normal maps)",
+    "materials": "named Principled materials, one per colour family; all export doubleSided=true (Blender backface culling off)",
+    "gltfExtensions": "KHR_materials_specular (optional) and KHR_materials_emissive_strength (optional; only on the lantern glass). Core emissiveFactor drives the lantern glow; a loader that ignores the extensions still renders every asset.",
+    "animations": "none — all four assets are static meshes without animations or skins",
+    "lod": "none — single LOD per asset",
+    "collision": "no collision meshes are included; the manifest records a suggested collision footprint derived from the measured world-space bounds (circle radius for well/lantern, box half extents for bench/fence)"
+  },
+  "palette": {
+    "timber": [
+      "#523726",
+      "#6A4A32",
+      "#8A623E",
+      "#B27A48",
+      "#C08A55"
+    ],
+    "roof": [
+      "#C25B36",
+      "#9E4428"
+    ],
+    "stone": [
+      "#9C8D76",
+      "#B7A88F",
+      "#C9BAA0",
+      "#5C5145"
+    ],
+    "water": "#3F6E73",
+    "accent": {
+      "cream": "#F1E4C8",
+      "teal": "#4F7770",
+      "brass": "#D2A24C",
+      "iron": "#3F3C37"
+    },
+    "lanternGlow": {
+      "base": "#FFD58A",
+      "emission": "#FFB45A"
+    },
+    "previewOnly": {
+      "grass": [
+        "#8FA35E",
+        "#7C9150"
+      ],
+      "stone": [
+        "#C0B197",
+        "#B3A288",
+        "#9C8D76"
+      ],
+      "leaves": [
+        "#4F7C40",
+        "#6C9747"
+      ],
+      "flowers": [
+        "#E07852",
+        "#EFBB45",
+        "#F6EBD2"
+      ],
+      "terracotta": "#C06A45"
+    }
+  },
+  "confirmations": {
+    "ownership": "Only scripts/world-assets/homestead/** and gameweb/public/world-assets/homestead/** were created for this pack. Existing spike generators, spike outputs, app code, host/services code and READMEs elsewhere were not modified; nothing was committed.",
+    "originality": "All four GLBs are generated from scratch by scripts/world-assets/homestead/props.js using shared MeshBuilder primitives and seeded PRNGs. No third-party models, textures, fonts or asset packs were used.",
+    "noTextures": "No textures, images, samplers, UV sets (TEXCOORD_0), tangents or normal maps are present. Materials are named Principled base colours; the lantern glass additionally uses emission.",
+    "sharedLibrary": "props.js imports the unmodified spike helpers ../spike/lib/geo.js (MeshBuilder, material, rng) and ../spike/lib/stage.js (sky, sun, ground, colorManagement, renderSettings). No spike file was edited.",
+    "previews": "All four previews and the optional contact sheet are rendered by Baku (EEVEE, 1024x768). Preview-only stage dressing (grass, flags, flowers, shrubs, pots) is built after export and is not included in any GLB.",
+    "sessionIsolation": "Each asset is built and exported in its own fresh Baku session (creaton-homestead-well|bench|lantern|fence); only those sessions and creaton-homestead-sheet are closed by run.sh.",
+    "deterministic": "Geometry is deterministic: fixed constants and seeded mulberry32 PRNGs; there is no build-time randomness or network access in the generator.",
+    "validation": "scripts/world-assets/homestead/validate.mjs re-parses each GLB from bytes, checks container/structure/scale/budgets/centering/base-at-ground, cross-checks Baku export reports and preview luminance stats when available, and writes manifest.json only when every check passes."
+  },
+  "budgets": {
+    "bytes": [
+      1500,
+      500000
+    ],
+    "triangles": [
+      150,
+      3000
+    ],
+    "materials": [
+      4,
+      24
+    ],
+    "minY": 0.015,
+    "centerXZ": 0.03,
+    "noTextures": true,
+    "allowedExtensions": [
+      "KHR_materials_specular",
+      "KHR_materials_emissive_strength"
+    ],
+    "perAssetScale": {
+      "well": {
+        "width": [
+          2,
+          2.3
+        ],
+        "height": [
+          2.5,
+          2.8
+        ],
+        "depth": [
+          2,
+          2.3
+        ],
+        "footprintRadius": [
+          0.9,
+          1.12
+        ]
+      },
+      "bench": {
+        "width": [
+          1.5,
+          2
+        ],
+        "height": [
+          0.8,
+          1
+        ],
+        "depth": [
+          0.6,
+          0.9
+        ]
+      },
+      "lantern": {
+        "width": [
+          0.3,
+          0.5
+        ],
+        "height": [
+          2,
+          2.6
+        ],
+        "depth": [
+          0.3,
+          0.5
+        ],
+        "footprintRadius": [
+          0.15,
+          0.25
+        ]
+      },
+      "fence": {
+        "width": [
+          1.95,
+          2.05
+        ],
+        "height": [
+          0.8,
+          1.1
+        ],
+        "depth": [
+          0.2,
+          0.3
+        ]
+      }
+    }
+  },
+  "assets": [
+    {
+      "id": "well",
+      "file": "well.glb",
+      "object": "Well",
+      "category": "homestead-prop",
+      "intendedUse": "Village square / farmstead landmark well. A round stone well with a timber frame, terracotta gable roof, windlass, rope and a hanging bucket; reads as a 2.2 m wide, 2.76 m tall centrepiece and doubles as a water/interaction point.",
+      "generator": "scripts/world-assets/homestead/props.js (Baku 0.7.5 / Psychoscript)",
+      "gltfGenerator": "Baku native glTF exporter",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by scripts/world-assets/homestead/props.js (Baku / Psychoscript), December 2026.",
+      "preview": "previews/well.png",
+      "notes": "One mesh node \"Well\". Three slightly jittered courses of stone blocks (12 + 12 + 14) around an open shaft with a dark inner wall and teal water surface; two timber posts with knee braces, a top beam and king post carrying a terracotta gable roof with ridge cap; a timber windlass roller with flanges, support blocks, three cream rope wraps and an iron crank with wooden grip; a staved bucket with two iron hoops and an arched iron handle hangs from a rope over the opening. No emissive materials, rig, LOD or collision mesh.",
+      "originNote": "Stone courses rest on y = 0; the stone ring (radius ~1.10 m including the overhanging cap stones), roof and crank are all inside that footprint and centred on x/z.",
+      "dimensions": {
+        "units": "m",
+        "width": 2.1872,
+        "height": 2.76,
+        "depth": 2.1911,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -1.0934,
+          0,
+          -1.0949
+        ],
+        "max": [
+          1.0938,
+          2.76,
+          1.0961
+        ],
+        "size": [
+          2.1872,
+          2.76,
+          2.1911
+        ]
+      },
+      "minY": 0,
+      "centerXZ": {
+        "x": 0.0002,
+        "z": 0.0006
+      },
+      "footprintRadius": 1.0961,
+      "collision": {
+        "shape": "circle",
+        "units": "m",
+        "radius": 1.1,
+        "note": "Suggested circular collider radius = the larger horizontal half-extent of the measured AABB (stone ring + roof overhang + crank)."
+      },
+      "triangles": 1298,
+      "vertices": 2347,
+      "bytes": 75824,
+      "materials": 13,
+      "materialNames": [
+        "HomesteadStoneDark",
+        "HomesteadStone",
+        "HomesteadStoneLight",
+        "HomesteadShaft",
+        "HomesteadWater",
+        "HomesteadTimber",
+        "HomesteadTimberLight",
+        "HomesteadTimberDark",
+        "HomesteadRoof",
+        "HomesteadRoofDark",
+        "HomesteadCream",
+        "HomesteadIron",
+        "HomesteadWoodTop"
+      ],
+      "materialDetails": [
+        {
+          "name": "HomesteadStoneDark",
+          "baseColorFactor": [
+            0.3325,
+            0.2664,
+            0.1812,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadStone",
+          "baseColorFactor": [
+            0.4735,
+            0.3916,
+            0.2747,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadStoneLight",
+          "baseColorFactor": [
+            0.5841,
+            0.491,
+            0.3515,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadShaft",
+          "baseColorFactor": [
+            0.107,
+            0.0823,
+            0.0595,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.95,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadWater",
+          "baseColorFactor": [
+            0.0497,
+            0.1559,
+            0.1714,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.24,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadTimber",
+          "baseColorFactor": [
+            0.1441,
+            0.0685,
+            0.0319,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadTimberLight",
+          "baseColorFactor": [
+            0.2542,
+            0.1221,
+            0.0482,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadTimberDark",
+          "baseColorFactor": [
+            0.0844,
+            0.0382,
+            0.0194,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.88,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadRoof",
+          "baseColorFactor": [
+            0.5395,
+            0.1046,
+            0.0369,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadRoofDark",
+          "baseColorFactor": [
+            0.3419,
+            0.0578,
+            0.0212,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadCream",
+          "baseColorFactor": [
+            0.8796,
+            0.7758,
+            0.5776,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadIron",
+          "baseColorFactor": [
+            0.0497,
+            0.0452,
+            0.0382,
+            1
+          ],
+          "metallic": 0.45,
+          "roughness": 0.52,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadWoodTop",
+          "baseColorFactor": [
+            0.5271,
+            0.2542,
+            0.0908,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.68,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        }
+      ],
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "primitives": 13,
+      "accessors": 39,
+      "hasNormals": true,
+      "emissiveMaterials": 0,
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "gltfVersion": "2.0",
+      "limits": {
+        "bytes": [
+          3000,
+          500000
+        ],
+        "triangles": [
+          150,
+          3000
+        ],
+        "materials": [
+          4,
+          24
+        ],
+        "width": [
+          2,
+          2.3
+        ],
+        "height": [
+          2.5,
+          2.8
+        ],
+        "depth": [
+          2,
+          2.3
+        ],
+        "footprintRadius": [
+          0.9,
+          1.12
+        ],
+        "minY": 0.015,
+        "centerXZ": 0.03
+      }
+    },
+    {
+      "id": "bench",
+      "file": "bench.glb",
+      "object": "Bench",
+      "category": "homestead-prop",
+      "intendedUse": "Garden / village seating prop for paths, patios and the well or café. A slatted wooden bench with armrests and a teal cushion; faces +Z so it can be placed along a path edge looking into the scene.",
+      "generator": "scripts/world-assets/homestead/props.js (Baku 0.7.5 / Psychoscript)",
+      "gltfGenerator": "Baku native glTF exporter",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by scripts/world-assets/homestead/props.js (Baku / Psychoscript), December 2026.",
+      "preview": "previews/bench.png",
+      "notes": "One mesh node \"Bench\". Two timber side frames (front legs, reclined rear posts, armrests with two brass bolt heads each, side stretchers and seat rails), four seat slats, three gently reclined backrest slats, and a teal cushion with a cream button on the right-hand seat. Total height 0.96 m (backrest top). No emissive materials, rig, LOD or collision mesh.",
+      "originNote": "Front leg feet and rear post feet rest on y = 0; width is centred on x and the bounding box is centred on z within the validator tolerance. Front (seat/armrest overhang) faces +Z in glTF.",
+      "dimensions": {
+        "units": "m",
+        "width": 1.83,
+        "height": 0.9624,
+        "depth": 0.7524,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -0.915,
+          0,
+          -0.3824
+        ],
+        "max": [
+          0.915,
+          0.9624,
+          0.37
+        ],
+        "size": [
+          1.83,
+          0.9624,
+          0.7524
+        ]
+      },
+      "minY": 0,
+      "centerXZ": {
+        "x": 0,
+        "z": -0.0062
+      },
+      "footprintRadius": 0.915,
+      "collision": {
+        "shape": "box",
+        "units": "m",
+        "halfExtents": {
+          "x": 0.92,
+          "z": 0.39
+        },
+        "note": "Suggested axis-aligned box half extents = measured AABB half extents in X and Z; use the bench front (+Z) as the facing direction."
+      },
+      "triangles": 384,
+      "vertices": 948,
+      "bytes": 31508,
+      "materials": 7,
+      "materialNames": [
+        "HomesteadTimber",
+        "HomesteadWoodTop",
+        "HomesteadTimberLight",
+        "HomesteadBrass",
+        "HomesteadWoodWarm",
+        "HomesteadTeal",
+        "HomesteadCream"
+      ],
+      "materialDetails": [
+        {
+          "name": "HomesteadTimber",
+          "baseColorFactor": [
+            0.1441,
+            0.0685,
+            0.0319,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadWoodTop",
+          "baseColorFactor": [
+            0.5271,
+            0.2542,
+            0.0908,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.68,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadTimberLight",
+          "baseColorFactor": [
+            0.2542,
+            0.1221,
+            0.0482,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadBrass",
+          "baseColorFactor": [
+            0.6445,
+            0.3613,
+            0.0723,
+            1
+          ],
+          "metallic": 0.65,
+          "roughness": 0.35,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadWoodWarm",
+          "baseColorFactor": [
+            0.4452,
+            0.1946,
+            0.0648,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.74,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadTeal",
+          "baseColorFactor": [
+            0.0782,
+            0.1845,
+            0.162,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.78,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadCream",
+          "baseColorFactor": [
+            0.8796,
+            0.7758,
+            0.5776,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        }
+      ],
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "primitives": 7,
+      "accessors": 21,
+      "hasNormals": true,
+      "emissiveMaterials": 0,
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "gltfVersion": "2.0",
+      "limits": {
+        "bytes": [
+          2500,
+          500000
+        ],
+        "triangles": [
+          150,
+          3000
+        ],
+        "materials": [
+          4,
+          24
+        ],
+        "width": [
+          1.5,
+          2
+        ],
+        "height": [
+          0.8,
+          1
+        ],
+        "depth": [
+          0.6,
+          0.9
+        ],
+        "minY": 0.015,
+        "centerXZ": 0.03
+      }
+    },
+    {
+      "id": "lantern",
+      "file": "lantern.glb",
+      "object": "Lantern",
+      "category": "homestead-prop",
+      "intendedUse": "Path / gate lantern post for evening ambience or as a landmark at the well, bench or fence. Timber post with a warm emissive lantern head; small centred footprint for easy placement along paths.",
+      "generator": "scripts/world-assets/homestead/props.js (Baku 0.7.5 / Psychoscript)",
+      "gltfGenerator": "Baku native glTF exporter",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by scripts/world-assets/homestead/props.js (Baku / Psychoscript), December 2026.",
+      "preview": "previews/lantern.png",
+      "notes": "One mesh node \"Lantern\". Two-tier stone plinth, tapered timber post with a base collar, lower iron band, cream band, upper iron band with four brass studs, timber cross bracket and deck, a four-panel lantern head (warm emissive glass block framed by four corner stiles and eight rails), a square terracotta cap and a brass finial ball. \"HomesteadLanternGlow\" is the only emissive material (emissiveFactor + optional KHR_materials_emissive_strength). No rig, LOD or collision mesh.",
+      "originNote": "Stone plinth rests on y = 0; post, plinth, lantern head, cap and finial are concentric on x/z.",
+      "dimensions": {
+        "units": "m",
+        "width": 0.34,
+        "height": 2.515,
+        "depth": 0.34,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -0.17,
+          0,
+          -0.17
+        ],
+        "max": [
+          0.17,
+          2.515,
+          0.17
+        ],
+        "size": [
+          0.34,
+          2.515,
+          0.34
+        ]
+      },
+      "minY": 0,
+      "centerXZ": {
+        "x": 0,
+        "z": 0
+      },
+      "footprintRadius": 0.17,
+      "collision": {
+        "shape": "circle",
+        "units": "m",
+        "radius": 0.17,
+        "note": "Suggested circular collider radius = the larger horizontal half-extent of the measured AABB (the lantern cap, 0.34 m square)."
+      },
+      "triangles": 416,
+      "vertices": 928,
+      "bytes": 32808,
+      "materials": 10,
+      "materialNames": [
+        "HomesteadStoneDark",
+        "HomesteadStone",
+        "HomesteadTimber",
+        "HomesteadTimberDark",
+        "HomesteadIron",
+        "HomesteadCream",
+        "HomesteadBrass",
+        "HomesteadLanternGlow",
+        "HomesteadRoof",
+        "HomesteadRoofDark"
+      ],
+      "materialDetails": [
+        {
+          "name": "HomesteadStoneDark",
+          "baseColorFactor": [
+            0.3325,
+            0.2664,
+            0.1812,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadStone",
+          "baseColorFactor": [
+            0.4735,
+            0.3916,
+            0.2747,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadTimber",
+          "baseColorFactor": [
+            0.1441,
+            0.0685,
+            0.0319,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadTimberDark",
+          "baseColorFactor": [
+            0.0844,
+            0.0382,
+            0.0194,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.88,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadIron",
+          "baseColorFactor": [
+            0.0497,
+            0.0452,
+            0.0382,
+            1
+          ],
+          "metallic": 0.45,
+          "roughness": 0.52,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadCream",
+          "baseColorFactor": [
+            0.8796,
+            0.7758,
+            0.5776,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadBrass",
+          "baseColorFactor": [
+            0.6445,
+            0.3613,
+            0.0723,
+            1
+          ],
+          "metallic": 0.65,
+          "roughness": 0.35,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadLanternGlow",
+          "baseColorFactor": [
+            1,
+            0.6654,
+            0.2542,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.35,
+          "doubleSided": true,
+          "emissive": true,
+          "emissiveFactor": [
+            1,
+            0.4564,
+            0.1022
+          ],
+          "emissiveStrength": 2.4000000953674316,
+          "extensions": [
+            "KHR_materials_emissive_strength",
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadRoof",
+          "baseColorFactor": [
+            0.5395,
+            0.1046,
+            0.0369,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadRoofDark",
+          "baseColorFactor": [
+            0.3419,
+            0.0578,
+            0.0212,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        }
+      ],
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "primitives": 10,
+      "accessors": 24,
+      "hasNormals": true,
+      "emissiveMaterials": 1,
+      "extensionsUsed": [
+        "KHR_materials_emissive_strength",
+        "KHR_materials_specular"
+      ],
+      "gltfVersion": "2.0",
+      "limits": {
+        "bytes": [
+          2500,
+          500000
+        ],
+        "triangles": [
+          150,
+          3000
+        ],
+        "materials": [
+          4,
+          24
+        ],
+        "width": [
+          0.3,
+          0.5
+        ],
+        "height": [
+          2,
+          2.6
+        ],
+        "depth": [
+          0.3,
+          0.5
+        ],
+        "footprintRadius": [
+          0.15,
+          0.25
+        ],
+        "minY": 0.015,
+        "centerXZ": 0.03
+      }
+    },
+    {
+      "id": "fence",
+      "file": "fence.glb",
+      "object": "Fence",
+      "category": "homestead-prop",
+      "intendedUse": "Modular picket fence segment for gardens, yards and path edges. 2.00 m wide with a capped post at each end so copies tile end to end; place with the picket side facing +Z.",
+      "generator": "scripts/world-assets/homestead/props.js (Baku 0.7.5 / Psychoscript)",
+      "gltfGenerator": "Baku native glTF exporter",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by scripts/world-assets/homestead/props.js (Baku / Psychoscript), December 2026.",
+      "preview": "previews/fence.png",
+      "notes": "One mesh node \"Fence\". Two capped timber posts at x = ±0.93 (posts set slightly behind the pickets), two horizontal rails running into the posts, and five pointed pickets (pentagon prisms) in two warm wood tones. Width is exactly 2.00 m including post caps; each post is double-ended so adjacent segments overlap the end posts when tiled. No emissive materials, rig, LOD or collision mesh.",
+      "originNote": "Posts and pickets rest on y = 0; the bounding box is centred on x/z (posts occupy the back/Blender +Y side, pickets the front/Blender -Y side).",
+      "dimensions": {
+        "units": "m",
+        "width": 2,
+        "height": 1.04,
+        "depth": 0.24,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -1,
+          0,
+          -0.12
+        ],
+        "max": [
+          1,
+          1.04,
+          0.12
+        ],
+        "size": [
+          2,
+          1.04,
+          0.24
+        ]
+      },
+      "minY": 0,
+      "centerXZ": {
+        "x": 0,
+        "z": 0
+      },
+      "footprintRadius": 1,
+      "collision": {
+        "shape": "box",
+        "units": "m",
+        "halfExtents": {
+          "x": 1,
+          "z": 0.12
+        },
+        "note": "Suggested axis-aligned box half extents = measured AABB half extents in X and Z (0.24 m deep including posts, rails and pickets)."
+      },
+      "triangles": 176,
+      "vertices": 342,
+      "bytes": 13048,
+      "materials": 4,
+      "materialNames": [
+        "HomesteadTimber",
+        "HomesteadTimberDark",
+        "HomesteadTimberLight",
+        "HomesteadWoodWarm"
+      ],
+      "materialDetails": [
+        {
+          "name": "HomesteadTimber",
+          "baseColorFactor": [
+            0.1441,
+            0.0685,
+            0.0319,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadTimberDark",
+          "baseColorFactor": [
+            0.0844,
+            0.0382,
+            0.0194,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.88,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadTimberLight",
+          "baseColorFactor": [
+            0.2542,
+            0.1221,
+            0.0482,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        },
+        {
+          "name": "HomesteadWoodWarm",
+          "baseColorFactor": [
+            0.4452,
+            0.1946,
+            0.0648,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.74,
+          "doubleSided": true,
+          "emissive": false,
+          "emissiveFactor": null,
+          "emissiveStrength": null,
+          "extensions": [
+            "KHR_materials_specular"
+          ]
+        }
+      ],
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "primitives": 4,
+      "accessors": 12,
+      "hasNormals": true,
+      "emissiveMaterials": 0,
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "gltfVersion": "2.0",
+      "limits": {
+        "bytes": [
+          2000,
+          500000
+        ],
+        "triangles": [
+          150,
+          3000
+        ],
+        "materials": [
+          4,
+          24
+        ],
+        "width": [
+          1.95,
+          2.05
+        ],
+        "height": [
+          0.8,
+          1.1
+        ],
+        "depth": [
+          0.2,
+          0.3
+        ],
+        "minY": 0.015,
+        "centerXZ": 0.02
+      }
+    }
+  ],
+  "previews": [
+    {
+      "file": "previews/well.png",
+      "assetId": "well",
+      "role": "hero preview",
+      "title": "Village stone well — 3/4 preview with preview-only flagstone path, grass, flowers and shrubs",
+      "width": 1024,
+      "height": 768,
+      "bytes": 713468,
+      "colorType": "RGB",
+      "pngCrcChecked": true,
+      "luminance": {
+        "mean": 0.591,
+        "std": 0.127,
+        "min": 0.186,
+        "max": 0.977,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/bench.png",
+      "assetId": "bench",
+      "role": "hero preview",
+      "title": "Slatted garden bench — 3/4 preview with preview-only flagstones, potted plants, grass and shrubs",
+      "width": 1024,
+      "height": 768,
+      "bytes": 712077,
+      "colorType": "RGB",
+      "pngCrcChecked": true,
+      "luminance": {
+        "mean": 0.584,
+        "std": 0.117,
+        "min": 0.263,
+        "max": 0.991,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/lantern.png",
+      "assetId": "lantern",
+      "role": "hero preview",
+      "title": "Lantern post — later-day 3/4 preview showing the warm emissive lantern head, with preview-only path, flowers, grass and shrubs",
+      "width": 1024,
+      "height": 768,
+      "bytes": 684034,
+      "colorType": "RGB",
+      "pngCrcChecked": true,
+      "luminance": {
+        "mean": 0.674,
+        "std": 0.085,
+        "min": 0.249,
+        "max": 0.99,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/fence.png",
+      "assetId": "fence",
+      "role": "hero preview",
+      "title": "Modular picket fence segment — 3/4 preview with preview-only flower bed, path, grass and shrubs",
+      "width": 1024,
+      "height": 768,
+      "bytes": 709130,
+      "colorType": "RGB",
+      "pngCrcChecked": true,
+      "luminance": {
+        "mean": 0.576,
+        "std": 0.103,
+        "min": 0.221,
+        "max": 0.895,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/contact-sheet.png",
+      "assetId": null,
+      "role": "overview contact sheet",
+      "title": "Contact sheet: well, bench, lantern and fence (Baku render.contact_sheet, 2x2, --detail true)",
+      "width": 1636,
+      "height": 1401,
+      "bytes": 1478551,
+      "colorType": "RGB",
+      "pngCrcChecked": true,
+      "luminance": {
+        "mean": 0.518,
+        "std": 0.237,
+        "min": 0.02,
+        "max": 0.991,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    }
+  ],
+  "contactSheet": {
+    "file": "previews/contact-sheet.png",
+    "master": "previews/well.png, previews/bench.png, previews/lantern.png, previews/fence.png",
+    "layout": "4 tiles in a 2x2 grid, 800x600 each, gutter 12, with title and labels",
+    "generatedWith": "Baku render.contact_sheet (--detail true)"
+  },
+  "totals": {
+    "glbFiles": 4,
+    "glbBytes": 153188,
+    "triangles": 2274,
+    "vertices": 4565,
+    "previews": 5,
+    "contactSheetIncluded": true
+  },
+  "validation": {
+    "writtenBy": "scripts/world-assets/homestead/validate.mjs (run via scripts/world-assets/homestead/run.sh)",
+    "checks": [
+      "GLB magic \"glTF\", container version 2, header length matches file size, exactly [JSON, BIN] chunks ending at EOF, asset.version 2.0, Blender/Baku exporter generator",
+      "single embedded buffer with no uri; bufferViews/accessors in bounds; POSITION accessor min/max re-verified against the raw vertex data; NORMAL vectors unit length; indices in range and a multiple of 3",
+      "exactly one node / one mesh / one identity-transform mesh node with the expected name, no children, no cameras, no animations, no skins, no morph targets",
+      "embedded buffer only; no textures, images, samplers, UV sets (TEXCOORD_0), tangents or vertex colours; no normal/occlusion/emissive textures; Principled materials with named RGBA baseColorFactor and allowed extensions only",
+      "no required glTF extensions; only KHR_materials_specular and KHR_materials_emissive_strength may be declared (lantern glass emission)",
+      "world-space bounds measured from every transformed POSITION; scale ranges, base at y=0, x/z centring, footprint radius, triangle/material/file-size budgets, pack-wide triangle and < 500 KB budgets",
+      "emissive policy: only the lantern has an emissive material (\"HomesteadLanternGlow\"); every other material is non-emissive",
+      "suggested collision footprint derived from measured bounds (circle radius for well/lantern; box half extents for bench/fence)",
+      "Baku export reports cross-checked for bytes, triangles, object count and bounds min/max/size when the build dir is present",
+      "preview PNGs: signature, chunk walk, IHDR dimensions, CRC32 of every chunk, IEND at EOF, 1024x768, and Baku non-blank luminance statistics (is_blank=false, std_luma >= 0.05, 0.15 <= mean_luma <= 0.92, clipped <= 5%)",
+      "manifest written only if every check passes; no timestamps, so rebuilds do not churn the file"
+    ],
+    "bakuReports": {
+      "found": [
+        "well.json",
+        "bench.json",
+        "lantern.json",
+        "fence.json",
+        "sheet.json"
+      ],
+      "missing": [],
+      "note": "Baku reports live in the build dir (default /tmp/creaton-homestead-build), not in git"
+    },
+    "bakuExportCrossCheck": {
+      "reportsAvailable": 4,
+      "mismatches": 0,
+      "note": "on-disk bytes, triangles and bounds matched the Baku export reports from the same run"
+    },
+    "externalGltfValidator": "Khronos glTF-Validator 2.0.0-dev.3.10 (npm gltf-validator) run manually on this build: all 4 GLBs reported 0 errors, 0 warnings, 0 infos and 0 hints. Not part of run.sh; see README \"Optional extra validation\".",
+    "result": "pass"
+  }
+}

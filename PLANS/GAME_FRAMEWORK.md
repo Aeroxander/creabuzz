@@ -42,10 +42,13 @@ The generic v0 plan below is implemented on `gameframework`:
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
   existing app); 4 package smoke tests; framework 45; SDK 15; 62 new host tests (world-rooms 104); browser evidence.
-  The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set` assets ≤64 props with
-  x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision derived); `/lab/world` loads the existing
-  Baku café/tree GLBs, composes each part under prop yaw/uniform scale, and renders the demo plaza café + two trees with
-  separately declared host collision. The host simulates configured A*
+  The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
+  `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
+  derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
+  plaza (café, two trees, well, bench, lantern, three fences = 9 props) and garden (8 props, no café) with separately
+  declared host collision. The **homestead pack** adds 4 Baku-generated GLBs (well, bench, lantern, fence; 2,274 tris,
+  149.6 KB, 5 previews) with its own validator/manifest (Khronos glTF-Validator 0 errors/warnings), bringing the
+  original procedural assets to 13 GLBs / 18,380 tris / 15 previews. The host simulates configured A*
   NPC routes deterministically, replicates them in `world:interest.npcs` to every observer, follows fixed timed
   schedules (contiguous 0..cycle segments with activity labels; segment routes validated at creation; reset to segment
   start on change) and serves scripted per-player dialogue via `talk {npcId}` / `npc:talk` (2.5 m shared range, 250 ms

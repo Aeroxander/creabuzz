@@ -43,14 +43,30 @@ const TREE_CIRCLES = [
   { id: "tree-nw", x: -15, z: 6, radius: 0.82 },
   { id: "tree-ne", x: 14, z: 7, radius: 0.82 },
 ];
+const HOMESTEAD_CIRCLES = [
+  { id: "well", x: 9.5, z: 5, radius: 1.1 },
+  { id: "lantern", x: 1, z: 8.2, radius: 0.17 },
+];
+const BENCH_BOX = { id: "bench", minX: 2.28, maxX: 4.12, minZ: 3.61, maxZ: 4.39 };
+const FENCE_BOX = { id: "fence-east", minX: 2, maxX: 8, minZ: 8.48, maxZ: 8.72 };
+const HOMESTEAD_PROPS: ScenePropDefinition[] = [
+  { asset: "well", x: 9.5, z: 5, scale: 1 },
+  { asset: "bench", x: 3.2, z: 4, scale: 1 },
+  { asset: "lantern", x: 1, z: 8.2, scale: 1 },
+  { asset: "fence", x: 3, z: 8.6, scale: 1 },
+  { asset: "fence", x: 5, z: 8.6, scale: 1 },
+  { asset: "fence", x: 7, z: 8.6, scale: 1 },
+];
 const PLAZA_SCENE_PROPS: ScenePropDefinition[] = [
   { asset: "cafe-set", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
   { asset: "tree", x: -15, z: 6, scale: 1 },
   { asset: "tree", x: 14, z: 7, scale: 1 },
+  ...HOMESTEAD_PROPS,
 ];
 const GARDEN_SCENE_PROPS: ScenePropDefinition[] = [
   { asset: "tree", x: -15, z: 6, scale: 1 },
   { asset: "tree", x: 14, z: 7, scale: 1 },
+  ...HOMESTEAD_PROPS,
 ];
 
 function withSceneDefaults(props: ScenePropDefinition[]) {
@@ -99,7 +115,7 @@ async function readExampleWorlds(): Promise<WorldDefinition[]> {
 }
 
 test("scene config exposes the supported assets/limits and defaults omitted scenes to empty props", () => {
-  assert.deepEqual(SUPPORTED_SCENE_ASSETS, ["tree", "cafe-set"]);
+  assert.deepEqual(SUPPORTED_SCENE_ASSETS, ["tree", "cafe-set", "well", "bench", "lantern", "fence"]);
   assert.equal(MAX_SCENE_PROPS, 64);
   assert.equal(MIN_SCENE_PROP_SCALE, 0.25);
   assert.equal(MAX_SCENE_PROP_SCALE, 4);
@@ -181,22 +197,22 @@ test("scene config rejects malformed scenes, props, assets, positions, yaw and s
     {
       name: "missing asset",
       scene: { props: [{ x: 0, z: 0 }] },
-      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set/,
+      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set, well, bench, lantern, fence/,
     },
     {
       name: "unknown asset",
       scene: { props: [{ asset: "rock", x: 0, z: 0 }] },
-      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set/,
+      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set, well, bench, lantern, fence/,
     },
     {
       name: "case-mismatched asset",
       scene: { props: [{ asset: "Tree", x: 0, z: 0 }] },
-      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set/,
+      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set, well, bench, lantern, fence/,
     },
     {
       name: "non-string asset",
       scene: { props: [{ asset: 7, x: 0, z: 0 }] },
-      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set/,
+      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set, well, bench, lantern, fence/,
     },
     {
       name: "missing x",
@@ -404,10 +420,13 @@ test("CLI default demo worlds carry the specified props and matching collision",
   assert.deepEqual(worlds[0]!.scene.props, PLAZA_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[1]!.scene.props, GARDEN_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[0]!.collision, {
-    boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }],
-    circles: TREE_CIRCLES,
+    boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }, BENCH_BOX, FENCE_BOX],
+    circles: [...TREE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
-  assert.deepEqual(worlds[1]!.collision, { boxes: PILLAR_BOXES, circles: TREE_CIRCLES });
+  assert.deepEqual(worlds[1]!.collision, {
+    boxes: [...PILLAR_BOXES, BENCH_BOX, FENCE_BOX],
+    circles: [...TREE_CIRCLES, ...HOMESTEAD_CIRCLES],
+  });
 });
 
 test("examples/local.json demo worlds carry the specified props and matching collision", async () => {
@@ -416,10 +435,13 @@ test("examples/local.json demo worlds carry the specified props and matching col
   assert.deepEqual(worlds[0]!.scene.props, PLAZA_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[1]!.scene.props, GARDEN_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[0]!.collision, {
-    boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }],
-    circles: TREE_CIRCLES,
+    boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }, BENCH_BOX, FENCE_BOX],
+    circles: [...TREE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
-  assert.deepEqual(worlds[1]!.collision, { boxes: PILLAR_BOXES, circles: TREE_CIRCLES });
+  assert.deepEqual(worlds[1]!.collision, {
+    boxes: [...PILLAR_BOXES, BENCH_BOX, FENCE_BOX],
+    circles: [...TREE_CIRCLES, ...HOMESTEAD_CIRCLES],
+  });
 });
 
 async function openDemoHost(worlds: WorldDefinition[], label: string): Promise<{ base: string; scene: unknown[] }> {

@@ -36,7 +36,14 @@ const MAX_CAMERA_PITCH = 1.28;
 const MIN_CAMERA_RADIUS = 5;
 const MAX_CAMERA_RADIUS = 20;
 /** Baku-generated static scene GLBs the world lab can render; keep in sync with the host's supported scene assets. */
-const SCENE_ASSETS: Record<string, string> = { tree: "tree.glb", "cafe-set": "cafe-set.glb" };
+const SCENE_ASSETS: Record<string, string> = {
+  tree: "spike/tree.glb",
+  "cafe-set": "spike/cafe-set.glb",
+  well: "homestead/well.glb",
+  bench: "homestead/bench.glb",
+  lantern: "homestead/lantern.glb",
+  fence: "homestead/fence.glb",
+};
 const sceneAssetCache = new Map<string, Promise<ModelViewerPart[]>>();
 
 function loadSceneAsset(asset: string): Promise<ModelViewerPart[]> {
@@ -45,7 +52,7 @@ function loadSceneAsset(asset: string): Promise<ModelViewerPart[]> {
   let pending = sceneAssetCache.get(asset);
   if (!pending) {
     pending = (async () => {
-      const response = await fetch(`/world-assets/spike/${file}`, { cache: "no-store" });
+      const response = await fetch(`/world-assets/${file}`, { cache: "no-store" });
       if (!response.ok) throw new Error(`${file} HTTP ${response.status}`);
       return Scene.glb(await response.arrayBuffer());
     })();

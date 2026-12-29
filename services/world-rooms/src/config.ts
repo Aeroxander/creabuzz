@@ -34,7 +34,7 @@ export interface WorldCollisionDefinition {
 }
 
 /** Assets the reference client can render as decorative scene props. */
-export const SUPPORTED_SCENE_ASSETS = ["tree", "cafe-set"] as const;
+export const SUPPORTED_SCENE_ASSETS = ["tree", "cafe-set", "well", "bench", "lantern", "fence"] as const;
 
 /** One supported decorative scene asset name. */
 export type SceneAsset = (typeof SUPPORTED_SCENE_ASSETS)[number];

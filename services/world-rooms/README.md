@@ -32,11 +32,15 @@ NPCs, muted players and repeat attempts within 250 ms, and reports `invalid_talk
 line cursors cycle and wrap and are session-ephemeral (reset on reconnect). The CLI defaults and `examples/local.json`
 include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling` (30..90) schedule.
 
-Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`/`cafe-set`, at most 64,
-finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries fail startup). Props are purely visual:
-they are not signed, not persisted and do not derive collision — declare matching collision boxes/circles separately.
-`GET /worlds` exposes the resolved `scene` (host-local convenience), and the demo configs place a café at `(5.2,-2.8)`
-plus trees at `(-15,6)`/`(14,7)` in the plaza — with matching café box/tree circles — and the two trees in the garden.
+Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
+`bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
+fail startup). Props are purely visual: they are not signed, not persisted and do not derive collision — declare matching
+collision boxes/circles separately. `GET /worlds` exposes the resolved `scene` (host-local convenience). The demo configs
+place, in both worlds, trees at `(-15,6)`/`(14,7)`, a well at `(9.5,5)`, a bench at `(3.2,4)`, a lantern at `(1,8.2)` and
+three fence segments at `(3,8.6)`/`(5,8.6)`/`(7,8.6)`; the plaza adds the café at `(5.2,-2.8)` (garden keeps plots
+clear). Matching demo collision adds the café box (plaza), bench box, combined fence box, well/lantern circles and the
+two tree circles. The `well`/`bench`/`lantern`/`fence` GLBs come from the Baku-generated homestead pack
+(`scripts/world-assets/homestead/`, 4 GLBs, 2,274 tris, 149.6 KB; Khronos glTF-Validator clean).
 
 Beyond the kernel, the host has a **host-local private social layer** (`/social/*`, `social.json`): friend requests,
 directed blocks, invite-only/open groups (towns) with owner/moderator/member roles, and player reports. Reports use the

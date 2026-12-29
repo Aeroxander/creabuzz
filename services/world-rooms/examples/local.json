@@ -3,7 +3,10 @@
   "url": "http://localhost:4200",
   "dataDir": ".data/local",
   "allowLegacyMove": false,
-  "origins": ["http://localhost:3100", "http://127.0.0.1:3100"],
+  "origins": [
+    "http://localhost:3100",
+    "http://127.0.0.1:3100"
+  ],
   "worlds": [
     {
       "worldId": "plaza",
@@ -13,22 +16,140 @@
       "playerCapacity": 32,
       "collision": {
         "boxes": [
-          { "id": "pillar-nw", "minX": -12.25, "maxX": -11.75, "minZ": -12.25, "maxZ": -11.75 },
-          { "id": "pillar-ne", "minX": 11.75, "maxX": 12.25, "minZ": -12.25, "maxZ": -11.75 },
-          { "id": "pillar-sw", "minX": -12.25, "maxX": -11.75, "minZ": 11.75, "maxZ": 12.25 },
-          { "id": "pillar-se", "minX": 11.75, "maxX": 12.25, "minZ": 11.75, "maxZ": 12.25 },
-          { "id": "cafe", "minX": 1.76, "maxX": 8.98, "minZ": -5.42, "maxZ": -0.43 }
+          {
+            "id": "pillar-nw",
+            "minX": -12.25,
+            "maxX": -11.75,
+            "minZ": -12.25,
+            "maxZ": -11.75
+          },
+          {
+            "id": "pillar-ne",
+            "minX": 11.75,
+            "maxX": 12.25,
+            "minZ": -12.25,
+            "maxZ": -11.75
+          },
+          {
+            "id": "pillar-sw",
+            "minX": -12.25,
+            "maxX": -11.75,
+            "minZ": 11.75,
+            "maxZ": 12.25
+          },
+          {
+            "id": "pillar-se",
+            "minX": 11.75,
+            "maxX": 12.25,
+            "minZ": 11.75,
+            "maxZ": 12.25
+          },
+          {
+            "id": "cafe",
+            "minX": 1.76,
+            "maxX": 8.98,
+            "minZ": -5.42,
+            "maxZ": -0.43
+          },
+          {
+            "id": "bench",
+            "minX": 2.28,
+            "maxX": 4.12,
+            "minZ": 3.61,
+            "maxZ": 4.39
+          },
+          {
+            "id": "fence-east",
+            "minX": 2,
+            "maxX": 8,
+            "minZ": 8.48,
+            "maxZ": 8.72
+          }
         ],
         "circles": [
-          { "id": "tree-nw", "x": -15, "z": 6, "radius": 0.82 },
-          { "id": "tree-ne", "x": 14, "z": 7, "radius": 0.82 }
+          {
+            "id": "tree-nw",
+            "x": -15,
+            "z": 6,
+            "radius": 0.82
+          },
+          {
+            "id": "tree-ne",
+            "x": 14,
+            "z": 7,
+            "radius": 0.82
+          },
+          {
+            "id": "well",
+            "x": 9.5,
+            "z": 5,
+            "radius": 1.1
+          },
+          {
+            "id": "lantern",
+            "x": 1,
+            "z": 8.2,
+            "radius": 0.17
+          }
         ]
       },
       "scene": {
         "props": [
-          { "asset": "cafe-set", "x": 5.2, "z": -2.8, "yaw": 0, "scale": 1 },
-          { "asset": "tree", "x": -15, "z": 6, "scale": 1 },
-          { "asset": "tree", "x": 14, "z": 7, "scale": 1 }
+          {
+            "asset": "cafe-set",
+            "x": 5.2,
+            "z": -2.8,
+            "yaw": 0,
+            "scale": 1
+          },
+          {
+            "asset": "tree",
+            "x": -15,
+            "z": 6,
+            "scale": 1
+          },
+          {
+            "asset": "tree",
+            "x": 14,
+            "z": 7,
+            "scale": 1
+          },
+          {
+            "asset": "well",
+            "x": 9.5,
+            "z": 5,
+            "scale": 1
+          },
+          {
+            "asset": "bench",
+            "x": 3.2,
+            "z": 4,
+            "scale": 1
+          },
+          {
+            "asset": "lantern",
+            "x": 1,
+            "z": 8.2,
+            "scale": 1
+          },
+          {
+            "asset": "fence",
+            "x": 3,
+            "z": 8.6,
+            "scale": 1
+          },
+          {
+            "asset": "fence",
+            "x": 5,
+            "z": 8.6,
+            "scale": 1
+          },
+          {
+            "asset": "fence",
+            "x": 7,
+            "z": 8.6,
+            "scale": 1
+          }
         ]
       },
       "npcs": [
@@ -44,29 +165,64 @@
             "Whatever you grow there goes straight into your pocket."
           ],
           "route": [
-            { "x": -10, "z": -8 },
-            { "x": -10, "z": 8 },
-            { "x": -2, "z": 8 },
-            { "x": -2, "z": 0 },
-            { "x": -10, "z": 0 }
+            {
+              "x": -10,
+              "z": -8
+            },
+            {
+              "x": -10,
+              "z": 8
+            },
+            {
+              "x": -2,
+              "z": 8
+            },
+            {
+              "x": -2,
+              "z": 0
+            },
+            {
+              "x": -10,
+              "z": 0
+            }
           ],
           "schedule": [
             {
               "from": 0,
               "to": 30,
               "activity": "greeting",
-              "route": [{ "x": -2, "z": 0 }]
+              "route": [
+                {
+                  "x": -2,
+                  "z": 0
+                }
+              ]
             },
             {
               "from": 30,
               "to": 90,
               "activity": "patrolling",
               "route": [
-                { "x": -10, "z": -8 },
-                { "x": -10, "z": 8 },
-                { "x": -2, "z": 8 },
-                { "x": -2, "z": 0 },
-                { "x": -10, "z": 0 }
+                {
+                  "x": -10,
+                  "z": -8
+                },
+                {
+                  "x": -10,
+                  "z": 8
+                },
+                {
+                  "x": -2,
+                  "z": 8
+                },
+                {
+                  "x": -2,
+                  "z": 0
+                },
+                {
+                  "x": -10,
+                  "z": 0
+                }
               ]
             }
           ]
@@ -79,23 +235,131 @@
       "kind": "garden",
       "description": "Optional claims, plots and simple crops on the same protocol.",
       "playerCapacity": 32,
-      "garden": { "growSeconds": 20 },
+      "garden": {
+        "growSeconds": 20
+      },
       "collision": {
         "boxes": [
-          { "id": "pillar-nw", "minX": -12.25, "maxX": -11.75, "minZ": -12.25, "maxZ": -11.75 },
-          { "id": "pillar-ne", "minX": 11.75, "maxX": 12.25, "minZ": -12.25, "maxZ": -11.75 },
-          { "id": "pillar-sw", "minX": -12.25, "maxX": -11.75, "minZ": 11.75, "maxZ": 12.25 },
-          { "id": "pillar-se", "minX": 11.75, "maxX": 12.25, "minZ": 11.75, "maxZ": 12.25 }
+          {
+            "id": "pillar-nw",
+            "minX": -12.25,
+            "maxX": -11.75,
+            "minZ": -12.25,
+            "maxZ": -11.75
+          },
+          {
+            "id": "pillar-ne",
+            "minX": 11.75,
+            "maxX": 12.25,
+            "minZ": -12.25,
+            "maxZ": -11.75
+          },
+          {
+            "id": "pillar-sw",
+            "minX": -12.25,
+            "maxX": -11.75,
+            "minZ": 11.75,
+            "maxZ": 12.25
+          },
+          {
+            "id": "pillar-se",
+            "minX": 11.75,
+            "maxX": 12.25,
+            "minZ": 11.75,
+            "maxZ": 12.25
+          },
+          {
+            "id": "bench",
+            "minX": 2.28,
+            "maxX": 4.12,
+            "minZ": 3.61,
+            "maxZ": 4.39
+          },
+          {
+            "id": "fence-east",
+            "minX": 2,
+            "maxX": 8,
+            "minZ": 8.48,
+            "maxZ": 8.72
+          }
         ],
         "circles": [
-          { "id": "tree-nw", "x": -15, "z": 6, "radius": 0.82 },
-          { "id": "tree-ne", "x": 14, "z": 7, "radius": 0.82 }
+          {
+            "id": "tree-nw",
+            "x": -15,
+            "z": 6,
+            "radius": 0.82
+          },
+          {
+            "id": "tree-ne",
+            "x": 14,
+            "z": 7,
+            "radius": 0.82
+          },
+          {
+            "id": "well",
+            "x": 9.5,
+            "z": 5,
+            "radius": 1.1
+          },
+          {
+            "id": "lantern",
+            "x": 1,
+            "z": 8.2,
+            "radius": 0.17
+          }
         ]
       },
       "scene": {
         "props": [
-          { "asset": "tree", "x": -15, "z": 6, "scale": 1 },
-          { "asset": "tree", "x": 14, "z": 7, "scale": 1 }
+          {
+            "asset": "tree",
+            "x": -15,
+            "z": 6,
+            "scale": 1
+          },
+          {
+            "asset": "tree",
+            "x": 14,
+            "z": 7,
+            "scale": 1
+          },
+          {
+            "asset": "well",
+            "x": 9.5,
+            "z": 5,
+            "scale": 1
+          },
+          {
+            "asset": "bench",
+            "x": 3.2,
+            "z": 4,
+            "scale": 1
+          },
+          {
+            "asset": "lantern",
+            "x": 1,
+            "z": 8.2,
+            "scale": 1
+          },
+          {
+            "asset": "fence",
+            "x": 3,
+            "z": 8.6,
+            "scale": 1
+          },
+          {
+            "asset": "fence",
+            "x": 5,
+            "z": 8.6,
+            "scale": 1
+          },
+          {
+            "asset": "fence",
+            "x": 7,
+            "z": 8.6,
+            "scale": 1
+          }
         ]
       },
       "npcs": [
@@ -111,29 +375,64 @@
             "Whatever you grow there goes straight into your pocket."
           ],
           "route": [
-            { "x": -10, "z": -8 },
-            { "x": -10, "z": 8 },
-            { "x": -2, "z": 8 },
-            { "x": -2, "z": 0 },
-            { "x": -10, "z": 0 }
+            {
+              "x": -10,
+              "z": -8
+            },
+            {
+              "x": -10,
+              "z": 8
+            },
+            {
+              "x": -2,
+              "z": 8
+            },
+            {
+              "x": -2,
+              "z": 0
+            },
+            {
+              "x": -10,
+              "z": 0
+            }
           ],
           "schedule": [
             {
               "from": 0,
               "to": 30,
               "activity": "greeting",
-              "route": [{ "x": -2, "z": 0 }]
+              "route": [
+                {
+                  "x": -2,
+                  "z": 0
+                }
+              ]
             },
             {
               "from": 30,
               "to": 90,
               "activity": "patrolling",
               "route": [
-                { "x": -10, "z": -8 },
-                { "x": -10, "z": 8 },
-                { "x": -2, "z": 8 },
-                { "x": -2, "z": 0 },
-                { "x": -10, "z": 0 }
+                {
+                  "x": -10,
+                  "z": -8
+                },
+                {
+                  "x": -10,
+                  "z": 8
+                },
+                {
+                  "x": -2,
+                  "z": 8
+                },
+                {
+                  "x": -2,
+                  "z": 0
+                },
+                {
+                  "x": -10,
+                  "z": 0
+                }
               ]
             }
           ]

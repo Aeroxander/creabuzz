@@ -200,9 +200,9 @@ the host's `allowLegacyMove: true` for old clients/tests; its clamp/step/collisi
 using the layout advertised in `GET /worlds` (`collision`, `boundsHalfExtent`, `playerRadius`, `interactionRange`).
 Collision layout and interaction range are host config, not signed kernel data and not carried through portals;
 `/worlds` is a reference-host HTTP extension, not a protocol requirement. It may also carry host-local decorative
-`scene: { props: [{ asset, x, z, yaw, scale }] }` (supported assets `tree` and `cafe-set`, validated by the host, rendered
-by the reference client): scene is unsigned presentation only, is not part of `manifest.gameplay` or portal exports,
-and does not derive collision. A Garden `interact` command with optional
+`scene: { props: [{ asset, x, z, yaw, scale }] }` (supported assets `tree`, `cafe-set`, `well`, `bench`, `lantern`,
+`fence`, validated by the host and rendered by the reference client): scene is unsigned presentation only, is not part
+of `manifest.gameplay` or portal exports, and does not derive collision. A Garden `interact` command with optional
 `{ plotId, crop? }` lets the host pick the nearest plot within range and advance the next valid gardening step (crop
 selection at the plant step; default turnip); successful action commands broadcast a generic `player:action` event
 (`data: { from, action, plotId? }`), Garden events also carry `data.from`, and `world:interest.self.inventory` carries the
