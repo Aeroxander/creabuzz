@@ -254,10 +254,12 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   cleared the pest for free (energy 18, `readyAt` shifted +2.74 s, row clean, hint growing); the crop resumed to stage 3,
   harvest charged 1 energy and gave turnip ×1, and chat logged `pests appeared on plot-2`, `cleared pests on plot-2` and
   `turnip harvested (x1)`. Screenshot: [images/one-game-world-lab-pests.png](images/one-game-world-lab-pests.png);
-- **Tools:** worlds can define up to 8 optional tools (`{ id, name, effect, value, uses? }`; effects
+- **Tools:** worlds can define up to 8 optional tools (`{ id, name, effect, value, uses?, upgradeFrom?, upgradeCost? }`; effects
   `plantEnergyDiscount`, `waterEnergyDiscount`, `harvestEnergyDiscount`, `harvestBonus`; discounts >0..10000, harvest
-  bonus integer 1..10; optional `uses` integer 1..10000, omitted = unlimited).
-  Players own none initially and unlock tools only through quest rewards (`reward.tools`); ownership is stored per
+  bonus integer 1..10; optional `uses` integer 1..10000, omitted = unlimited; optional upgrade links need both
+  `upgradeFrom` naming another configured tool and `upgradeCost` integer 1..1e9, require world `coins`, allow one
+  upgrade per source and cannot cycle). Players own none initially and unlock tools through quest rewards
+  (`reward.tools`), barter trades or upgrades; ownership is stored per
   player in `StoredPlayer.tools`, deduplicated and host-local (never exported or portalled). Owned tools still in the
   world's config apply host-side to direct and `interact` actions: matching discounts sum and reduce the energy cost,
   clamped at 0 (the `not_enough_energy` check uses the reduced cost; energy disabled makes discounts moot), and
@@ -289,11 +291,25 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   full; a repeatable quest re-grant refills an owned tool (trade already-owned refusal unchanged). Raising `uses`
   keeps lower saved remaining, lowering clamps it, removing `uses` restores unlimited. `world:interest.self.tools[]`
   gains `uses` (max) and `usesLeft` (remaining) only for charge-limited tools; `/lab/world` labels them as e.g.
-  `Hoe (2/2)` in the stack line and equip buttons. The demo worlds define `hoe` (plant −1 energy), `watering-can`
-  (water −1 energy) and `sickle` (+1 harvest) without `uses` (unlimited) and stay in the default `stack` mode, where
+  `Hoe (2/2)` in the stack line and equip buttons. **Tool upgrades:** `upgradeTool { toolId }` (target id) validates
+  payload (`invalid_tool_upgrade`), session (`not_joined`), configured target (`unknown_tool`), configured upgrade
+  (`tool_not_upgradable`), target not already owned (`tool_already_owned`), source owned (`tool_upgrade_needs_source`)
+  and affordable coins (`tool_not_enough_coins`) before mutating. Success deducts `upgradeCost`, removes the source
+  tool and its charge entry, grants the target at full configured charges, switches an equip-mode player whose active
+  tool was the source to the target, emits `tool:upgraded` (`{ from, name, toolId, toolName, fromToolId, fromToolName,
+  cost, at }`; generic `player:action` also fires) and returns `{ toolId, toolName, fromToolId, cost }`; refusals
+  mutate nothing and emit nothing. `world:interest.self.toolUpgrades` lists `{ fromToolId, toToolId, name, cost }` in
+  config order only when upgrades are configured, and the Pocket shows a `world-lab-tool-upgrades` row with
+  `world-lab-tool-upgrade-<fromToolId>` buttons only for owned source tools. The demo worlds define the base `hoe`
+  (plant −1 energy), `watering-can` (water −1 energy) and `sickle` (+1 harvest) without `uses` (unlimited) and stay in the default `stack` mode, where
   Bram's errand grants the Hoe: the first planting costs 3 energy, the next after the hand-in costs 2. There is no
   general shop UI, starting tool or client-computed effect; tools can also be bought through NPC barter trades below
-  (including coin-priced trades when a world configures `coins`).
+  (including coin-priced trades when a world configures `coins`). The Garden additionally offers copper upgrades that
+  replace their base tools: `copper-hoe` (plant −2 energy, 60 coins from Hoe), `copper-watering-can` (water −2 energy,
+  80 coins from Watering Can) and `copper-sickle` (+2 harvest, 100 coins from Sickle); the Plaza keeps only the base
+  tools. A Chromium run verified the Pocket flow at 1400×1050 and 390×844: after acquiring a Hoe, the upgrade button
+  `Upgrade Hoe to Copper Hoe for 60 coins` appeared and clicking it moved coins 199 → 139, replaced the tool, removed
+  the button, and logged `upgraded Hoe to Copper Hoe for 60 coins`.
 - **Trading:** any talkable NPC may configure `trades` (1..8 barter offers `{ id, label, give: { items?, coins? }, receive:
   { items?, tools?, coins? }, stock? }`; bounded items/counts/labels, receive tools must name configured world tools,
   optional `give.coins`/`receive.coins` integers 1..1e9 only when the world configures `coins`, give requires items and/or
@@ -1254,15 +1270,15 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/game-mmorpg check
-pnpm --filter @creaton/game-mmorpg test        # 102 genre tests (config/runtime/garden/calendar/NPC rules)
+pnpm --filter @creaton/game-mmorpg test        # 105 genre tests (config/runtime/garden/calendar/tool upgrades/NPC rules)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 496 host integration tests (host + genre; 598 combined with game-mmorpg)
+pnpm --filter @creaton/world-rooms test        # 496 host integration tests (host + genre; 601 combined with game-mmorpg)
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 106 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper tests
-node scripts/test-unit.mjs     # the same 106 pure tests without the One binary (Node 24 + tsx + test-support shims)
+~/.local/bin/one test          # 110 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper tests
+node scripts/test-unit.mjs     # the same 110 pure tests without the One binary (Node 24 + tsx + test-support shims)
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

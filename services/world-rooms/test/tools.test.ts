@@ -85,6 +85,34 @@ const DEMO_TOOLS: ToolDefinition[] = [
   { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
 ];
 
+const DEMO_GARDEN_TOOLS: ToolDefinition[] = [
+  ...DEMO_TOOLS,
+  {
+    id: "copper-hoe",
+    name: "Copper Hoe",
+    effect: "plantEnergyDiscount",
+    value: 2,
+    upgradeFrom: "hoe",
+    upgradeCost: 60,
+  },
+  {
+    id: "copper-watering-can",
+    name: "Copper Watering Can",
+    effect: "waterEnergyDiscount",
+    value: 2,
+    upgradeFrom: "watering-can",
+    upgradeCost: 80,
+  },
+  {
+    id: "copper-sickle",
+    name: "Copper Sickle",
+    effect: "harvestBonus",
+    value: 2,
+    upgradeFrom: "sickle",
+    upgradeCost: 100,
+  },
+];
+
 const QUEST_POSE = { x: 0.5, z: 0.5 };
 
 function questTree(questId: string): NpcDialogueTreeDefinition {
@@ -2160,13 +2188,14 @@ test("soft exports and imports neither carry nor clear equippedTool in equip wor
 // Demo configs and flow
 // ---------------------------------------------------------------------------
 
-test("both demo configs configure the three tools and Bram's Hoe reward, and both worlds still open", async () => {
+test("both demo configs configure the base tools plus Garden copper upgrades and Bram's Hoe reward, and both worlds still open", async () => {
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", await readExampleWorlds()],
   ] as const) {
     for (const world of worlds) {
-      assert.deepEqual(world.tools, DEMO_TOOLS, `${label}/${world.worldId}: raw tools`);
+      const expectedTools = world.worldId === "garden" ? DEMO_GARDEN_TOOLS : DEMO_TOOLS;
+      assert.deepEqual(world.tools, expectedTools, `${label}/${world.worldId}: raw tools`);
       assert.equal(
         Object.hasOwn(world, "toolMode"),
         false,
@@ -2182,7 +2211,8 @@ test("both demo configs configure the three tools and Bram's Hoe reward, and bot
     }
     const resolved = resolveWorlds(worlds);
     for (const world of resolved) {
-      assert.deepEqual(world.tools, DEMO_TOOLS, `${label}/${world.worldId}: resolved tools`);
+      const expectedTools = world.worldId === "garden" ? DEMO_GARDEN_TOOLS : DEMO_TOOLS;
+      assert.deepEqual(world.tools, expectedTools, `${label}/${world.worldId}: resolved tools`);
       assert.equal(world.toolMode, "stack", `${label}/${world.worldId}: demo resolves to stack`);
       const bram = world.npcs.find((npc) => npc.id === "bram")!;
       assert.deepEqual(bram.quests?.[0]?.reward, {
@@ -2208,7 +2238,8 @@ test("both demo configs configure the three tools and Bram's Hoe reward, and bot
       assert.deepEqual([...host.runtimes.keys()].sort(), ["garden", "plaza"], `${label}: runtimes`);
       const body = (await (await fetch(`http://127.0.0.1:${port}/worlds`)).json()) as { worlds: any[] };
       for (const world of body.worlds) {
-        assert.deepEqual(world.tools, DEMO_TOOLS, `${label}/${world.worldId}: /worlds tools`);
+        const expectedTools = world.worldId === "garden" ? DEMO_GARDEN_TOOLS : DEMO_TOOLS;
+        assert.deepEqual(world.tools, expectedTools, `${label}/${world.worldId}: /worlds tools`);
         assert.equal(world.toolMode, "stack", `${label}/${world.worldId}: /worlds toolMode`);
         assert.equal(JSON.stringify(world.manifest).includes('"tools"'), false, `${label}/${world.worldId}: manifest`);
       }

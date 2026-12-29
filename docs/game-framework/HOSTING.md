@@ -381,14 +381,16 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   keep them. The host sends only this environment
   data: the reference client's HUD, overlays and 3D lighting (sun/sky/ambient and lantern glow) are presentation-only
   and add no wire fields, host state or gameplay effects.
-- `tools` defines **optional world tools** unlocked per player by quest rewards (no shop/starter tools this round).
+- `tools` defines **optional world tools** unlocked per player by quest rewards, barter trades or upgrades (the demo configures no free starter tools).
   Each entry has a trimmed unique `id` (1..32 chars), `name` (1..40 chars), `effect` one of `plantEnergyDiscount`,
   `waterEnergyDiscount`, `harvestEnergyDiscount` or `harvestBonus`, `value` (finite >0..10000 for discounts; integer
-  1..10 for `harvestBonus`) and optional `uses` (integer 1..10000; omitted = unlimited); 1..8 entries; malformed values
+  1..10 for `harvestBonus`), optional `uses` (integer 1..10000; omitted = unlimited) and optional upgrade links
+  `upgradeFrom` (another configured tool id) with `upgradeCost` (integer 1..1000000000; both required together and
+  only allowed when world `coins` is configured); 1..8 entries; malformed values
   fail startup with `world-host: tools for <worldId> ...` (invalid `uses` as `... [i].uses must be an integer between 1
-  and 10000`).
+  and 10000`; upgrade links fail on missing fields, unknown/self sources, a source used by two tools or a cycle).
   Quest rewards may list `tools: [id, ...]` (1..8 unique ids that must name configured tools; a tool can also be the
-  only reward); completing the quest grants those ids permanently to that player's `StoredPlayer.tools` (ordered,
+  only reward); completing the quest or barter trade, or running `upgradeTool`, grants those ids permanently to that player's `StoredPlayer.tools` (ordered,
   deduplicated, capped at 32, validated on load, persisted; **host-local**, never in soft exports/imports or portals).
   Owned tools still present in the world's config apply host-side to direct and `interact` Garden actions: matching
   energy discounts sum and reduce the action's energy cost (clamped at 0; the `not_enough_energy` check uses the
@@ -419,13 +421,29 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   is owned. `/lab/world` shows the plain `Tools: <names>` line (`world-lab-tools`) in stack mode and clickable
   `world-lab-tool-<id>` buttons with `aria-pressed` when `equippedTool` is non-null; clicking sends
   `equipTool { toolId }` and refusals appear in `world-lab-command-error`. The CLI demo and `examples/local.json`
-  define `hoe` (plantEnergyDiscount 1), `watering-can` (waterEnergyDiscount 1) and `sickle` (harvestBonus 1) in both
-  worlds without `toolMode` (so `stack`) and without `uses` (unlimited), and Bram's errand rewards 2 carrots plus the
-  Hoe. A browser run of an
+  define the base `hoe` (plantEnergyDiscount 1), `watering-can` (waterEnergyDiscount 1) and `sickle` (harvestBonus 1)
+  in both worlds without `toolMode` (so `stack`) and without `uses` (unlimited); the Garden additionally defines
+  `copper-hoe` (plantEnergyDiscount 2, upgradeFrom hoe, 60 coins), `copper-watering-can` (waterEnergyDiscount 2,
+  upgradeFrom watering-can, 80 coins) and `copper-sickle` (harvestBonus 2, upgradeFrom sickle, 100 coins), while the
+  Plaza keeps only the base tools. Bram's errand rewards 2 carrots plus the Hoe. A browser run of an
   equip-mode Garden (tools granted by a one-turnip trade) confirmed: no tools 3/2/1 yielding 1; Hoe equipped 2/2/1
   yielding 1; Watering Can equipped 3/1/1 yielding 1; Sickle equipped 3/2/1 yielding 2; HUD buttons switched
   `equippedTool` with `aria-pressed`, and after a real host restart the Sickle/energy 8/4 turnips persisted with the
   Sickle button still pressed.
+  **Tool upgrades:** the host-local `upgradeTool { toolId }` command names the target tool. Checks run in order:
+  payload (`invalid_tool_upgrade`), session (`not_joined`), configured target (`unknown_tool`), configured upgrade
+  (`tool_not_upgradable`), target already owned (`tool_already_owned`), source owned (`tool_upgrade_needs_source`),
+  and affordable coins (`tool_not_enough_coins`); extra fields are ignored and there is no range/cooldown/mute gate.
+  On success the host deducts `upgradeCost`, removes the source tool and its `toolUses` entry, grants the target and
+  initializes charge-limited targets to full, switches an equip-mode player whose active tool was the source to the
+  target, emits `tool:upgraded` (`{ from, name, toolId, toolName, fromToolId, fromToolName, cost, at }`; generic
+  `player:action` also fires) and returns `{ toolId, toolName, fromToolId, cost }`; refusals change nothing and emit
+  nothing. `/worlds.tools` includes the resolved upgrade fields, and `world:interest.self.toolUpgrades` lists
+  `{ fromToolId, toToolId, name, cost }` in config order only in worlds that configure upgrades. `/lab/world` renders
+  a `world-lab-tool-upgrades` row with `world-lab-tool-upgrade-<fromToolId>` buttons only for owned source tools, and
+  logs the event as `upgraded Hoe to Copper Hoe for 60 coins`. A Chromium run on an upgrade-configured Garden at
+  1400×1050 and 390×844 bought a Hoe, saw `Upgrade Hoe to Copper Hoe for 60 coins`, upgraded (coins 199 → 139), got
+  `Tools: Copper Hoe`, lost the upgrade button, logged the event, and had no page scroll.
   **Tool durability:** a tool with `uses` has a maximum charge count; remaining charges live per player in the host-local
   `StoredPlayer.toolUses` map (`toolId → integer 0..10000`; optional so old saves load, validated on load, persisted,
   never carried or cleared by soft exports/imports or portals). A configured tool with no saved entry starts at full
@@ -761,7 +779,9 @@ the source manifest from trust, verifies the export
   value: non-negative integer ≤1e15 }`; all are optional so old saves load unchanged, and none enter soft exports,
   imports, manifests or portals. Interest `self.shipment` is present only for shipping-enabled calendar Gardens.
 - Tools: optional; 1..8 entries, ids ≤32 chars, names ≤40 chars, effect in the four supported values, discount value
-  >0..10000, harvestBonus integer 1..10, optional `uses` integer 1..10000; optional `toolMode` `"stack"` (default) or
+  >0..10000, harvestBonus integer 1..10, optional `uses` integer 1..10000, optional `upgradeFrom` (another configured
+  tool id) with `upgradeCost` integer 1..1000000000 (both together, only with world `coins`, one upgrade per source, no
+  cycles); optional `toolMode` `"stack"` (default) or
   `"equip"` (requires tools); quest `reward.tools` 1..8 unique ids naming configured tools; owned tools, optional
   `equippedTool` and per-tool remaining charges `toolUses` (validated 0..10000) persist in the player save and never
   appear in soft exports or portals; `equipTool` is validated host-side (unknown/unowned/stack rejected) and switchable
@@ -1384,8 +1404,8 @@ travel** panel set the target host to `http://127.0.0.1:4211`, choose **Find wor
 click **Travel**. The lab signs the auth proofs, export, consent and ticket flow for you.
 
 The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
-`test/federation.test.ts`; the host suite is 496 integration tests, plus 102 genre tests in
-`pnpm --filter @creaton/game-mmorpg test`, 598 combined). It starts two CLI processes with temporary data dirs and verifies:
+`test/federation.test.ts`; the host suite is 496 integration tests, plus 105 genre tests in
+`pnpm --filter @creaton/game-mmorpg test`, 601 combined). It starts two CLI processes with temporary data dirs and verifies:
 
 1. both hosts sign different manifests with the same ruleset hash;
 2. a player joins A's Plaza with a signed join proof, and A exports signed soft state with an export proof;

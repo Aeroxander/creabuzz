@@ -33,7 +33,7 @@ screens of the old app are intentionally left out.
 - `@colyseus/sdk` for matchmaking/room joins
 - Existing Godot Web export in an iframe, unchanged
 - `src/ui`, `src/app`, `src/lib` and the selected feature screens are ported from `app/src` and keep the same Tailwind classes and design tokens (`src/styles/app.css` + `retro.css`). A small TanStack Router shim lives in `compat/tanstack-router.tsx`.
-- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join, shared-calendar/shipment parsing and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (23 components in 20 files); the container dropped from 4,132 to 2,403 lines after the HUD split, then grew to 2,549 with the shared-calendar, tilling and shipping wiring.
+- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join, shared-calendar/shipment/tool-upgrade parsing and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (23 components in 20 files); the container dropped from 4,132 to 2,403 lines after the HUD split, then grew to 2,594 with the shared-calendar, tilling, shipping and tool-upgrade wiring.
 
 ## Why some features were left out
 
@@ -60,14 +60,14 @@ cd gameweb
 bun install
 one check
 one test
-node scripts/test-unit.mjs   # portable 106-test run without the One binary (Node 24 + installed tsx)
+node scripts/test-unit.mjs   # portable 110-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
 
 The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
-`pnpm test:unit`) runs the same 15 pure helper files without One, using `test-support/` shims for `one/test` and the
-Node 24 test runner. It needs no `one` binary on PATH, and covers all 106 unit tests; keep using `one test` for
+`pnpm test:unit`) runs the same 16 pure helper files without One, using `test-support/` shims for `one/test` and the
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 110 unit tests; keep using `one test` for
 One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
@@ -150,7 +150,8 @@ The screen is a **game HUD**, not a column of lab cards. One of two trees mounts
   and coordinates), Host NPCs (`world-lab-npcs`, activity and needs rows) and the no-claims note for non-Garden worlds.
   On mobile a **Nearby** pill in the top bar opens the same card.
 - **Bottom-left** — **Pocket** (`world-lab-pocket`): item counts (`world-lab-inventory`), energy bar + full readout
-  (`world-lab-energy`), tools/equipped buttons (`world-lab-tools`), coins when configured (`world-lab-coins`) and, in
+  (`world-lab-energy`), tools/equipped buttons (`world-lab-tools`), tool upgrade buttons (`world-lab-tool-upgrades`),
+  coins when configured (`world-lab-coins`) and, in
   Garden worlds, the Seed selector (`world-lab-seed`).
 - **Bottom-centre** — the interaction-hint chip (`world-lab-interact-hint`) above a contextual card: in Garden worlds a
   **Garden** card with plot chips (`world-lab-plots`, `world-lab-plot-<id>`, `world-lab-plot-button-<id>`) and
@@ -263,7 +264,12 @@ The page:
   `usesLeft`) are labelled e.g. `Hoe (2/2)` in the stack line and equip buttons, and `Hoe (0/2)` once exhausted. The
   debug hook exposes `tools` (`{ id, name, effect, value, uses?, usesLeft? }[]`) and `equippedTool` (`string | null`).
   Tools are unlocked by completing host quests (Bram's errand in the demo grants the Hoe) or by bartering at a merchant
-  (Pip sells the Watering Can/Sickle); the HUD is hidden until a tool is owned or when the host omits tools, and the
+  (Pip sells the Watering Can/Sickle) or by upgrading. When `world:interest.self.toolUpgrades` is present, the Pocket
+  adds a `world-lab-tool-upgrades` row with one `world-lab-tool-upgrade-<fromToolId>` button per owned source tool
+  (for example `Upgrade Hoe to Copper Hoe for 60 coins`; accessible label is the same), calling
+  `upgradeTool { toolId: toToolId }`. The host consumes the source tool, grants the upgraded tool and deducts coins;
+  the row disappears once no owned tool has an offer, and `tool:upgraded` logs `upgraded Hoe to Copper Hoe for 60
+  coins`. The debug hook exposes `toolUpgrades`. The HUD is hidden until a tool is owned or when the host omits tools, and the
   client never computes costs, bonuses, charges or ownership — discounts/harvest bonuses and charge consumption apply
   host-side (the demo tools are unlimited);
 - shows **Trades** in the bottom-centre action card when the focused talkable NPC advertises `trades` in `world:interest.npcs` (`world-lab-trades`,
@@ -857,7 +863,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (106 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper and 6 shared-calendar helper tests), the portable `node scripts/test-unit.mjs` (same 106 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (110 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper and 4 tool-upgrade helper tests), the portable `node scripts/test-unit.mjs` (same 110 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.

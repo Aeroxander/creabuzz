@@ -198,6 +198,18 @@ export interface ToolView {
   usesLeft?: number;
 }
 
+/** One configured tool upgrade offer from `world:interest.self.toolUpgrades` (present only when the world configures upgrades). */
+export interface ToolUpgradeView {
+  /** Owned tool id consumed by the upgrade. */
+  fromToolId: string;
+  /** Tool id granted by the upgrade. */
+  toToolId: string;
+  /** Display name of the upgraded tool. */
+  name: string;
+  /** Coins charged for the upgrade. */
+  cost: number;
+}
+
 /** One per-player quest entry from `world:interest.self.quests` (present only when the host defines quests). */
 export interface QuestView {
   npcId: string;
@@ -291,6 +303,8 @@ export interface InterestPayload {
     coins?: number;
     quests?: QuestView[];
     tools?: ToolView[];
+    /** Upgrade offers for owned tools; present only when the world configures tool upgrades. */
+    toolUpgrades?: ToolUpgradeView[];
     /** Equip-mode active tool id; null in stack-mode worlds or when none is owned. */
     equippedTool?: string | null;
     /** Pending shipping bin contents; sent in calendar Gardens that configure shipping. */

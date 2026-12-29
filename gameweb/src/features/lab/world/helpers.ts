@@ -10,6 +10,7 @@ import type {
   SeasonView,
   SeedCrop,
   TimeOfDayView,
+  ToolUpgradeView,
   ToolView,
   WorldInfo,
 } from "./types";
@@ -34,6 +35,35 @@ export function toolHudLabel(tool: ToolView): string {
   return typeof tool.uses === "number" && typeof tool.usesLeft === "number"
     ? `${tool.name} (${tool.usesLeft}/${tool.uses})`
     : tool.name;
+}
+
+/** Accessible label for a tool upgrade offer, e.g. "Upgrade Hoe to Copper Hoe for 60 coins". */
+export function toolUpgradeLabel(fromToolName: string, upgrade: ToolUpgradeView): string {
+  return `Upgrade ${fromToolName} to ${upgrade.name} for ${upgrade.cost} coins`;
+}
+
+export interface OwnedToolUpgrade {
+  /** The owned tool consumed by the upgrade. */
+  tool: ToolView;
+  /** The matching host offer that upgrades it. */
+  upgrade: ToolUpgradeView;
+}
+
+/**
+ * Upgrade offers whose source tool the player owns, in owned-tool order. Only the first offer per
+ * source is used, so each owned tool shows at most one button and its test id stays unique.
+ */
+export function ownedToolUpgrades(tools: ToolView[], offers: ToolUpgradeView[]): OwnedToolUpgrade[] {
+  const bySource = new Map<string, ToolUpgradeView>();
+  for (const offer of offers) {
+    if (!bySource.has(offer.fromToolId)) bySource.set(offer.fromToolId, offer);
+  }
+  const matched: OwnedToolUpgrade[] = [];
+  for (const tool of tools) {
+    const upgrade = bySource.get(tool.id);
+    if (upgrade) matched.push({ tool, upgrade });
+  }
+  return matched;
 }
 
 export function shortKey(pubkey: string | undefined | null): string {
@@ -200,6 +230,14 @@ export function describeEvent(event: any): ChatLine | null {
       kind: "event",
       who: data.name || shortKey(data.from),
       text: `rested at the ${data.spotName || "bench"}`,
+    };
+  }
+  if (event?.type === "tool:upgraded") {
+    return {
+      id,
+      kind: "event",
+      who: data.name || shortKey(data.from),
+      text: `upgraded ${data.fromToolName} to ${data.toolName} for ${data.cost} coins`,
     };
   }
   if (event?.type === "quest") {

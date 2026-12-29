@@ -1,4 +1,10 @@
-import { hourLabel, seedOptionsFor, toolHudLabel } from "./helpers";
+import {
+  hourLabel,
+  ownedToolUpgrades,
+  seedOptionsFor,
+  toolHudLabel,
+  toolUpgradeLabel,
+} from "./helpers";
 import { CARD_CLASS } from "./styles";
 import {
   SEED_CROPS,
@@ -6,6 +12,7 @@ import {
   type SeedCrop,
   type SendAction,
   type ShipmentView,
+  type ToolUpgradeView,
   type ToolView,
   type WorldInfo,
 } from "./types";
@@ -17,6 +24,7 @@ export function PocketPanel({
   selfInventory,
   selfEnergy,
   selfTools,
+  selfToolUpgrades = [],
   equippedTool,
   seed,
   onSeedChange,
@@ -29,6 +37,8 @@ export function PocketPanel({
   selfInventory: Record<string, number>;
   selfEnergy: { current: number; max: number } | null;
   selfTools: ToolView[];
+  /** Host-configured upgrade offers; only offers for owned source tools render. */
+  selfToolUpgrades?: ToolUpgradeView[];
   equippedTool: string | null;
   seed: SeedCrop;
   onSeedChange: (seed: SeedCrop) => void;
@@ -39,6 +49,7 @@ export function PocketPanel({
   const cropTable = activeWorld?.cropTable;
   const calendarMode = Boolean(activeWorld?.calendar && cropTable);
   const seedOptions = seedOptionsFor(activeWorld);
+  const ownedUpgrades = ownedToolUpgrades(selfTools, selfToolUpgrades);
   const selectedSeed = seedOptions.some((option) => option.id === seed) ? seed : (seedOptions[0]?.id ?? seed);
   const seedInventoryText = calendarMode
     ? `Pocket: ${seedOptions
@@ -169,6 +180,30 @@ export function PocketPanel({
             Tools: {selfTools.map(toolHudLabel).join(" · ")}
           </p>
         )
+      ) : null}
+      {ownedUpgrades.length > 0 ? (
+        <div
+          aria-label="Tool upgrades"
+          className="mt-2 flex flex-wrap gap-1.5"
+          data-testid="world-lab-tool-upgrades"
+          role="group"
+        >
+          {ownedUpgrades.map(({ tool, upgrade }) => {
+            const label = toolUpgradeLabel(tool.name, upgrade);
+            return (
+              <button
+                aria-label={label}
+                className="rounded-full border border-mint-ink/40 bg-mint-ink/10 px-2.5 py-1 text-2xs font-semibold text-mint-ink transition hover:bg-mint-ink/20 focus-visible:outline-2 focus-visible:outline-mint-ink"
+                data-testid={`world-lab-tool-upgrade-${upgrade.fromToolId}`}
+                key={upgrade.fromToolId}
+                onClick={() => onAction("upgradeTool", { toolId: upgrade.toToolId })}
+                type="button"
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
       ) : null}
       {activeWorld?.kind === "garden" ? (
         <label

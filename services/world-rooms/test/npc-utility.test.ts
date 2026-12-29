@@ -3744,7 +3744,12 @@ test("both demo worlds open, Tilly starts resting and cycles rest to stroll to t
           { id: "carrot-for-turnip", label: "Carrot (1 turnip)", remaining: 2 },
         ]);
         assert.deepEqual(runtime.world.npcs.find((npc) => npc.id === "bram")!.quests?.map((quest) => quest.id), ["turnip-errand"]);
-        assert.deepEqual(runtime.world.tools?.map((tool) => tool.id), ["hoe", "watering-can", "sickle"]);
+        assert.deepEqual(
+          runtime.world.tools?.map((tool) => tool.id),
+          world.worldId === "garden"
+            ? ["hoe", "watering-can", "sickle", "copper-hoe", "copper-watering-can", "copper-sickle"]
+            : ["hoe", "watering-can", "sickle"],
+        );
         assert.equal(view("tilly").talkable, true, `${label}/${world.worldId}: Tilly is talkable`);
       } finally {
         await runtime.dispose();

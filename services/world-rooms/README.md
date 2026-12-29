@@ -39,14 +39,15 @@ The host is a **local reference, not production**. See
 
 ```sh
 pnpm --filter @creaton/game-mmorpg check   # genre layer
-pnpm --filter @creaton/game-mmorpg test    # 102 tests
+pnpm --filter @creaton/game-mmorpg test    # 105 tests
 pnpm --filter @creaton/world-rooms check   # host transports
 pnpm --filter @creaton/world-rooms test    # 496 tests (host integration, real Colyseus/HTTP/social/federation)
 ```
 
 The previous 586-test `world-rooms` suite was split without losing coverage: the original 90 pure package tests moved
 to `packages/game-mmorpg/test`, while the 496 integration tests that need the host, example config, moderation or
-social code stay here. The shared-calendar slice adds 12 package tests, so the current total is **598** (102 + 496).
+social code stay here. The shared-calendar slice adds 12 package tests and the tool-upgrade slice adds 3 more, so the
+current total is **601** (105 + 496).
 
 ## Boundary (what is deliberately not generic yet)
 

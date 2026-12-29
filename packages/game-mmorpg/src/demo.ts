@@ -206,14 +206,49 @@ const DEMO_GARDEN_SHIPPING: NonNullable<GardenWorldOptions["shipping"]> = {
 };
 
 /**
- * Host-local demo tools shared by both worlds. Their effects only apply in the
- * Garden: the Hoe shaves one energy off tilling and planting, the Watering Can
- * one off watering, and the Sickle adds one bonus item to every harvest.
+ * Host-local base demo tools shared by both worlds. Their effects only apply
+ * in the Garden: the Hoe shaves one energy off tilling and planting, the
+ * Watering Can one off watering, and the Sickle adds one bonus item to every
+ * harvest.
  */
 const DEMO_TOOLS: ToolDefinition[] = [
   { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1 },
   { id: "watering-can", name: "Watering Can", effect: "waterEnergyDiscount", value: 1 },
   { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
+];
+
+/**
+ * Garden-only tool progression. Each copper tool replaces its base tool for
+ * coins through `upgradeTool`, doubling its effect: two energy off tilling and
+ * planting, two off watering, or two bonus harvest items. The Plaza keeps the
+ * base tools because it has no Garden to use them in.
+ */
+const DEMO_GARDEN_TOOLS: ToolDefinition[] = [
+  ...DEMO_TOOLS,
+  {
+    id: "copper-hoe",
+    name: "Copper Hoe",
+    effect: "plantEnergyDiscount",
+    value: 2,
+    upgradeFrom: "hoe",
+    upgradeCost: 60,
+  },
+  {
+    id: "copper-watering-can",
+    name: "Copper Watering Can",
+    effect: "waterEnergyDiscount",
+    value: 2,
+    upgradeFrom: "watering-can",
+    upgradeCost: 80,
+  },
+  {
+    id: "copper-sickle",
+    name: "Copper Sickle",
+    effect: "harvestBonus",
+    value: 2,
+    upgradeFrom: "sickle",
+    upgradeCost: 100,
+  },
 ];
 
 const DEMO_PLAZA_COLLISION: DemoCollision = {
@@ -531,7 +566,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     collision: DEMO_GARDEN_COLLISION,
     scene: DEMO_GARDEN_SCENE,
     restSpots: DEMO_GARDEN_REST_SPOTS,
-    tools: DEMO_TOOLS,
+    tools: DEMO_GARDEN_TOOLS,
     coins: { starting: 30 },
     filterDialogueChoices: true,
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],

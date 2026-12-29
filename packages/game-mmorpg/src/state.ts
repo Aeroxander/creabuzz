@@ -832,6 +832,32 @@ export function grantStoredTools(player: StoredPlayer, toolIds: readonly string[
 }
 
 /**
+ * Remove owned tools from one player and drop their remaining-charge entries.
+ * Removing the last tool deletes `tools`, and removing the last charge entry
+ * deletes `toolUses`, so an upgrade back to a tool-free state keeps the old
+ * save shape. Unknown ids are ignored. Callers that track an active tool must
+ * re-resolve `equippedTool` themselves.
+ */
+export function removeStoredTools(player: StoredPlayer, toolIds: readonly string[]): void {
+  if (toolIds.length === 0) return;
+  const removed = new Set(toolIds);
+  if (player.tools !== undefined) {
+    const remaining = player.tools.filter((toolId) => !removed.has(toolId));
+    if (remaining.length === 0) {
+      delete player.tools;
+    } else {
+      player.tools = remaining;
+    }
+  }
+  if (player.toolUses !== undefined) {
+    for (const toolId of removed) {
+      if (Object.hasOwn(player.toolUses, toolId)) delete player.toolUses[toolId];
+    }
+    if (Object.keys(player.toolUses).length === 0) delete player.toolUses;
+  }
+}
+
+/**
  * Remaining charges for one configured tool, or `undefined` when the tool is
  * unlimited. A configured tool starts full when the player has no saved entry;
  * a saved entry is read as an own property and clamped into 0..`uses` so

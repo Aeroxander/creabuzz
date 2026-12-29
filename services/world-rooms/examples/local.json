@@ -1562,6 +1562,30 @@
           "name": "Sickle",
           "effect": "harvestBonus",
           "value": 1
+        },
+        {
+          "id": "copper-hoe",
+          "name": "Copper Hoe",
+          "effect": "plantEnergyDiscount",
+          "value": 2,
+          "upgradeFrom": "hoe",
+          "upgradeCost": 60
+        },
+        {
+          "id": "copper-watering-can",
+          "name": "Copper Watering Can",
+          "effect": "waterEnergyDiscount",
+          "value": 2,
+          "upgradeFrom": "watering-can",
+          "upgradeCost": 80
+        },
+        {
+          "id": "copper-sickle",
+          "name": "Copper Sickle",
+          "effect": "harvestBonus",
+          "value": 2,
+          "upgradeFrom": "sickle",
+          "upgradeCost": 100
         }
       ],
       "coins": {

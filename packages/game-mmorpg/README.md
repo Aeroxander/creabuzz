@@ -23,7 +23,7 @@ runtime/tick model (deterministic rollback for racing, high-rate simulated input
 | [`src/calendar.ts`](src/calendar.ts) | Pure shared-calendar helpers: date/weekday/year math, per-day deterministic weather, crop stage progress, calendar and environment views, shipping cutoff |
 | [`src/environment.ts`](src/environment.ts) | Day/night and weather clock helpers |
 | [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five NPCs, seed trades, daily farm calendar, nature/homestead scenes, collision, environment) |
-| `test/` | 102 tests for config, runtime, garden, shared calendar, NPC rules, walk/spawn and quest chains; the other 496 integration tests live in `services/world-rooms/test` |
+| `test/` | 105 tests for config, runtime, garden, shared calendar, tool upgrades, NPC rules, walk/spawn and quest chains; the other 496 integration tests live in `services/world-rooms/test` |
 
 Two small worlds share the same protocol/client:
 
@@ -369,16 +369,19 @@ pests at ~2.1 s (stage 1, `readyAt` unchanged, row `turnip stage 1 · pests`, hi
 stage was still 1; E cleared them for free (energy 18, `readyAt` shifted +2.74 s), growth resumed to stage 3, harvest
 charged 1 energy and gave turnip ×1, and chat logged appearance/clear/harvest.
 
-Worlds can also configure **tools** (`tools`: 1..8 entries `{ id, name, effect, value, uses? }`; unique trimmed `id` ≤32 chars,
+Worlds can also configure **tools** (`tools`: 1..8 entries `{ id, name, effect, value, uses?, upgradeFrom?, upgradeCost? }`; unique trimmed `id` ≤32 chars,
 `name` ≤40 chars; `effect` one of `plantEnergyDiscount`, `waterEnergyDiscount`, `harvestEnergyDiscount`,
 `harvestBonus`; discount `value` finite >0..10000; harvestBonus integer 1..10; optional `uses` integer 1..10000 (omitted =
 unlimited); malformed values fail startup with `world-host: tools for <worldId> ...`, invalid uses as
-`world-host: tools for <worldId>[i].uses must be an integer between 1 and 10000`). Optional world-level `toolMode` is `"stack"` (default) or `"equip"` (exact
+`world-host: tools for <worldId>[i].uses must be an integer between 1 and 10000`). Optional upgrade links must set both
+`upgradeFrom` (another configured tool id) and `upgradeCost` (integer 1..1000000000), require world `coins`, allow at
+most one upgrade per source and cannot cycle; failures use `world-host: tools for <worldId> ...`. Optional world-level
+`toolMode` is `"stack"` (default) or `"equip"` (exact
 strings only; invalid fails `world-host: tools for <worldId> toolMode must be "stack" or "equip"`, and setting it
 without tools fails `... toolMode requires configured tools`). Tools are world-level (both plaza and garden can declare
-them) but only affect Garden actions. Ownership is granted only by quest rewards: `reward.tools` (1..8 unique ids
+them) but only affect Garden actions. Ownership is granted by quest rewards: `reward.tools` (1..8 unique ids
 naming configured tools; a tool can be the only reward; lint errors under `world-host: npc "<id>" quests[i].reward.tools
-...`) or barter `receive.tools`, and they are added to `StoredPlayer.tools` on success (deduped, capped at 32, validated
+...`), barter `receive.tools`, or a tool upgrade, and they are added to `StoredPlayer.tools` on success (deduped, capped at 32, validated
 on load, persisted and host-local; never exported/imported/portalled). In `stack` mode owned tools still present in
 config apply host-side to direct and `interact` actions cumulatively: matching energy discounts sum and reduce the
 charged cost (clamped at 0, `not_enough_energy` uses the reduced cost), and `harvestBonus` sums into `inventory + 1 +
@@ -403,14 +406,31 @@ once. Exhausted tools stay owned but give no effect (an exhausted equipped tool 
 effect). Quest/trade tool grants initialize charge-limited tools to full; a repeatable quest re-grant refills an owned
 tool (trade ownership refusal unchanged). Raising `uses` keeps lower saved remaining, lowering clamps it, removing
 `uses` restores unlimited.
-`/worlds.tools` exposes the resolved config (including `uses` only for configured tools) or null and `/worlds.toolMode` reports the mode when tools exist;
+**Tool upgrades:** a tool with `upgradeFrom` and `upgradeCost` is a higher tier of its source tool. The host-local
+`upgradeTool { toolId }` command names the target tool and validates, in order: payload (`invalid_tool_upgrade`),
+session (`not_joined`), configured target (`unknown_tool`), upgradability (`tool_not_upgradable`), target not already
+owned (`tool_already_owned`), source owned (`tool_upgrade_needs_source`), and affordable cost (`tool_not_enough_coins`).
+It ignores extra fields, has no range/cooldown/mute gate, and is all-or-nothing. On success it deducts the coin cost,
+removes the source tool and its charge entry, grants the target at full configured charges, switches an equip-mode
+player whose active tool was the source to the target, emits `tool:upgraded` (`{ from, name, toolId, toolName,
+fromToolId, fromToolName, cost, at }`; generic `player:action` also fires) and returns `{ toolId, toolName,
+fromToolId, cost }`. Refused upgrades mutate nothing and emit no events. `world:interest.self.toolUpgrades` lists
+`{ fromToolId, toToolId, name, cost }` in tool config order, present only in worlds that configure upgrades, so
+ordinary tool worlds keep their prior self shape.
+`/worlds.tools` exposes the resolved config (including `uses` for configured tools and `upgradeFrom`/`upgradeCost` when
+present) or null and `/worlds.toolMode` reports the mode when tools exist;
 `world:interest.self.tools` is present only when tools are configured (empty `[]` until unlocked) and lists owned
 tools in config order as `{ id, name, effect, value }`, plus `uses`/`usesLeft` only for charge-limited tools;
 `world:interest.self.equippedTool` is present whenever tools are configured (active id in equip mode, `null` in stack
 mode or when none is owned). `/lab/world` shows `Tools: <names>` text in stack mode and clickable
 `world-lab-tool-<id>` buttons with `aria-pressed` when `equippedTool` is non-null, labelling charge-limited tools as
-e.g. `Hoe (2/2)` (and `Hoe (0/2)` when exhausted). Demo worlds define hoe/watering-can/sickle without `uses` (unlimited)
-and stay in `stack` mode; Bram's errand rewards 2 carrots + the Hoe. A browser run verified no tools/HUD at join,
+e.g. `Hoe (2/2)` (and `Hoe (0/2)` when exhausted). The `/lab/world` Pocket adds a `world-lab-tool-upgrades` row with
+`world-lab-tool-upgrade-<sourceId>` buttons (for example `Upgrade Hoe to Copper Hoe for 60 coins`) only for owned
+source tools, and logs `tool:upgraded` as `upgraded Hoe to Copper Hoe for 60 coins`. Demo worlds define the base
+hoe/watering-can/sickle without `uses` (unlimited) and stay in `stack` mode; the Garden additionally defines
+`copper-hoe` (plantEnergyDiscount 2, from hoe, 60 coins), `copper-watering-can` (waterEnergyDiscount 2, from
+watering-can, 80 coins) and `copper-sickle` (harvestBonus 2, from sickle, 100 coins), while the Plaza keeps only the
+base tools because it has no Garden. Bram's errand rewards 2 carrots + the Hoe. A browser run verified no tools/HUD at join,
 first-loop costs 3/2/1, the hand-in granting `Hoe` (`Tools: Hoe`), and the next planting costing 2 while water/harvest
 stayed 2/1; a no-tools host had null `/worlds.tools`, empty `tools` and no HUD. An equip-mode browser run (one-turnip
 trade granting all three tools) saw buttons and `equippedTool: "hoe"` after the trade, then loops with Hoe **2/2/1**
@@ -420,6 +440,10 @@ active with tools, energy 8 and 4 turnips persisted. A tool-durability browser r
 **2/1/1** yielding 2 with charges `(1/2)(1/2)(0/1)`, loop 2 **2/1/1** yielding 1 with all charges 0, loop 3 **3/2/1**
 yielding 1; the save held `toolUses = {hoe:0, watering-can:0, sickle:0}`, and after a real restart the HUD stayed at
 zeros with energy 40 and turnip ×4 persisted.
+An isolated upgrade-configured Garden (200 starting coins and a test trade granting the Hoe) was exercised in Chromium
+at 1400×1050 and 390×844: owning the Hoe revealed `Upgrade Hoe to Copper Hoe for 60 coins`; clicking it changed coins
+from 199 to 139, replaced `Tools: Hoe` with `Tools: Copper Hoe`, removed the upgrade button, logged the upgrade event,
+and produced no page scroll on either viewport.
 
 Talkable NPCs can also define **barter trades** (`trades`: 1..8 per NPC; `{ id, label, give: { items }, receive: { items?,
 tools? }, stock? }`; unique trimmed id ≤32/label ≤60 chars; give items 1..4 entries and receive items 1..4 entries with
@@ -670,19 +694,19 @@ revocation/rate limiting and a hardened public service are not finished. Read
 ## Test
 
 ```sh
-# genre layer: config, runtime, garden, calendar, NPCs, quests, environment (102 tests)
+# genre layer: config, runtime, garden, calendar, tool upgrades, NPCs, quests, environment (105 tests)
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test
 
-# host transport + genre integration (496 tests; 598 total with the genre layer)
+# host transport + genre integration (496 tests; 601 total with the genre layer)
 pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 ```
 
-The pure package test files moved here (`garden`, `calendar-farm`, `calendar-runtime`, `npc-dialogue-trees`,
+The pure package test files moved here (`garden`, `calendar-farm`, `calendar-runtime`, `tool-upgrades`, `npc-dialogue-trees`,
 `npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 496 tests stay with the
-host because they drive a real in-process/Colyseus host or the example config. The 102 package tests are the original
-90 plus 12 shared-calendar tests; the combined suite is now 598.
+host because they drive a real in-process/Colyseus host or the example config. The 105 package tests are the original
+90 plus 12 shared-calendar and 3 tool-upgrade tests; the combined suite is now 601.
 
 Tests: 11 calendar-farm tests (dates/weekdays/weather/clock views, config and demo resolution, till/seed/stamina costs,
 watered-night growth, rain watering, season/winter clearing, regrow harvests, shipping cutoff and next-day payout,
@@ -827,4 +851,4 @@ baseline equality; connected-player detours with per-tick radius clearance and t
 non-avoidance; target/start-cell holds with speed 0 and recovery; inclusive radius boundary and radius changes; multiple
 players; connected-only rules (offline/record-less ignored, disconnect resumes); base/schedule/utility routes with timers
 and resets during holds; loop/multi-tick/large-dt resume; determinism; separation combination; interest shape/speed,
-no events, unchanged player state; 598 tests total across this package and the host integration suite).
+no events, unchanged player state; 601 tests total across this package and the host integration suite).

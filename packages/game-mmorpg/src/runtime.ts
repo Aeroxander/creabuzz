@@ -109,6 +109,7 @@ import {
   grantStoredToolUses,
   incrementStoredTradeCount,
   remainingToolUses,
+  removeStoredTools,
   setStoredQuestAcceptedAt,
   setStoredQuestStep,
   setStoredQuestStatus,
@@ -135,6 +136,7 @@ const PLAYER_ACTION_TYPES = new Set([
   "leave-claim",
   "talk",
   "trade",
+  "upgradeTool",
 ]);
 
 const PUBKEY_RE = /^[0-9a-f]{64}$/;
@@ -369,6 +371,18 @@ export interface ToolView {
   usesLeft?: number;
 }
 
+/** One configured tool upgrade offered to clients in `world:interest.self.toolUpgrades`. */
+export interface ToolUpgradeView {
+  /** Owned tool id that is consumed by the upgrade. */
+  fromToolId: string;
+  /** Tool id granted by the upgrade. */
+  toToolId: string;
+  /** Display name of the upgraded tool. */
+  name: string;
+  /** Coins charged by the upgrade. */
+  cost: number;
+}
+
 export interface InterestPayload {
   tick: number;
   worldTimeSeconds: number;
@@ -403,6 +417,13 @@ export interface InterestPayload {
      * Owned ids no longer present in the world config are ignored.
      */
     tools?: ToolView[];
+    /**
+     * Configured tool upgrade offers in tool config order. Present only when
+     * the world configures at least one upgrade, so other tool worlds keep
+     * their exact prior self shape. Clients match `fromToolId` against owned
+     * tools; the host validates ownership and coins on `upgradeTool`.
+     */
+    toolUpgrades?: ToolUpgradeView[];
     /**
      * Effective active tool id in an `equip` world, or `null` in a `stack`
      * world or when the player owns no configured tool. Present exactly when
@@ -851,6 +872,7 @@ export class WorldRuntime {
     this.router.register("talk", (context) => this.handleTalk(context));
     this.router.register("trade", (context) => this.handleTrade(context));
     this.router.register("equipTool", (context) => this.handleEquipTool(context));
+    this.router.register("upgradeTool", (context) => this.handleUpgradeTool(context));
     this.router.setFallback(async (context) => {
       const handled = await this.features.command(this.featureContext(context.now), context.command);
       return handled ?? { ok: false, error: "Unknown command.", code: "unknown_command" };
@@ -2158,6 +2180,27 @@ export class WorldRuntime {
   }
 
   /**
+   * Configured tool upgrade offers in tool config order. Empty when the world
+   * has no tools or no upgrades; clients receive the field only when non-empty.
+   * The host re-validates source ownership, target absence and coins itself.
+   */
+  private toolUpgradeViews(): ToolUpgradeView[] {
+    const configured = this.world.tools;
+    if (configured === undefined) return [];
+    const upgrades: ToolUpgradeView[] = [];
+    for (const tool of configured) {
+      if (tool.upgradeFrom === undefined || tool.upgradeCost === undefined) continue;
+      upgrades.push({
+        fromToolId: tool.upgradeFrom,
+        toToolId: tool.id,
+        name: tool.name,
+        cost: tool.upgradeCost,
+      });
+    }
+    return upgrades;
+  }
+
+  /**
    * Effective active tool id for interest: the resolved equip tool in an
    * `equip` world, or `null` in a `stack` world or when no configured tool is
    * owned. Recomputed per snapshot from host state; never read from clients.
@@ -2254,6 +2297,9 @@ export class WorldRuntime {
     // exact prior self shape, while a configured world always adds `tools` and
     // `equippedTool` (null in stack worlds or before any configured tool is owned).
     const tools = this.world.tools === undefined ? undefined : this.toolViews(player);
+    // Upgrade offers are opt-in: only worlds with configured upgrade links add
+    // `toolUpgrades`, so ordinary tool worlds keep their exact prior self shape.
+    const toolUpgrades = this.toolUpgradeViews();
     const payload: InterestPayload = {
       tick: this.clock.tick,
       worldTimeSeconds: this.clock.elapsedSeconds,
@@ -2283,6 +2329,7 @@ export class WorldRuntime {
             }),
         ...(quests === undefined ? {} : { quests }),
         ...(tools === undefined ? {} : { tools, equippedTool: this.equippedToolId(player) }),
+        ...(toolUpgrades.length === 0 ? {} : { toolUpgrades }),
       },
       players,
       plots,
@@ -2833,6 +2880,89 @@ export class WorldRuntime {
     player.equippedTool = toolId;
     this.markDirty();
     return { ok: true, result: { toolId: tool.id, name: tool.name, at: context.now } };
+  }
+
+  /**
+   * Upgrade one owned tool along a configured linear chain. The player must
+   * own `upgradeFrom`, must not already own the target tool, and must afford
+   * the configured coin cost; all checks run before mutation. On success the
+   * source tool is consumed (with its charge entry), the target is granted at
+   * full configured charges, coins are deducted and an equip-mode player that
+   * had the source active switches to the upgraded tool. A `tool:upgraded`
+   * event is broadcast once; refused upgrades mutate nothing and emit nothing.
+   */
+  private handleUpgradeTool(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    const payload = context.command.payload;
+    const toolId = isRecord(payload) && typeof payload.toolId === "string" ? payload.toolId.trim() : "";
+    if (!toolId) {
+      return { ok: false, error: "Choose a tool to upgrade.", code: "invalid_tool_upgrade" };
+    }
+    const session = this.session(context.command.playerPubkey);
+    const player = context.state.players[context.command.playerPubkey];
+    if (!session || !player) {
+      return { ok: false, error: "Join the world before upgrading tools.", code: "not_joined" };
+    }
+    const tools = this.world.tools;
+    if (tools === undefined) {
+      return { ok: false, error: "That tool is not available here.", code: "unknown_tool" };
+    }
+    const target = tools.find((candidate) => candidate.id === toolId);
+    if (target === undefined) {
+      return { ok: false, error: "That tool is not available here.", code: "unknown_tool" };
+    }
+    if (target.upgradeFrom === undefined || target.upgradeCost === undefined) {
+      return { ok: false, error: "That tool cannot be upgraded.", code: "tool_not_upgradable" };
+    }
+    const source = tools.find((candidate) => candidate.id === target.upgradeFrom);
+    if (source === undefined) {
+      // Config resolution rejects dangling upgrade links, so this is only a
+      // defensive fallback if a resolved world was assembled by hand.
+      return { ok: false, error: "That tool cannot be upgraded.", code: "tool_not_upgradable" };
+    }
+    const owned = new Set(player.tools ?? []);
+    if (owned.has(target.id)) {
+      return { ok: false, error: "You already own that tool.", code: "tool_already_owned" };
+    }
+    if (!owned.has(source.id)) {
+      return { ok: false, error: `You need a ${source.name} to upgrade.`, code: "tool_upgrade_needs_source" };
+    }
+    const cost = target.upgradeCost;
+    if (this.world.coins === undefined || effectiveCoins(player, this.world.coins) < cost) {
+      return { ok: false, error: "You don't have enough coins.", code: "tool_not_enough_coins" };
+    }
+    const activeBefore =
+      this.world.toolMode === "equip"
+        ? resolveEquippedToolId(tools, player.tools, player.equippedTool)
+        : undefined;
+
+    setStoredCoins(player, effectiveCoins(player, this.world.coins) - cost);
+    removeStoredTools(player, [source.id]);
+    grantStoredTools(player, [target.id]);
+    grantStoredToolUses(player, tools, [target.id]);
+    if (this.world.toolMode === "equip") {
+      if (activeBefore === source.id) {
+        player.equippedTool = target.id;
+      } else {
+        this.ensureEquippedTool(player);
+      }
+    }
+    this.broadcastEvent({
+      type: "tool:upgraded",
+      data: {
+        from: player.pubkey,
+        name: player.name,
+        toolId: target.id,
+        toolName: target.name,
+        fromToolId: source.id,
+        fromToolName: source.name,
+        cost,
+        at: context.now,
+      },
+    });
+    return {
+      ok: true,
+      result: { toolId: target.id, toolName: target.name, fromToolId: source.id, cost },
+    };
   }
 
   /**

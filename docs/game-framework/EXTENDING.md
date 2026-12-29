@@ -324,13 +324,19 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    `StoredPlayer.equippedTool` and exposed read-only as `self.equippedTool`; demo worlds stay `stack`). Tools may also
    set `uses` for charge-limited durability: remaining charges persist in host-local `StoredPlayer.toolUses` (excluded
    from exports/portals), successful contributing actions consume one charge, exhausted tools stop contributing, and
-   grants/refills reset charges; interest adds `uses`/`usesLeft` only for such tools. Talkable NPCs can
+   grants/refills reset charges; interest adds `uses`/`usesLeft` only for such tools. Tools may configure one
+   coin **upgrade** per source (`upgradeFrom` + `upgradeCost`, both required, world `coins` required, acyclic):
+   `upgradeTool { toolId }` consumes the source and its price, grants the target at full charges, moves an equipped
+   source in equip worlds, and exposes owned-source offers as `self.toolUpgrades` for the Pocket's upgrade buttons and
+   the `tool:upgraded` event (the Garden demo adds Copper Hoe/Watering Can/Sickle for 60/80/100 coins; the Plaza stays
+   base-only). Talkable NPCs can
    also offer barter `trades` with optional per-player `stock`: purchases are tracked in host-local
    `StoredPlayer.tradeCounts`, checked host-side (`trade_out_of_stock`) and exposed read-only as `trades[].remaining` for
    the sold-out HUD (demo Pip sells tools at stock 1 and exchanges turnips for carrots at stock 2). Worlds may also enable
    optional host-local **coins** (`coins.starting`): balances persist in `StoredPlayer.coins` (excluded from
    exports/portals, clamped), quests can reward coins, trades can price give/receive sides in coins
-   (`trade_not_enough_coins`), and interest exposes read-only `self.coins` for a Coins HUD; the demo stays coin-free. The world lab also exposes live renderer telemetry and a
+   (`trade_not_enough_coins`), tool upgrades deduct coins (`tool_not_enough_coins`), and interest exposes read-only
+   `self.coins` for a Coins HUD; both demo worlds now start with 30 coins. The world lab also exposes live renderer telemetry and a
    persisted low-power render tier (30 fps cap, dynamic resolution) that defaults on narrow/touch viewports, with a
    documented browser/emulated device budget. NPCs can also replace fixed routes/schedules with
    **needs-driven utility AI** (`needs` + `activities`, utility = base + need × weight + weatherUtility[currentWeather] +

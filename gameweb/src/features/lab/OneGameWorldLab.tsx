@@ -73,6 +73,7 @@ import type {
   SeasonView,
   SeedCrop,
   ShipmentView,
+  ToolUpgradeView,
   ToolView,
   WorldInfo,
 } from "./world/types";
@@ -207,6 +208,35 @@ function parseShipmentView(value: unknown): ShipmentView | null {
     items[item] = count;
   }
   return { items, value: total };
+}
+
+/** Validate `world:interest.self.toolUpgrades`; malformed entries are dropped and absent lists stay empty. */
+function parseToolUpgrades(value: unknown): ToolUpgradeView[] {
+  if (!Array.isArray(value)) return [];
+  const upgrades: ToolUpgradeView[] = [];
+  for (const upgrade of value) {
+    if (
+      !isRecord(upgrade) ||
+      typeof upgrade.fromToolId !== "string" ||
+      upgrade.fromToolId.trim().length === 0 ||
+      typeof upgrade.toToolId !== "string" ||
+      upgrade.toToolId.trim().length === 0 ||
+      upgrade.fromToolId === upgrade.toToolId ||
+      typeof upgrade.name !== "string" ||
+      upgrade.name.trim().length === 0 ||
+      !isFiniteNumber(upgrade.cost) ||
+      upgrade.cost < 0
+    ) {
+      continue;
+    }
+    upgrades.push({
+      fromToolId: upgrade.fromToolId,
+      toToolId: upgrade.toToolId,
+      name: upgrade.name,
+      cost: upgrade.cost,
+    });
+  }
+  return upgrades;
 }
 
 interface RemoteAvatar {
@@ -353,6 +383,8 @@ export function OneGameWorldLab() {
   const [selfQuests, setSelfQuests] = useState<QuestView[]>([]);
   const [environment, setEnvironment] = useState<EnvironmentView | null>(null);
   const [selfTools, setSelfTools] = useState<ToolView[]>([]);
+  /** Host-configured upgrade offers; empty on worlds that do not configure upgrades. */
+  const [selfToolUpgrades, setSelfToolUpgrades] = useState<ToolUpgradeView[]>([]);
   /** Active tool id in equip-mode worlds; null in stack-mode worlds or when none is owned. */
   const [equippedTool, setEquippedTool] = useState<string | null>(null);
   const [lowPower, setLowPower] = useState(false);
@@ -885,6 +917,7 @@ export function OneGameWorldLab() {
     let lastQuests: QuestView[] = [];
     let lastEnvironment: EnvironmentView | null = null;
     let lastTools: ToolView[] = [];
+    let lastToolUpgrades: ToolUpgradeView[] = [];
     let lastEquippedTool: string | null = null;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
@@ -943,6 +976,8 @@ export function OneGameWorldLab() {
     lastEnvironment = null;
     setSelfTools([]);
     lastTools = [];
+    setSelfToolUpgrades([]);
+    lastToolUpgrades = [];
     setEquippedTool(null);
     lastEquippedTool = null;
     npcTradesRef.current = {};
@@ -1138,6 +1173,10 @@ export function OneGameWorldLab() {
         : [];
       lastTools = incomingTools;
       setSelfTools(incomingTools);
+      // Upgrade offers are host-local and only sent when the world configures them; older hosts omit the field.
+      const incomingToolUpgrades = parseToolUpgrades(payload.self.toolUpgrades);
+      lastToolUpgrades = incomingToolUpgrades;
+      setSelfToolUpgrades(incomingToolUpgrades);
       // Equip-mode worlds pick one active tool; stack-mode worlds send null (or omit the field on older hosts).
       const incomingEquippedTool =
         typeof payload.self.equippedTool === "string" && payload.self.equippedTool.length > 0
@@ -1600,6 +1639,7 @@ export function OneGameWorldLab() {
       environment: lastEnvironment,
       lighting: lightingRef.current,
       tools: lastTools,
+      toolUpgrades: lastToolUpgrades,
       equippedTool: lastEquippedTool,
       lowPower: lowPowerRef.current,
       perf: (() => {
@@ -1757,6 +1797,8 @@ export function OneGameWorldLab() {
           lastCalendar = null;
           setSelfShipment(null);
           lastShipment = null;
+          setSelfToolUpgrades([]);
+          lastToolUpgrades = [];
           reconnectingRef.current = true;
           setReconnecting(true);
           setConnectionError(null);
@@ -1804,6 +1846,8 @@ export function OneGameWorldLab() {
       lastShipment = null;
       setSelfTools([]);
       lastTools = [];
+      setSelfToolUpgrades([]);
+      lastToolUpgrades = [];
       setEquippedTool(null);
       lastEquippedTool = null;
       setSelfCoins(null);
@@ -2338,6 +2382,7 @@ export function OneGameWorldLab() {
       selfEnergy={selfEnergy}
       selfInventory={selfInventory}
       selfTools={selfTools}
+      selfToolUpgrades={selfToolUpgrades}
     />
   );
   const hint = <InteractHint hint={interactHint} />;

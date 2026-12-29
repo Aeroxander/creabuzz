@@ -310,6 +310,17 @@ export interface ToolDefinition {
    * an exhausted tool has no effect. Omit for an unlimited tool.
    */
   uses?: number;
+  /**
+   * Optional id of the lower-tier tool this tool replaces when upgraded with
+   * `upgradeTool`. Must name another configured tool, and `upgradeCost` must be
+   * supplied with it. Upgrades require configured world `coins`.
+   */
+  upgradeFrom?: string;
+  /**
+   * Coins charged to upgrade the `upgradeFrom` tool into this tool. Integer
+   * 1..1000000000; required with `upgradeFrom` and only allowed with world coins.
+   */
+  upgradeCost?: number;
 }
 
 /** Normalized host-local tool with trimmed id and name; `uses` stays absent when unlimited. */
@@ -320,6 +331,10 @@ export interface ResolvedToolDefinition {
   value: number;
   /** Configured charge maximum; present only when the input configured `uses`. */
   uses?: number;
+  /** Lower-tier tool id replaced by this tool; present only when configured. */
+  upgradeFrom?: string;
+  /** Coins charged for the upgrade; present only when configured with `upgradeFrom`. */
+  upgradeCost?: number;
 }
 
 /**
@@ -1897,12 +1912,20 @@ function resolveWorldRestSpots(worldId: string, raw: unknown, boundsHalfExtent: 
 /**
  * Validate and normalize one world's optional host-local tools. Omitted
  * `tools` leaves the resolved world's exact prior shape; a supplied value must
- * be an array of 1..8 unique entries. Only `id`/`name`/`effect`/`value` are
- * copied, so unknown fields never reach `/worlds` or player state. Effects are
- * kept here for every world kind; Garden is the only module that applies them.
+ * be an array of 1..8 unique entries. Only `id`/`name`/`effect`/`value`/`uses`/
+ * `upgradeFrom`/`upgradeCost` are copied, so unknown fields never reach
+ * `/worlds` or player state. Upgrade links form linear chains: each tool can
+ * upgrade at most one other tool, the source must exist, sources cannot point
+ * at themselves and chains cannot cycle. Upgrades require world `coins`.
+ * Effects are kept here for every world kind; Garden is the only module that
+ * applies them.
  * All failures start with `world-host: tools for <worldId> ...`.
  */
-function resolveWorldTools(worldId: string, raw: unknown): ResolvedToolDefinition[] | undefined {
+function resolveWorldTools(
+  worldId: string,
+  raw: unknown,
+  coinsEnabled: boolean,
+): ResolvedToolDefinition[] | undefined {
   if (raw === undefined) return undefined;
   const label = `world-host: tools for ${worldId}`;
   if (!Array.isArray(raw)) throw new Error(`${label} must be an array`);
@@ -1910,7 +1933,7 @@ function resolveWorldTools(worldId: string, raw: unknown): ResolvedToolDefinitio
     throw new Error(`${label} must contain between ${MIN_TOOLS} and ${MAX_TOOLS} entries`);
   }
   const seenIds = new Set<string>();
-  return raw.map((entry, index): ResolvedToolDefinition => {
+  const tools = raw.map((entry, index): ResolvedToolDefinition => {
     const entryLabel = `${label}[${index}]`;
     if (!isRecord(entry)) throw new Error(`${entryLabel} must be an object`);
     if (typeof entry.id !== "string") throw new Error(`${entryLabel}.id must be a non-empty string`);
@@ -1980,8 +2003,76 @@ function resolveWorldTools(worldId: string, raw: unknown): ResolvedToolDefinitio
       }
       uses = entry.uses;
     }
-    return { id, name, effect, value, ...(uses === undefined ? {} : { uses }) };
+    let upgradeFrom: string | undefined;
+    let upgradeCost: number | undefined;
+    if (entry.upgradeFrom !== undefined || entry.upgradeCost !== undefined) {
+      if (entry.upgradeFrom === undefined || entry.upgradeCost === undefined) {
+        throw new Error(`${entryLabel}.upgradeFrom and .upgradeCost must be configured together`);
+      }
+      if (!coinsEnabled) {
+        throw new Error(`${entryLabel}.upgradeFrom requires world coins`);
+      }
+      if (typeof entry.upgradeFrom !== "string") {
+        throw new Error(`${entryLabel}.upgradeFrom must be a non-empty string`);
+      }
+      const source = entry.upgradeFrom.trim();
+      if (source.length === 0 || source.length > MAX_TOOL_ID_LENGTH) {
+        throw new Error(`${entryLabel}.upgradeFrom must be a non-empty string of at most ${MAX_TOOL_ID_LENGTH} characters`);
+      }
+      if (source === id) {
+        throw new Error(`${entryLabel}.upgradeFrom cannot name the tool itself`);
+      }
+      if (
+        typeof entry.upgradeCost !== "number" ||
+        !Number.isFinite(entry.upgradeCost) ||
+        !Number.isInteger(entry.upgradeCost) ||
+        entry.upgradeCost < 1 ||
+        entry.upgradeCost > MAX_COINS
+      ) {
+        throw new Error(
+          `${entryLabel}.upgradeCost must be an integer between 1 and ${MAX_COINS}`,
+        );
+      }
+      upgradeFrom = source;
+      upgradeCost = entry.upgradeCost;
+    }
+    return {
+      id,
+      name,
+      effect,
+      value,
+      ...(uses === undefined ? {} : { uses }),
+      ...(upgradeFrom === undefined ? {} : { upgradeFrom, upgradeCost }),
+    };
   });
+
+  const nextBySource = new Map<string, string>();
+  for (const [index, tool] of tools.entries()) {
+    if (tool.upgradeFrom === undefined) continue;
+    if (!seenIds.has(tool.upgradeFrom)) {
+      throw new Error(
+        `${label}[${index}].upgradeFrom must name a configured tool, got "${tool.upgradeFrom}"`,
+      );
+    }
+    if (nextBySource.has(tool.upgradeFrom)) {
+      throw new Error(
+        `${label} upgrade source "${tool.upgradeFrom}" is used by more than one tool`,
+      );
+    }
+    nextBySource.set(tool.upgradeFrom, tool.id);
+  }
+  for (const tool of tools) {
+    const visited = new Set<string>();
+    let current: string | undefined = tool.id;
+    while (current !== undefined) {
+      if (visited.has(current)) {
+        throw new Error(`${label} tool upgrades cannot form a cycle`);
+      }
+      visited.add(current);
+      current = nextBySource.get(current);
+    }
+  }
+  return tools;
 }
 
 /**
@@ -4406,15 +4497,15 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     const collision = resolveWorldCollision(world.worldId, world.collision);
     const scene = resolveWorldScene(world.worldId, world.scene, settings.boundsHalfExtent);
     const restSpots = resolveWorldRestSpots(world.worldId, world.restSpots, settings.boundsHalfExtent);
-    // Tools are world-level and resolved before NPCs so quest reward ids can
-    // be checked against the configured set.
-    const tools = resolveWorldTools(world.worldId, world.tools);
+    // Coins resolve before tools so tool-upgrade costs can be gated on coins,
+    // and tools resolve before NPCs so quest/trade ids can be checked.
+    const coins = resolveWorldCoins(world.worldId, world.coins);
+    const tools = resolveWorldTools(world.worldId, world.tools, coins !== undefined);
     const toolMode = resolveWorldToolMode(world.worldId, world.toolMode, tools);
     const filterDialogueChoices = resolveWorldFilterDialogueChoices(
       world.worldId,
       world.filterDialogueChoices,
     );
-    const coins = resolveWorldCoins(world.worldId, world.coins);
     const npcSeparation = resolveWorldNpcSeparation(world.worldId, world.npcSeparation);
     const npcPlayerAvoidance = resolveWorldNpcPlayerAvoidance(
       world.worldId,
