@@ -40,8 +40,8 @@ The generic v0 plan below is implemented on `gameframework`:
   intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
-  86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
-  existing app); 4 package smoke tests; framework 45; SDK 15; 221 new host tests (world-rooms 263); browser evidence.
+  88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 221 new host tests (world-rooms 263); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -112,7 +112,19 @@ The generic v0 plan below is implemented on `gameframework`:
   Demo worlds define hoe(plant −1)/watering-can(water −1)/sickle(+1 harvest), and Bram's errand rewards 2 carrots + the
   Hoe. A browser run verified no tools/HUD at join, a first turnip loop costing plant/water/harvest 3/2/1 energy
   (12→9→7→6), the hand-in unlocking `Hoe` with `Tools: Hoe`, and a second planting costing 2 (water 2, harvest 1, no
-  sickle bonus); a host without tools showed null `/worlds.tools`, empty `tools` and no HUD.
+  sickle bonus); a host without tools showed null `/worlds.tools`, empty `tools` and no HUD. The world lab now has a
+  **performance card**: live renderer telemetry (`world-lab-perf`: fps/draws/instances/renderScale/backing from
+  `Scene.View.onFrame` into a ref, copied to React at 2 Hz; debug `perf`) and a persisted **Low-power mode** toggle
+  (`world-lab-low-power`) switching `Scene.quality.medium` to `Scene.quality.low` plus a 30 fps cap and dynamic
+  resolution scale 0.5–1 (`frameMs: 24`). Low-power starts on coarse-pointer/narrow (<768 px) viewports; the choice is
+  stored in `localStorage` (`creaton.worldLab.lowPower`). A device-matrix run against a demo-like Garden (4 NPCs, 8
+  props, 114 draws / 151 instances) measured desktop medium 60.3 fps at 1400×1000 (18.2 ms frame, 868 ms join, 21.8 MB
+  heap, 51 resources/~2.06 MB), low-power on the same page 30.1 fps at a dynamic 0.42× scale (592×423 backing, ~18% of
+  pixels, 24.1 MB heap) with the choice surviving reload, mobile 390×844 DPR2 touch defaulting to low-power at 30.1 fps
+  / 244×528 backing / 17.3 MB heap with touch controls, and 4× CPU throttle medium ~61 fps (GPU-bound, ~1 ms sim) vs
+  low-power ~30.2 fps. Working budgets documented in gameweb README: join ≤3 s, transfer ≤3 MB, desktop-medium ≥50 fps,
+  low-power/mobile ≥28 fps, heap ≤40 MB, low-power backing ≤~35% of desktop pixels. Physical devices, long sessions and
+  larger worlds remain unmeasured.
   `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager rig named by their `avatar` — Wren,
   gardener Moss or merchant Pip; players stay sprout), offers on-screen touch D-pad/Jump/E controls on coarse-pointer or
   narrow viewports (mobile 390×844 run verified move/release, jump, claim and plant; hidden on desktop), with activity
@@ -142,7 +154,9 @@ The generic v0 plan below is implemented on `gameframework`:
   quests and single-prerequisite/cross-NPC chains are in place, with demo quest-giver Bram), no additional distinct
   villager designs/CC0 packs are built yet, deeper tools (switching/durability/trading/shops) and deeper weather (3D
   lighting, forecasts, crop effects) are absent though quest-unlocked stat tools and day/night phases plus a weather
-  cycle with HUD overlays and energy-regen scaling are in place, and the lab's standalone farm is not host gameplay. Legacy
+  cycle with HUD overlays and energy-regen scaling are in place, physical-device/long-session performance coverage is
+  still missing though an emulated browser device budget and low-power mode are in place, and the lab's standalone farm
+  is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth

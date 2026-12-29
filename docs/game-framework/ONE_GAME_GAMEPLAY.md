@@ -182,6 +182,21 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `tools`. The demo worlds define `hoe` (plant −1 energy), `watering-can` (water −1 energy) and `sickle` (+1 harvest),
   and Bram's errand grants the Hoe: the first planting costs 3 energy, the next after the hand-in costs 2. There is no
   tool shop, starting tool, switching, durability, trading or client-computed effect.
+- **Performance and low-power rendering:** `/lab/world` has a `world-lab-performance` card with a **Low-power mode**
+  checkbox (`world-lab-low-power`) and a live readout (`world-lab-perf`, e.g. `30 fps · 114 draws · 151 instances ·
+  scale 0.52 · 721×515`). `Scene.View.onFrame` writes fps/draws/instances/renderScale/dpr/backing size/frame/sim/render
+  timing into a ref at display rate; React only copies a summary at 2 Hz, so telemetry adds no per-frame rerenders.
+  The debug hook exposes `lowPower` and `perf`. Medium quality (`Scene.quality.medium`) is the fine-pointer desktop
+  default; low-power uses `Scene.quality.low` plus a **30 fps cap** and dynamic resolution scaling 0.5–1
+  (`frameMs: 24`). Coarse-pointer or narrow (<768 px) viewports start in low-power; the user's choice is stored in
+  `localStorage` (`creaton.worldLab.lowPower`) and survives reload. Measured in Chromium/WebGPU against a demo-like
+  Garden (4 NPCs, 8 props, 114 draws, 151 instances): desktop medium 60.3 fps at 1400×1000 (18.2 ms frame, 868 ms join,
+  21.8 MB JS heap, 51 resources / ~2.06 MB); low-power on the same page 30.1 fps with 592×423 backing (0.42× dynamic
+  scale, ~18% of pixels, 24.1 MB heap); mobile 390×844 DPR2 touch defaulted to low-power at 30.1 fps / 244×528 backing
+  / 17.3 MB heap with touch controls; 4× CPU throttling medium ~61 fps (GPU-bound, ~1 ms sim) and low-power ~30.2 fps.
+  Reload kept low-power enabled. Working budgets: join ≤3 s, initial transfer ≤3 MB, desktop-medium ≥50 fps,
+  low-power/mobile ≥28 fps, JS heap ≤40 MB, low-power backing ≤~35% of desktop pixels. Physical iOS/Android/low-end
+  GPUs, long sessions and larger worlds are still unmeasured.
 - **Host restart / auto-reconnect:** if the room closes unexpectedly (for example the host is restarted), `/lab/world`
   keeps the selected world, shows `Connection lost — waiting for the host…` plus a `world-lab-reconnecting` notice and a
   `world-lab-reconnect-now` Retry button, and probes the same host's `/worlds` about once a second. Once the host answers
@@ -359,6 +374,16 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   harvest bonus appeared. Screenshot: [images/one-game-world-lab-tools.png](images/one-game-world-lab-tools.png). On a
   host without tools config, `/worlds.tools` was null, debug `tools` was `[]` and no Tools HUD rendered;
 - a **live-demo tools check** on `:4200`: `/worlds` exposed `hoe`, `watering-can` and `sickle` for both demo worlds;
+- a **performance matrix** in a demo-like Garden (4 NPCs, 8 props, no weather overlay; fresh identity per context):
+  desktop medium **60.3 fps** (59.8–60.8) at 1400×1000, 114 draws / 151 instances, 18.2 ms frame, join 868 ms, 21.8 MB
+  JS heap; toggling low-power on the same page gave **30.1 fps** at a dynamic 0.42× scale (592×423 backing, ~18% of
+  pixels; screenshots captured 721×515 at 0.52×) and 24.1 MB heap, and a reload kept low-power enabled (`localStorage`
+  `1`). A 390×844 DPR2 touch context defaulted to low-power: 30.1 fps, 244×528 backing (0.50×, DPR 1.25), 17.3 MB heap,
+  touch controls present, join 721 ms. With 4× CPU throttling, desktop medium held ~61 fps (0.99 ms sim) and low-power
+  ~30.2 fps at 592×423. Navigation transferred 50–51 resources / ~2.06 MB; page errors were only the favicon 404.
+  Screenshots: [images/one-game-world-lab-performance.png](images/one-game-world-lab-performance.png) (desktop
+  low-power card) and [images/one-game-world-lab-performance-mobile.png](images/one-game-world-lab-performance-mobile.png)
+  (mobile);
 - a **villager NPC run** with two clients against a host whose Guide was walking: both clients loaded
   `sprout.glb` and `villager.glb`, reported `avatar: "sprout"`, `npcAvatar: "villager"` (fallback false) and the HUD
   `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)`. The Guide played `Walk`/`walk` at speed 1.6 with identical
@@ -460,8 +485,8 @@ Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-av
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
-4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
-protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
+protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
 template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **263 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
@@ -505,8 +530,8 @@ Idle).
   are in place, and quest-unlocked tools modify costs/harvest), NPC needs/utility AI, deeper quests (fetch quests with host-local state,
   rewards and single prerequisites/cross-NPC chains are in place alongside contextual rules and branching dialogue
   trees), additional distinct villager designs/animations (three palette rigs exist), deeper weather (day/night and a
-  weather cycle with energy-regen effects are in place), deeper tools (switching/durability/trading) and converted CC0
-  asset packs. Gameplay data does not travel through portals; the target host enforces its own
+  weather cycle with energy-regen effects are in place), deeper tools (switching/durability/trading), physical-device
+  performance/long-session coverage and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -544,12 +569,15 @@ Idle).
   readout with progress/countdown. **Environment:** an optional host-clock day/night and weather cycle supplies HUD
   clock/phase/weather, daylight-tint and rain overlays, and a weather multiplier on Garden energy regeneration.
   **Tools:** quest-unlocked world tools reduce plant/water/harvest energy costs and/or add harvest items, applied
-  host-side and shown as `Tools: <names>`. Still missing: tool switching/durability/shops, deeper weather (3D lighting,
-  forecasts, rain affecting crops), economy, and the lab's standalone `FarmModel` becoming the host Garden.
+  host-side and shown as `Tools: <names>`. **Performance:** live FPS/draw telemetry and a persisted low-power mode
+  (30 fps cap, dynamic resolution; default on mobile/narrow viewports) keep the reference lab usable on weaker devices.
+  Still missing: tool switching/durability/shops, deeper weather (3D lighting, forecasts, rain affecting crops),
+  economy, and the lab's standalone `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
-  uses nearest-in-range + E, has no target picking, camera-relative touch look beyond the existing drag orbit, and no
-  low-end device matrix/performance budgets.
+  uses nearest-in-range + E, has no target picking and no camera-relative touch look beyond the existing drag orbit.
+  A browser/emulated device budget and low-power mode now exist (see above); physical iOS/Android/low-end GPUs,
+  long-session memory growth and larger worlds are still unmeasured.
 - **Asset coverage:** three original procedural packs now total **16 GLBs / 27,542 tris / 23 previews**: the spike set
   (9 GLBs / 16,106 tris / ~1.1 MB / 10 previews: tree, 5 turnip stages, café, sprout), the homestead pack (4 GLBs /
   2,274 tris / 149.6 KB / 5 previews: well, bench, lantern, fence) and the **villager character pack** (3 GLBs /
@@ -559,7 +587,7 @@ Idle).
   clean). `/lab/world` preloads all three and renders players as sprout and host NPCs with their selected rig, plus the
   Baku café/orchard trees and homestead props via host `scene` props. Still missing: additional distinct villager
   designs/outfits and clips, animals, sitting/carrying/tool animations, LODs, texture/KTX2 pipeline, asset-derived
-  colliders, performance budgets and converted CC0 packs; visual sign-off is a human task.
+  colliders, asset-size/LOD budgets and converted CC0 packs; visual sign-off is a human task.
 
 ## Next steps
 
@@ -581,8 +609,8 @@ Idle).
    host-restart persistence is browser-verified with auto-reconnect, and seasonal growth/yield rules, a
    day/night-weather cycle with energy-regen effects and quest-unlocked stat tools are in place.
 6. **Content pipeline.** Extend the Baku pipeline: more villager characters/outfits and additional sets, convert/curate
-   CC0 packs, add LODs/texture(KTX2)/collider tooling and performance budgets; visual approval and device coverage need
-   a human.
+   CC0 packs, add LODs/texture(KTX2)/collider tooling, asset budgets and physical-device coverage; visual approval
+   needs a human.
 
 ## Reproduce
 
@@ -599,7 +627,7 @@ pnpm --filter @creaton/world-rooms test        # 263 tests, incl. collision/conf
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 86 tests, including 55 gameplay + 4 NPC-talk helper + 5 scene-transform + 4 manifest + 4 protocol-template tests
+~/.local/bin/one test          # 88 tests, including 55 gameplay + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template tests
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

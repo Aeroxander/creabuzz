@@ -17,6 +17,7 @@ import { nameOf, useProfiles } from "../../lib/profiles";
 import { buildPlayerSessionProof, buildPortalConsentEvent, ensureLabPubkey, randomNonce } from "./world-auth";
 import { useFriends } from "./use-friends";
 import { WorldSocialPanel } from "./WorldSocialPanel";
+import { defaultLowPower, LOW_POWER_STORAGE_KEY, perfSummaryText } from "./world-performance";
 import { checkWorldManifest, gameplayFromManifest, type GameplayManifestData } from "./world-manifest";
 import { composeScenePart } from "./scene-props";
 
@@ -323,6 +324,46 @@ type InteractionFocus =
 type SeedCrop = "turnip" | "carrot" | "tomato";
 const SEED_CROPS: readonly SeedCrop[] = ["turnip", "carrot", "tomato"];
 
+/**
+ * Low-power render tier for phones/low-end devices: the low preset plus a 30 fps cap and dynamic resolution
+ * scaling. Kept as a module constant so toggling never recreates the object identity unnecessarily.
+ */
+const LOW_POWER_QUALITY = {
+  ...Scene.quality.low,
+  frameRate: 30 as const,
+  dynamicScale: { min: 0.5, max: 1, frameMs: 24 },
+};
+
+interface RenderPerf {
+  fps: number;
+  frameMs: number;
+  simMs: number;
+  renderMs: number;
+  draws: number;
+  instances: number;
+  renderScale: number;
+  dpr: number;
+  backingWidth: number;
+  backingHeight: number;
+  lastTimestamp: number;
+}
+
+function emptyPerf(): RenderPerf {
+  return {
+    fps: 0,
+    frameMs: 0,
+    simMs: 0,
+    renderMs: 0,
+    draws: 0,
+    instances: 0,
+    renderScale: 1,
+    dpr: 1,
+    backingWidth: 0,
+    backingHeight: 0,
+    lastTimestamp: 0,
+  };
+}
+
 interface ChatLine {
   id: string;
   kind: "chat" | "emote" | "event" | "npc";
@@ -612,11 +653,22 @@ export function OneGameWorldLab() {
   const [selfQuests, setSelfQuests] = useState<QuestView[]>([]);
   const [environment, setEnvironment] = useState<EnvironmentView | null>(null);
   const [selfTools, setSelfTools] = useState<ToolView[]>([]);
+  const [lowPower, setLowPower] = useState(false);
+  const [perfHud, setPerfHud] = useState<{
+    fps: number;
+    draws: number;
+    instances: number;
+    renderScale: number;
+    backingWidth: number;
+    backingHeight: number;
+  } | null>(null);
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
   const [npcAssets, setNpcAssets] = useState<Record<string, AvatarAssets> | "loading">("loading");
 
   const roomRef = useRef<ColyseusRoom | null>(null);
   const roomMetaRef = useRef<RoomMeta | null>(null);
+  const perfRef = useRef<RenderPerf>(emptyPerf());
+  const lowPowerRef = useRef(false);
   const keysRef = useRef(new Set<string>());
   const localRef = useRef({ x: 0, z: 0 });
   const jumpRequestedRef = useRef(false);
@@ -755,6 +807,44 @@ export function OneGameWorldLab() {
       delete scope.__oneGameWorldLab;
     };
   }, []);
+
+  // Low-power mode: an explicit stored choice wins; otherwise coarse-pointer devices start low and desktops medium.
+  useEffect(() => {
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(LOW_POWER_STORAGE_KEY);
+    } catch {
+      // Storage can be unavailable in privacy modes; fall back to the pointer heuristic.
+    }
+    const coarse =
+      typeof window.matchMedia === "function" &&
+      (window.matchMedia("(pointer: coarse)").matches || window.matchMedia("(max-width: 767px)").matches);
+    const next = defaultLowPower(stored, coarse);
+    lowPowerRef.current = next;
+    setLowPower(next);
+  }, []);
+
+  // Poll renderer telemetry into React at 2 Hz (never per frame); Scene.View.onFrame only writes to perfRef.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const perf = perfRef.current;
+      setPerfHud({
+        fps: perf.fps,
+        draws: perf.draws,
+        instances: perf.instances,
+        renderScale: perf.renderScale,
+        backingWidth: perf.backingWidth,
+        backingHeight: perf.backingHeight,
+      });
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Reset FPS smoothing when the quality tier changes so the readout reflects the new tier quickly.
+  useEffect(() => {
+    perfRef.current.fps = 0;
+    perfRef.current.lastTimestamp = 0;
+  }, [lowPower]);
 
   // Poll the interaction prompt computed in the render loop at 10 Hz (no per-frame React renders).
   useEffect(() => {
@@ -1508,6 +1598,23 @@ export function OneGameWorldLab() {
       quests: lastQuests,
       environment: lastEnvironment,
       tools: lastTools,
+      lowPower: lowPowerRef.current,
+      perf: (() => {
+        const perf = perfRef.current;
+        return {
+          fps: Math.round(perf.fps * 10) / 10,
+          frameMs: perf.frameMs,
+          simMs: perf.simMs,
+          renderMs: perf.renderMs,
+          draws: perf.draws,
+          instances: perf.instances,
+          renderScale: perf.renderScale,
+          dpr: perf.dpr,
+          backingWidth: perf.backingWidth,
+          backingHeight: perf.backingHeight,
+          quality: lowPowerRef.current ? "low" : "medium",
+        };
+      })(),
       plots: lastPlots,
       animation: {
         state: selfAnimation?.snapshot.state ?? null,
@@ -2067,12 +2174,39 @@ export function OneGameWorldLab() {
 
   const visibleChatLog = chatLog.filter((line) => !line.from || !social.mutes.muted.has(line.from));
 
+  const changeLowPower = (next: boolean) => {
+    lowPowerRef.current = next;
+    setLowPower(next);
+    try {
+      window.localStorage.setItem(LOW_POWER_STORAGE_KEY, next ? "1" : "0");
+    } catch {
+      // The toggle still applies for this page even if persistence is unavailable.
+    }
+  };
+
   return (
     <main className="relative min-h-dvh overflow-x-hidden bg-night" data-testid="one-game-world-lab">
       <Scene.View
         cameras={camera}
         onError={(error) => setViewError(error.message)}
-        quality={Scene.quality.medium}
+        onFrame={(stats) => {
+          const perf = perfRef.current;
+          perf.draws = stats.draws;
+          perf.instances = stats.instances;
+          perf.renderScale = stats.renderScale;
+          perf.dpr = stats.dpr;
+          perf.backingWidth = stats.backingSize[0];
+          perf.backingHeight = stats.backingSize[1];
+          perf.frameMs = stats.interval;
+          perf.simMs = stats.sim;
+          perf.renderMs = stats.render;
+          if (perf.lastTimestamp > 0 && stats.timestamp > perf.lastTimestamp) {
+            const instant = 1000 / (stats.timestamp - perf.lastTimestamp);
+            perf.fps = perf.fps === 0 ? instant : perf.fps * 0.9 + instant * 0.1;
+          }
+          perf.lastTimestamp = stats.timestamp;
+        }}
+        quality={lowPower ? LOW_POWER_QUALITY : Scene.quality.medium}
         style={{ position: "fixed", inset: 0 }}
         world={world}
       />
@@ -2606,6 +2740,29 @@ export function OneGameWorldLab() {
               </ul>
             </div>
           </div>
+        </section>
+
+        <section className="glass rounded-2xl p-4" data-testid="world-lab-performance">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Performance &amp; quality</h2>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
+              <input
+                checked={lowPower}
+                className="accent-mint-ink"
+                data-testid="world-lab-low-power"
+                onChange={(event) => changeLowPower(event.target.checked)}
+                type="checkbox"
+              />
+              Low-power mode
+            </label>
+          </div>
+          <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-perf">
+            {perfSummaryText(perfHud)}
+          </p>
+          <p className="mt-1 text-2xs text-muted">
+            Quality: {lowPower ? "low — 30 fps cap, reduced resolution and shadows" : "medium"}. Low-power mode starts on
+            coarse-pointer or narrow viewports (phones/tablets) and the choice is remembered on this device.
+          </p>
         </section>
 
         <section className="glass rounded-2xl p-4">

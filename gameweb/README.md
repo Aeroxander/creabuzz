@@ -176,6 +176,14 @@ world). The page:
   (`{ id, name, effect, value }[]`). Tools are unlocked only by completing host quests (Bram's errand in the demo grants
   the Hoe); the HUD is hidden until a tool is owned or when the host omits tools, and the client never computes costs,
   bonuses or ownership — discounts/harvest bonuses apply host-side;
+- exposes **performance controls and telemetry** in a `world-lab-performance` card: a **Low-power mode** checkbox
+  (`world-lab-low-power`) switches the renderer between `Scene.quality.medium` and a low tier (`Scene.quality.low` plus
+  a 30 fps cap and dynamic resolution scaling 0.5–1 with `frameMs: 24`). Low-power starts enabled on coarse-pointer or
+  narrow (<768 px) viewports, the user's choice is stored in `localStorage` (`creaton.worldLab.lowPower`) and survives a
+  reload. The readout (`world-lab-perf`, e.g. `30 fps · 114 draws · 151 instances · scale 0.52 · 721×515`) is sampled
+  from `Scene.View.onFrame` into a ref at display rate and copied into React only at 2 Hz, so telemetry itself adds no
+  per-frame re-renders; the debug hook exposes `lowPower` and `perf` (`fps`, `frameMs`, `simMs`, `renderMs`, `draws`,
+  `instances`, `renderScale`, `dpr`, `backingWidth`, `backingHeight`, `quality`);
 - supports **branching NPC dialogue**: when the host sends `npc:talk` for a tree NPC, the dialogue line renders as
   usual and the speaking player's client shows the node's host-configured choices as buttons
   (`world-lab-dialogue-choices`, `world-lab-dialogue-choice-<id>`). Clicking sends `talk { npcId, choiceId }`; the host
@@ -310,6 +318,16 @@ Verified in Chromium with WebGPU:
   Watering Can/Sickle), ending at 1 energy with inventory `carrot 1 · turnip 1` and no harvest bonus. A host without
   tools showed null `/worlds.tools`, debug `tools: []` and no HUD. Screenshot:
   `docs/game-framework/images/one-game-world-lab-tools.png`.
+- **Performance matrix:** against a demo-like Garden (4 NPCs, 8 props, tools, no weather overlay; fresh identity per
+  context) with WebGPU: desktop medium held **60.3 fps** (59.8–60.8) at 1400×1000 with 114 draws / 151 instances,
+  18.2 ms frame, join 868 ms and 21.8 MB JS heap. Toggling low-power on the same page switched the live renderer to
+  **30.1 fps** with a dynamic 0.42× render scale (592×423 backing, ~18% of medium's pixels; screenshots show 721×515
+  at 0.52×), 114 draws, 24.1 MB heap; reloading kept low-power enabled (stored choice `1`). A 390×844 DPR2 touch
+  context defaulted to low-power: 30.1 fps, 244×528 backing (0.50×, DPR 1.25), 17.3 MB heap, touch controls present,
+  join 721 ms. With 4× CPU throttling desktop medium still rendered ~61 fps (GPU-bound; 0.99 ms sim) and low-power
+  ~30.2 fps at 592×423. Initial navigation transferred 51 resources / ~2.06 MB; console errors were only the favicon
+  404. Screenshots: `docs/game-framework/images/one-game-world-lab-performance.png` (desktop low-power card) and
+  `docs/game-framework/images/one-game-world-lab-performance-mobile.png` (mobile).
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -460,7 +478,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (86 total, including 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper and 5 scene-transform tests) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (88 total, including 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform and 2 performance-helper tests) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -505,13 +523,39 @@ host-local per-player status, item/energy rewards and one optional prerequisite 
 config validation; locked accepts fail with `quest_locked`). There are no multi-objective steps, repeatable or timed
 objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; there is no tool shop, starting tool, switching,
-durability or trading, and quest rewards are the only unlock path. Terrain slopes/steps/Jolt, NPC needs/deeper quests,
-deeper tools, deeper weather and a low-end/mobile device performance matrix plus further asset production (more villager
-characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed schedules are
-host-side and the HUD shows their activity); host-restart persistence with auto-reconnect, bench rest, seasonal Garden
-play, day/night-weather presentation and regen, branching dialogue, fetch quests, prerequisite chains, quest-unlocked
-tools and the demo quest-giver Bram are browser-verified; legacy absolute `move` is disabled by default on the host,
+durability or trading, and quest rewards are the only unlock path. Render quality is a user-selectable low-power tier
+(30 fps cap, dynamic resolution) with live FPS/draw telemetry and a browser/emulated device budget; physical
+iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. Terrain slopes/steps/Jolt, NPC
+needs/deeper quests, deeper tools, deeper weather and further asset production (more villager characters/outfits and
+clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD
+shows their activity); host-restart persistence with auto-reconnect, bench rest, seasonal Garden play,
+day/night-weather presentation and regen, branching dialogue, fetch quests, prerequisite chains, quest-unlocked tools,
+low-power rendering/telemetry and the demo quest-giver Bram are browser-verified; legacy absolute `move` is disabled by
+default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
+
+### Performance and device budget
+
+Measured with Chromium/WebGPU (headless, Apple GPU) against the demo-like Garden (4 NPCs, 8 props, 4 plots, 1 player,
+105 prop entities / 114 draws); each row is a fresh identity, warm-up 1.5 s, 4–5 s of samples:
+
+| Scenario | FPS avg (min–max) | Backing buffer | Render scale | Draws / instances | Join | JS heap |
+| --- | --- | --- | --- | --- | --- | --- |
+| Desktop 1400×1000, medium | 60.3 (59.8–60.8) | 1400×1000 | 1.00 | 114 / 151 | 868 ms | 21.8 MB |
+| Desktop, low-power toggled | 30.1 (29.8–30.3) | 592×423 (dynamic) | 0.42 | 114 / 151 | same page | 24.1 MB |
+| Mobile 390×844 DPR2 touch, default low-power | 30.1 (29.9–30.9) | 244×528 | 0.50 | 114 / 151 | 721 ms | 17.3 MB |
+| Desktop, 4× CPU throttle, medium | 61.0 (60.0–62.6) | 1400×1000 | 1.00 | 114 / 151 | 1475 ms | 20.6 MB |
+| Desktop, 4× CPU throttle, low-power | 30.2 (29.9–31.0) | 592×423 | 0.42 | 114 / 151 | same page | 19.7 MB |
+
+- Initial transfer: 50–51 resources, ~2.06 MB; DOMContentLoaded 14–46 ms, load event 15–48 ms (local host).
+- Frame cost at desktop medium: frame ~18.2 ms, sim ~0.25 ms, render ~0.39 ms; 4× CPU throttle raised sim to ~1 ms while
+  FPS stayed GPU-bound. Low-power caps rendering at 30 fps and shrinks the backing buffer by ~82% vs 1400×1000.
+- Working budgets for this reference lab (not a hard CI gate; physical phones still need a human run): first join ≤3 s
+  (measured 0.72–1.48 s); initial resources ≤3 MB (2.06 MB); sustained desktop-medium ≥50 fps (60.3); low-power/mobile
+  ≥28 fps at the 30 fps cap (30.1); JS heap ≤40 MB (17–24 MB); low-power backing ≤~35% of medium pixels at the default
+  window (0.18× measured; dynamic scale varies with frame time).
+- Still unmeasured: physical iOS/Android devices and low-end GPUs, long sessions (memory growth), thermal throttling,
+  and larger worlds (more players/props/NPCs). The low-power toggle is the mitigation until those are measured.
 
 ## Verified on the One web build
 
