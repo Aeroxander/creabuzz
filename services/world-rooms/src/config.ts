@@ -1,4 +1,9 @@
-import type { BoxCollider, CircleCollider } from "@creaton/game-play";
+import {
+  SUPPORTED_SCENE_ASSETS,
+  type BoxCollider,
+  type CircleCollider,
+  type SceneAsset,
+} from "@creaton/game-play";
 import type { JsonValue, ServerKeypair, SignedWorldManifest } from "@creaton/game-framework";
 
 /** Supported reference world kinds. A host can serve any mix; the protocol does not know these names. */
@@ -282,11 +287,9 @@ export interface WorldCollisionDefinition {
   circles?: CircleCollider[];
 }
 
-/** Assets the reference client can render as decorative scene props. */
-export const SUPPORTED_SCENE_ASSETS = ["tree", "cafe-set", "well", "bench", "lantern", "fence"] as const;
-
-/** One supported decorative scene asset name. */
-export type SceneAsset = (typeof SUPPORTED_SCENE_ASSETS)[number];
+// Re-exported so host operators and tests keep importing scene assets from the host config,
+// while the catalogue itself is shared with the client loader in @creaton/game-play.
+export { SUPPORTED_SCENE_ASSETS, type SceneAsset };
 
 /**
  * One decorative prop placed on the XZ plane. Props are host-local convenience

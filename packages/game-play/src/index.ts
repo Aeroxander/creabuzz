@@ -14,3 +14,4 @@ export * from "./interaction.ts";
 export * from "./navigation.ts";
 export * from "./farm.ts";
 export * from "./npc.ts";
+export * from "./scene-assets.ts";

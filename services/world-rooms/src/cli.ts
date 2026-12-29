@@ -78,16 +78,76 @@ const DEMO_PILLAR_BOXES: DemoBox[] = [
   { id: "pillar-se", minX: 11.75, maxX: 12.25, minZ: 11.75, maxZ: 12.25 },
 ];
 
-/** Tree trunk footprints matching the decorative tree props in both demo worlds. */
-const DEMO_TREE_CIRCLES: DemoCircle[] = [
-  { id: "tree-nw", x: -15, z: 6, radius: 0.82 },
-  { id: "tree-ne", x: 14, z: 7, radius: 0.82 },
+/**
+ * Tree trunks/low branches and boulder footprints matching the decorative
+ * Quaternius nature props in both demo worlds. The host enforces these circles;
+ * the scene props themselves never add collision.
+ */
+const DEMO_NATURE_CIRCLES: DemoCircle[] = [
+  { id: "tree-nw", x: -15, z: 6, radius: 0.8 },
+  { id: "tree-ne", x: 14, z: 7, radius: 1.2 },
+  { id: "tree-sw", x: -16.5, z: -9, radius: 0.8 },
+  { id: "tree-se", x: 16, z: -11, radius: 1.25 },
+  { id: "tree-far-nw", x: -15.5, z: 15, radius: 1.3 },
+  { id: "tree-far-ne", x: 15.5, z: 15.5, radius: 0.85 },
+  { id: "rock-west", x: -16.5, z: 2.5, radius: 1.6 },
+  { id: "rock-east", x: 16.5, z: 2, radius: 1.5 },
+  { id: "rock-south", x: 10, z: -13, radius: 1.8 },
 ];
 
-/** Decorative props shared by the demo worlds; they never add collision by themselves. */
-const DEMO_TREE_PROPS: ScenePropDefinition[] = [
-  { asset: "tree", x: -15, z: 6, scale: 1 },
-  { asset: "tree", x: 14, z: 7, scale: 1 },
+/**
+ * Curated Quaternius Stylized Nature (CC0) props shared by the demo worlds:
+ * oak/pine trees around the pillar ring, boulders, bushes, flowering bushes,
+ * flower clumps, tall grass and mushrooms. They are visual only; collision is
+ * declared separately in DEMO_PLAZA_COLLISION / DEMO_GARDEN_COLLISION.
+ */
+const DEMO_NATURE_PROPS: ScenePropDefinition[] = [
+  // Trees — oak-tree is CommonTree_1 (7.3 m native) and pine-tree is Pine_1 (7.3 m native).
+  { asset: "oak-tree", x: -15, z: 6, yaw: 0.4, scale: 1.15 },
+  { asset: "pine-tree", x: 14, z: 7, yaw: 1.2, scale: 1.1 },
+  { asset: "oak-tree", x: -16.5, z: -9, yaw: 2.1, scale: 1.1 },
+  { asset: "pine-tree", x: 16, z: -11, yaw: 0.7, scale: 1.15 },
+  { asset: "pine-tree", x: -15.5, z: 15, yaw: 3.4, scale: 1.2 },
+  { asset: "oak-tree", x: 15.5, z: 15.5, yaw: 5.2, scale: 1.25 },
+  // Boulders — Rock_Medium_1 (3.2 m wide native).
+  { asset: "rock", x: -16.5, z: 2.5, yaw: 0.5, scale: 0.9 },
+  { asset: "rock", x: 16.5, z: 2, yaw: 2.2, scale: 0.85 },
+  { asset: "rock", x: 10, z: -13, yaw: 4.1, scale: 1 },
+  // Bushes.
+  { asset: "bush", x: -13, z: 4.2, yaw: 0.4, scale: 1.15 },
+  { asset: "bush", x: -13.2, z: 8.4, yaw: 2.2, scale: 1 },
+  { asset: "bush", x: 13.2, z: -6.8, yaw: 1.4, scale: 1.2 },
+  { asset: "bush", x: 12.7, z: 9.2, yaw: 3.1, scale: 1.05 },
+  // Flowering bushes.
+  { asset: "flower-bush", x: -4.5, z: 10.8, yaw: 0.9, scale: 1 },
+  { asset: "flower-bush", x: 9.8, z: 11.2, yaw: 2.7, scale: 1 },
+  { asset: "flower-bush", x: 12.9, z: -2.2, yaw: 4, scale: 0.95 },
+  { asset: "flower-bush", x: -13, z: -3.2, yaw: 5.5, scale: 1 },
+  // Flower clumps.
+  { asset: "flowers", x: -10.6, z: 9.4, yaw: 0.3, scale: 1 },
+  { asset: "flowers", x: 11, z: 9.6, yaw: 1.7, scale: 1.05 },
+  { asset: "flowers", x: -11.6, z: -1.2, yaw: 2.9, scale: 0.95 },
+  { asset: "flowers", x: 11.5, z: -3.4, yaw: 4.4, scale: 1 },
+  { asset: "flowers", x: -9.4, z: -11.6, yaw: 5.8, scale: 1 },
+  // Tall grass clumps (cheap filler; demo scale 0.65-0.8).
+  { asset: "grass", x: -13.4, z: 2, yaw: 0.2, scale: 0.75 },
+  { asset: "grass", x: -14, z: 7.8, yaw: 1.1, scale: 0.8 },
+  { asset: "grass", x: -12.9, z: 10.4, yaw: 2, scale: 0.7 },
+  { asset: "grass", x: 13.4, z: 4.4, yaw: 2.6, scale: 0.7 },
+  { asset: "grass", x: 14.6, z: 8.6, yaw: 3.3, scale: 0.8 },
+  { asset: "grass", x: 13.4, z: 10.6, yaw: 4, scale: 0.7 },
+  { asset: "grass", x: -13.8, z: -5, yaw: 4.8, scale: 0.75 },
+  { asset: "grass", x: -14.2, z: -7.2, yaw: 5.4, scale: 0.8 },
+  { asset: "grass", x: 13, z: -8.6, yaw: 0.9, scale: 0.7 },
+  { asset: "grass", x: 11.6, z: 10.6, yaw: 1.6, scale: 0.65 },
+  { asset: "grass", x: -8.6, z: -9.6, yaw: 2.4, scale: 0.7 },
+  { asset: "grass", x: 7.8, z: -10.8, yaw: 3.7, scale: 0.75 },
+  // Mushrooms (tiny at native scale; demo scale 1.6-2.0).
+  { asset: "mushroom", x: -13.6, z: 6.8, yaw: 0.5, scale: 1.9 },
+  { asset: "mushroom", x: 12.9, z: 8.1, yaw: 1.9, scale: 1.8 },
+  { asset: "mushroom", x: -16.8, z: -7.4, yaw: 3, scale: 2 },
+  { asset: "mushroom", x: 15.2, z: -9.4, yaw: 4.2, scale: 1.9 },
+  { asset: "mushroom", x: 4.2, z: 10.6, yaw: 5.1, scale: 1.6 },
 ];
 
 /** Homestead-pack footprints from gameweb/public/world-assets/homestead/manifest.json. */
@@ -166,24 +226,24 @@ const DEMO_PLAZA_COLLISION: DemoCollision = {
     DEMO_BENCH_BOX,
     DEMO_FENCE_BOX,
   ],
-  circles: [...DEMO_TREE_CIRCLES, DEMO_WELL_CIRCLE, DEMO_LANTERN_CIRCLE],
+  circles: [...DEMO_NATURE_CIRCLES, DEMO_WELL_CIRCLE, DEMO_LANTERN_CIRCLE],
 };
 
 const DEMO_GARDEN_COLLISION: DemoCollision = {
   boxes: [...DEMO_PILLAR_BOXES, DEMO_BENCH_BOX, DEMO_FENCE_BOX],
-  circles: [...DEMO_TREE_CIRCLES, DEMO_WELL_CIRCLE, DEMO_LANTERN_CIRCLE],
+  circles: [...DEMO_NATURE_CIRCLES, DEMO_WELL_CIRCLE, DEMO_LANTERN_CIRCLE],
 };
 
 const DEMO_PLAZA_SCENE: NonNullable<WorldDefinition["scene"]> = {
   props: [
     { asset: "cafe-set", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
-    ...DEMO_TREE_PROPS,
+    ...DEMO_NATURE_PROPS,
     ...DEMO_HOMESTEAD_PROPS,
   ],
 };
 
 const DEMO_GARDEN_SCENE: NonNullable<WorldDefinition["scene"]> = {
-  props: [...DEMO_TREE_PROPS, ...DEMO_HOMESTEAD_PROPS],
+  props: [...DEMO_NATURE_PROPS, ...DEMO_HOMESTEAD_PROPS],
 };
 
 /**

@@ -1,0 +1,727 @@
+{
+  "schema": "creaton.world-assets.nature/1",
+  "pack": {
+    "id": "creaton-world-assets-nature",
+    "branch": "gameframework",
+    "title": "Creaton nature props — Quaternius Stylized Nature MegaKit",
+    "summary": "A curated, textured low-poly nature set for the Harvest Moon-style Creaton world, converted from the CC0 Quaternius Stylized Nature MegaKit: oak and pine trees, a bush and flowering bush, a flower clump, tall grass, a boulder and mushrooms. Eight GLBs with embedded 512px base-colour textures, no normal maps and no runtime dependencies.",
+    "generatorScripts": "scripts/world-assets/nature/",
+    "assetsDir": "gameweb/public/world-assets/nature/",
+    "previewsDir": "gameweb/public/world-assets/nature/previews/"
+  },
+  "source": {
+    "title": "Quaternius Stylized Nature MegaKit (Standard free edition, 68/116 models)",
+    "author": "Quaternius",
+    "url": "https://quaternius.com/packs/stylizednaturemegakit.html",
+    "license": "CC0 1.0 Universal (CC0 1.0) Public Domain Dedication",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "licenseFile": "LICENSE.txt",
+    "sourceCopy": "The source glTF folder is not committed; pass --source <dir> or set QUATERNIUS_NATURE_SRC (see README)."
+  },
+  "tooling": {
+    "name": "@gltf-transform/cli",
+    "version": "4.5.1",
+    "install": "npx --yes @gltf-transform/cli@4.5.1",
+    "node": "24",
+    "license": "MIT",
+    "source": "https://gltf-transform.dev/",
+    "preview": "Baku 0.7.5 / bundled Blender 5.3 EEVEE (optional, previews only)",
+    "externalValidation": "Khronos glTF-Validator 2.0.0-dev.3.10 (npm gltf-validator) run manually on all 8 final GLBs: 0 errors, 0 warnings, 0 hints, 2 infos (IMAGE_NPOT_DIMENSIONS for the 512x498 flower texture shared by flower-bush.glb and flowers.glb). Not part of run.sh; see README \"Optional extra validation\".",
+    "measuredGenerator": "glTF-Transform v4.5.1"
+  },
+  "license": {
+    "id": "CC0-1.0",
+    "name": "CC0 1.0 Universal (CC0 1.0) Public Domain Dedication",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attribution": "Models by Quaternius — https://quaternius.com (attribution appreciated, not required under CC0).",
+    "note": "The source pack's LICENSE.txt is copied into the public pack folder with trailing whitespace trimmed (text unchanged). The curated geometry and textures are third-party CC0 work; the conversion scripts in this repository are original. No paywalled/pro-only models are included: the free edition ships 68 of 116 models."
+  },
+  "conventions": {
+    "units": "metres; native model scale, no rescaling in the GLB",
+    "up": "Y-up in glTF (Blender Z-up converted by the exporter), right-handed",
+    "origin": "each GLB keeps the source model origin at the base of the plant/boulder; trunk/root flare may sit slightly below y=0 (recorded per asset)",
+    "transforms": "one root mesh node per GLB, identity-ish native transform only; placement yaw/scale come from the host's signed-in-client scene prop",
+    "materials": "metallic-roughness, metalness 0, double-sided, baseColorTexture only (normal/occlusion/emissive maps removed)",
+    "opacity": "opaque materials are stored as baseline OPAQUE with JPEG textures; leaf/flower materials keep MASK alpha (cutoff 0.2) with PNG textures",
+    "vertexColors": "COLOR_0 vertex colours are preserved because the One Game GLB loader multiplies them into diffuse colour (important for dark bark)",
+    "textures": "embedded in the GLB binary chunk; no external URIs; max 512px, power-of-two where the source was power-of-two",
+    "collision": "none embedded. The manifest records a suggested footprint derived from the measured bounds and the demo host declares its collision separately (scene props never add collision).",
+    "runtime": "catalogue shared by host and client in packages/game-play/src/scene-assets.ts (SCENE_ASSET_FILES)"
+  },
+  "transform": {
+    "strip": "remove normal/occlusion/emissive/metallicRoughness texture slots, drop their images, mark opaque materials OPAQUE",
+    "clamp": "clamp COLOR_0 float values to 0..1 (raw exports exceed 1 by up to ~0.0002; Khronos glTF-Validator rejects unclamped colors)",
+    "embed": "gltf-transform copy (embedded buffer, no external URIs)",
+    "resize": "gltf-transform resize --width 512 --height 512 (Lanczos3, never upscaled)",
+    "png": "gltf-transform png --effort 100 (lossless recompression of retained PNGs)",
+    "jpeg": "gltf-transform jpeg --quality 82 --formats png (only textures on OPAQUE materials convert; MASK textures keep PNG)",
+    "discard": "normal maps and other unused maps are dropped before embedding; geometry, UVs, skinless nodes and COLOR_0 are preserved"
+  },
+  "limits": {
+    "maxAssetBytes": 600000,
+    "maxPackGlbBytes": 2000000,
+    "maxTextureSize": 512,
+    "maxTrianglesPerAsset": 7000,
+    "maxPackTriangles": 20000
+  },
+  "assets": [
+    {
+      "id": "oak-tree",
+      "file": "oak-tree.glb",
+      "title": "Oak tree",
+      "use": "Large leafy deciduous tree, 7.3 m native height; hero tree and world edge backdrop.",
+      "notes": "Darkened bark comes from COLOR_0 vertex colours; leaf cards use MASK alpha.",
+      "sourceModel": "CommonTree_1",
+      "bytes": 550716,
+      "sha256": "b12eae327f8676bc6a3f662e789c81bc602743761ea0cd7418bfb10f18caa574",
+      "generator": "glTF-Transform v4.5.1",
+      "bounds": {
+        "min": [
+          -2.1945,
+          -0.2428,
+          -2.2245
+        ],
+        "max": [
+          2.117,
+          7.022,
+          2.3532
+        ],
+        "size": [
+          4.3114,
+          7.2648,
+          4.5777
+        ]
+      },
+      "horizontalCenter": [
+        -0.0387,
+        0.0643
+      ],
+      "baseY": -0.2428,
+      "triangles": 6265,
+      "vertices": 9458,
+      "primitives": 2,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "vertexColors": true,
+      "materials": [
+        {
+          "name": "Bark_NormalTree",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Bark_NormalTree",
+            "mimeType": "image/jpeg",
+            "format": "jpeg",
+            "width": 512,
+            "height": 512,
+            "bytes": 21106
+          }
+        },
+        {
+          "name": "Leaves_NormalTree",
+          "alphaMode": "MASK",
+          "alphaCutoff": 0.20000000298023224,
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Leaves_NormalTree_C",
+            "mimeType": "image/png",
+            "format": "png",
+            "width": 512,
+            "height": 512,
+            "bytes": 35515
+          }
+        }
+      ],
+      "suggestedCollision": "trunk circle radius 0.8 at demo scales 1.1-1.25 (measured trunk flare ~0.6; canopy is decorative)"
+    },
+    {
+      "id": "pine-tree",
+      "file": "pine-tree.glb",
+      "title": "Pine tree",
+      "use": "Tall conifer, 7.3 m native height; pairs with the oak for a mixed skyline.",
+      "notes": "Leaf cards use MASK alpha; shared bark texture is re-embedded per GLB.",
+      "sourceModel": "Pine_1",
+      "bytes": 309908,
+      "sha256": "d7dba01e616c06af2f3cf6d9450b7eac190882c65b59cdd2b5df2f2a4c4d35e6",
+      "generator": "glTF-Transform v4.5.1",
+      "bounds": {
+        "min": [
+          -2.4488,
+          -0.2351,
+          -2.4769
+        ],
+        "max": [
+          2.4959,
+          7.0818,
+          2.0615
+        ],
+        "size": [
+          4.9447,
+          7.3169,
+          4.5384
+        ]
+      },
+      "horizontalCenter": [
+        0.0235,
+        -0.2077
+      ],
+      "baseY": -0.2351,
+      "triangles": 3947,
+      "vertices": 5246,
+      "primitives": 2,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "vertexColors": true,
+      "materials": [
+        {
+          "name": "Bark_NormalTree",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Bark_NormalTree",
+            "mimeType": "image/jpeg",
+            "format": "jpeg",
+            "width": 512,
+            "height": 512,
+            "bytes": 21106
+          }
+        },
+        {
+          "name": "Leaves_Pine",
+          "alphaMode": "MASK",
+          "alphaCutoff": 0.20000000298023224,
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Leaf_Pine_C",
+            "mimeType": "image/png",
+            "format": "png",
+            "width": 512,
+            "height": 512,
+            "bytes": 10822
+          }
+        }
+      ],
+      "suggestedCollision": "low-branch circle radius 1.2-1.3 at demo scales 1.1-1.2 (trunk alone ~0.25; branch tips reach ~2.0 m at 1.5 m height)"
+    },
+    {
+      "id": "bush",
+      "file": "bush.glb",
+      "title": "Common bush",
+      "use": "Low leafy shrub, 1.6 m native height; softens pillar and path edges.",
+      "notes": "Deep green twisted-tree leaves.",
+      "sourceModel": "Bush_Common",
+      "bytes": 118652,
+      "sha256": "691f8d2a2d0823e0d8546627c26f7865a351b07fd60800e335dc0e3a34a5ed9b",
+      "generator": "glTF-Transform v4.5.1",
+      "bounds": {
+        "min": [
+          -0.9235,
+          -0.2347,
+          -0.9744
+        ],
+        "max": [
+          0.9914,
+          1.3471,
+          0.9908
+        ],
+        "size": [
+          1.9148,
+          1.5818,
+          1.9651
+        ]
+      },
+      "horizontalCenter": [
+        0.0339,
+        0.0082
+      ],
+      "baseY": -0.2347,
+      "triangles": 900,
+      "vertices": 1800,
+      "primitives": 1,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "vertexColors": true,
+      "materials": [
+        {
+          "name": "Leaves_TwistedTree",
+          "alphaMode": "MASK",
+          "alphaCutoff": 0.20000000298023224,
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Leaves_TwistedTree_C",
+            "mimeType": "image/png",
+            "format": "png",
+            "width": 512,
+            "height": 512,
+            "bytes": 25330
+          }
+        }
+      ],
+      "suggestedCollision": "none (walk-through decoration)"
+    },
+    {
+      "id": "flower-bush",
+      "file": "flower-bush.glb",
+      "title": "Flowering bush",
+      "use": "Leafy shrub with coral flowers, 1.6 m native height; village-edge colour.",
+      "notes": "Two MASK materials (leaves + flowers).",
+      "sourceModel": "Bush_Common_Flowers",
+      "bytes": 231332,
+      "sha256": "0961dc5076284600b65b8eedf607d8ab040dd5bacacfa27e8d06651e3edb5e74",
+      "generator": "glTF-Transform v4.5.1",
+      "bounds": {
+        "min": [
+          -0.9235,
+          -0.2347,
+          -0.9744
+        ],
+        "max": [
+          0.9914,
+          1.3471,
+          0.9908
+        ],
+        "size": [
+          1.9148,
+          1.5818,
+          1.9651
+        ]
+      },
+      "horizontalCenter": [
+        0.0339,
+        0.0082
+      ],
+      "baseY": -0.2347,
+      "triangles": 1368,
+      "vertices": 2515,
+      "primitives": 2,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "vertexColors": true,
+      "materials": [
+        {
+          "name": "Leaves_NormalTree",
+          "alphaMode": "MASK",
+          "alphaCutoff": 0.20000000298023224,
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Leaves_NormalTree_C",
+            "mimeType": "image/png",
+            "format": "png",
+            "width": 512,
+            "height": 512,
+            "bytes": 35515
+          }
+        },
+        {
+          "name": "Flowers",
+          "alphaMode": "MASK",
+          "alphaCutoff": 0.20000000298023224,
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Flowers",
+            "mimeType": "image/png",
+            "format": "png",
+            "width": 512,
+            "height": 498,
+            "bytes": 64339
+          }
+        }
+      ],
+      "suggestedCollision": "none (walk-through decoration)"
+    },
+    {
+      "id": "flowers",
+      "file": "flowers.glb",
+      "title": "Flower clump",
+      "use": "Small flower cluster, 2.0 m native height; scattered in beds and beside fences.",
+      "notes": "Two MASK materials; the tallest foliage is around 2 m.",
+      "sourceModel": "Flower_3_Group",
+      "bytes": 152336,
+      "sha256": "54bc88a0f5731e3f632def9ecd988fb570335c4d8060b30807b852f1942aa5f4",
+      "generator": "glTF-Transform v4.5.1",
+      "bounds": {
+        "min": [
+          -0.6136,
+          -0.0346,
+          -0.8018
+        ],
+        "max": [
+          0.8749,
+          2.0203,
+          0.7894
+        ],
+        "size": [
+          1.4885,
+          2.0548,
+          1.5911
+        ]
+      },
+      "horizontalCenter": [
+        0.1306,
+        -0.0062
+      ],
+      "baseY": -0.0346,
+      "triangles": 755,
+      "vertices": 581,
+      "primitives": 2,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "vertexColors": true,
+      "materials": [
+        {
+          "name": "Leaves",
+          "alphaMode": "MASK",
+          "alphaCutoff": 0.20000000298023224,
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Leaves",
+            "mimeType": "image/png",
+            "format": "png",
+            "width": 512,
+            "height": 512,
+            "bytes": 57678
+          }
+        },
+        {
+          "name": "Flowers",
+          "alphaMode": "MASK",
+          "alphaCutoff": 0.20000000298023224,
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Flowers",
+            "mimeType": "image/png",
+            "format": "png",
+            "width": 512,
+            "height": 498,
+            "bytes": 64339
+          }
+        }
+      ],
+      "suggestedCollision": "none (walk-through decoration)"
+    },
+    {
+      "id": "grass",
+      "file": "grass.glb",
+      "title": "Tall grass clump",
+      "use": "1.9 m native grass clump; cheap 326-triangle filler for edges and tree bases.",
+      "notes": "Opaque grass texture stored as baseline JPEG; best at 0.6-0.85 demo scale.",
+      "sourceModel": "Grass_Common_Tall",
+      "bytes": 19920,
+      "sha256": "37377b23c37043175c843d0ee25d93b3412e8f232ef09eeeea5e0234b7d09e29",
+      "generator": "glTF-Transform v4.5.1",
+      "bounds": {
+        "min": [
+          -0.4036,
+          -0.0314,
+          -0.479
+        ],
+        "max": [
+          0.4915,
+          1.8413,
+          0.5141
+        ],
+        "size": [
+          0.8951,
+          1.8727,
+          0.9931
+        ]
+      },
+      "horizontalCenter": [
+        0.044,
+        0.0175
+      ],
+      "baseY": -0.0314,
+      "triangles": 326,
+      "vertices": 303,
+      "primitives": 1,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "vertexColors": true,
+      "materials": [
+        {
+          "name": "Grass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Grass",
+            "mimeType": "image/jpeg",
+            "format": "jpeg",
+            "width": 512,
+            "height": 512,
+            "bytes": 4382
+          }
+        }
+      ],
+      "suggestedCollision": "none (walk-through decoration)"
+    },
+    {
+      "id": "rock",
+      "file": "rock.glb",
+      "title": "Medium boulder",
+      "use": "3.2 m wide, 2.3 m tall boulder; edges and background accents.",
+      "notes": "Opaque rock texture stored as baseline JPEG.",
+      "sourceModel": "Rock_Medium_1",
+      "bytes": 50844,
+      "sha256": "c0414b5105968e7b3f29e8a8ea3f148de495355b6685bb5bbf4ad161150beb3e",
+      "generator": "glTF-Transform v4.5.1",
+      "bounds": {
+        "min": [
+          -1.7273,
+          -0.2711,
+          -1.1499
+        ],
+        "max": [
+          1.4979,
+          1.9887,
+          1.8393
+        ],
+        "size": [
+          3.2251,
+          2.2598,
+          2.9891
+        ]
+      },
+      "horizontalCenter": [
+        -0.1147,
+        0.3447
+      ],
+      "baseY": -0.2711,
+      "triangles": 342,
+      "vertices": 351,
+      "primitives": 1,
+      "attributes": [
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "vertexColors": false,
+      "materials": [
+        {
+          "name": "Rocks",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Rocks_Diffuse",
+            "mimeType": "image/jpeg",
+            "format": "jpeg",
+            "width": 512,
+            "height": 512,
+            "bytes": 36193
+          }
+        }
+      ],
+      "suggestedCollision": "circle radius 1.5-1.8 at demo scales 0.85-1.0 (host declares it separately)"
+    },
+    {
+      "id": "mushroom",
+      "file": "mushroom.glb",
+      "title": "Common mushroom",
+      "use": "Tiny 0.46 m native mushroom cluster; scaled 1.6-2.0 in the demo for accent detail.",
+      "notes": "Opaque mushroom texture stored as baseline JPEG.",
+      "sourceModel": "Mushroom_Common",
+      "bytes": 66684,
+      "sha256": "72631f04a4bb216ca3e6b8b2b2a2769e7878f3614fe85f9b30421b7432eec393",
+      "generator": "glTF-Transform v4.5.1",
+      "bounds": {
+        "min": [
+          -0.3334,
+          -0.0175,
+          -0.4452
+        ],
+        "max": [
+          0.2303,
+          0.446,
+          0.3339
+        ],
+        "size": [
+          0.5637,
+          0.4635,
+          0.7791
+        ]
+      },
+      "horizontalCenter": [
+        -0.0515,
+        -0.0557
+      ],
+      "baseY": -0.0175,
+      "triangles": 880,
+      "vertices": 555,
+      "primitives": 1,
+      "attributes": [
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "vertexColors": false,
+      "materials": [
+        {
+          "name": "Mushrooms",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "metallicFactor": 0,
+          "texture": {
+            "image": "Mushrooms",
+            "mimeType": "image/jpeg",
+            "format": "jpeg",
+            "width": 512,
+            "height": 512,
+            "bytes": 42285
+          }
+        }
+      ],
+      "suggestedCollision": "none (tiny ground detail)"
+    }
+  ],
+  "previews": [
+    {
+      "file": "previews/oak-tree.png",
+      "asset": "oak-tree",
+      "title": "oak-tree.glb (CommonTree_1)",
+      "width": 1024,
+      "height": 768,
+      "bytes": 738746,
+      "sha256": "8eb336a607114efb6a04fd1caaf04901db45758b1af2baa9f37cec20b0f07e97"
+    },
+    {
+      "file": "previews/pine-tree.png",
+      "asset": "pine-tree",
+      "title": "pine-tree.glb (Pine_1)",
+      "width": 1024,
+      "height": 768,
+      "bytes": 720229,
+      "sha256": "40824db8b4c454b39e17374ae03cab68eea768c09d4583bb9ae274febd480933"
+    },
+    {
+      "file": "previews/bush.png",
+      "asset": "bush",
+      "title": "bush.glb (Bush_Common)",
+      "width": 1024,
+      "height": 768,
+      "bytes": 780185,
+      "sha256": "e6a6330cfce4f7a0269c12be6889081bdcbacd64d1102092ac516b769884f3a6"
+    },
+    {
+      "file": "previews/flower-bush.png",
+      "asset": "flower-bush",
+      "title": "flower-bush.glb (Bush_Common_Flowers)",
+      "width": 1024,
+      "height": 768,
+      "bytes": 756963,
+      "sha256": "d6d15c9f1bb0af258472103eaa6d19c15fa845f8fcbead99190c1e682a8225dd"
+    },
+    {
+      "file": "previews/flowers.png",
+      "asset": "flowers",
+      "title": "flowers.glb (Flower_3_Group)",
+      "width": 1024,
+      "height": 768,
+      "bytes": 734715,
+      "sha256": "053672d7fe36d8a35295fd47ec2da692b30dd43ff6d06cd0e90fbab548eaa183"
+    },
+    {
+      "file": "previews/grass.png",
+      "asset": "grass",
+      "title": "grass.glb (Grass_Common_Tall)",
+      "width": 1024,
+      "height": 768,
+      "bytes": 711408,
+      "sha256": "3d29d679dc0009af79f8771dbec8ebc0c914670793ddede2ff65337f5089fd78"
+    },
+    {
+      "file": "previews/rock.png",
+      "asset": "rock",
+      "title": "rock.glb (Rock_Medium_1)",
+      "width": 1024,
+      "height": 768,
+      "bytes": 699469,
+      "sha256": "f33944f9e3bdb6c256d00cc9df0f1d76a4781629b61768eb8f41c6ad2ef45984"
+    },
+    {
+      "file": "previews/mushroom.png",
+      "asset": "mushroom",
+      "title": "mushroom.glb (Mushroom_Common)",
+      "width": 1024,
+      "height": 768,
+      "bytes": 711495,
+      "sha256": "f28e5997178bb63f7f7d2bb9d13f37c8e6b4b69e2ff0d92a22867348e88e0e5d"
+    },
+    {
+      "file": "previews/contact-sheet.png",
+      "role": "overview contact sheet",
+      "title": "Nature pack contact sheet",
+      "width": 2108,
+      "height": 903,
+      "bytes": 1106702,
+      "sha256": "a0f00284b598a92c496faf7c93ca77c588829df1b3e1c3c614c846d084438151"
+    }
+  ],
+  "contactSheet": {
+    "file": "previews/contact-sheet.png",
+    "layout": "4 columns x 2 rows, 512x384 tiles, gutter 12, with title and labels",
+    "generatedWith": "Baku render.contact_sheet (--detail true)"
+  },
+  "totals": {
+    "glbFiles": 8,
+    "glbBytes": 1500392,
+    "glbKilobytes": 1465.2,
+    "triangles": 14783,
+    "vertices": 20809,
+    "textures": 12,
+    "previews": 9,
+    "sourceModelsCurated": 8
+  },
+  "validation": {
+    "writtenBy": "scripts/world-assets/nature/validate.mjs (run via scripts/world-assets/nature/run.sh)",
+    "checks": [
+      "GLB magic \"glTF\", version 2, header length equals file size, exactly [JSON, BIN] chunks ending at EOF, asset.version 2.0",
+      "one embedded buffer with no uri, bufferViews inside the BIN chunk, one scene with one root node named after the source model and no children",
+      "no animations, skins, cameras, morph targets or glTF extensions; TANGENT dropped with the normal maps",
+      "every material is metallic-roughness with metallicFactor 0, doubleSided true, a baseColorTexture and no normal/occlusion/emissive/metallicRoughness texture",
+      "opaque materials are OPAQUE with JPEG images; foliage/flower materials are MASK (cutoff 0.2) with alpha-channel PNGs; every image is embedded",
+      "textures are at most 512px and match the expected image names and MIME types; one embedded image per material",
+      "world-space POSITION bounds match the source model's measured bounds (no rescaling or recentring), triangle and vertex counts match the source models exactly",
+      "COLOR_0 vertex colours are preserved for bark shading on both tree assets and clamped to 0..1 (the raw exports contain values up to 1.0002, which Khronos glTF-Validator rejects)",
+      "per-asset and pack byte/triangle/texture budgets; license, credits and preview completeness; stray-file and stray-.glb checks",
+      "manifest written only if every check passes; no timestamps, so rebuilds do not churn the file"
+    ],
+    "externalValidator": "Khronos glTF-Validator 2.0.0-dev.3.10 (npm gltf-validator) run manually on all 8 final GLBs: 0 errors, 0 warnings, 0 hints, 2 infos (IMAGE_NPOT_DIMENSIONS for the 512x498 flower texture shared by flower-bush.glb and flowers.glb). Not part of run.sh; see README \"Optional extra validation\".",
+    "previewsRequired": true,
+    "failures": 0,
+    "warnings": []
+  }
+}

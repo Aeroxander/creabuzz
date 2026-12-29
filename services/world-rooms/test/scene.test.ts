@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { SCENE_ASSET_FILES } from "@creaton/game-play";
 import {
   generateServerKeypair,
   serverKeypairFromHex,
@@ -39,9 +41,17 @@ const PILLAR_BOXES = [
   { id: "pillar-sw", minX: -12.25, maxX: -11.75, minZ: 11.75, maxZ: 12.25 },
   { id: "pillar-se", minX: 11.75, maxX: 12.25, minZ: 11.75, maxZ: 12.25 },
 ];
-const TREE_CIRCLES = [
-  { id: "tree-nw", x: -15, z: 6, radius: 0.82 },
-  { id: "tree-ne", x: 14, z: 7, radius: 0.82 },
+// Tree trunks/low branches and boulders for the Quaternius nature props.
+const NATURE_CIRCLES = [
+  { id: "tree-nw", x: -15, z: 6, radius: 0.8 },
+  { id: "tree-ne", x: 14, z: 7, radius: 1.2 },
+  { id: "tree-sw", x: -16.5, z: -9, radius: 0.8 },
+  { id: "tree-se", x: 16, z: -11, radius: 1.25 },
+  { id: "tree-far-nw", x: -15.5, z: 15, radius: 1.3 },
+  { id: "tree-far-ne", x: 15.5, z: 15.5, radius: 0.85 },
+  { id: "rock-west", x: -16.5, z: 2.5, radius: 1.6 },
+  { id: "rock-east", x: 16.5, z: 2, radius: 1.5 },
+  { id: "rock-south", x: 10, z: -13, radius: 1.8 },
 ];
 const HOMESTEAD_CIRCLES = [
   { id: "well", x: 9.5, z: 5, radius: 1.1 },
@@ -57,15 +67,55 @@ const HOMESTEAD_PROPS: ScenePropDefinition[] = [
   { asset: "fence", x: 5, z: 8.6, scale: 1 },
   { asset: "fence", x: 7, z: 8.6, scale: 1 },
 ];
+// Curated Quaternius Stylized Nature props (CC0) shared by both demo worlds.
+const NATURE_PROPS: ScenePropDefinition[] = [
+  { asset: "oak-tree", x: -15, z: 6, yaw: 0.4, scale: 1.15 },
+  { asset: "pine-tree", x: 14, z: 7, yaw: 1.2, scale: 1.1 },
+  { asset: "oak-tree", x: -16.5, z: -9, yaw: 2.1, scale: 1.1 },
+  { asset: "pine-tree", x: 16, z: -11, yaw: 0.7, scale: 1.15 },
+  { asset: "pine-tree", x: -15.5, z: 15, yaw: 3.4, scale: 1.2 },
+  { asset: "oak-tree", x: 15.5, z: 15.5, yaw: 5.2, scale: 1.25 },
+  { asset: "rock", x: -16.5, z: 2.5, yaw: 0.5, scale: 0.9 },
+  { asset: "rock", x: 16.5, z: 2, yaw: 2.2, scale: 0.85 },
+  { asset: "rock", x: 10, z: -13, yaw: 4.1, scale: 1 },
+  { asset: "bush", x: -13, z: 4.2, yaw: 0.4, scale: 1.15 },
+  { asset: "bush", x: -13.2, z: 8.4, yaw: 2.2, scale: 1 },
+  { asset: "bush", x: 13.2, z: -6.8, yaw: 1.4, scale: 1.2 },
+  { asset: "bush", x: 12.7, z: 9.2, yaw: 3.1, scale: 1.05 },
+  { asset: "flower-bush", x: -4.5, z: 10.8, yaw: 0.9, scale: 1 },
+  { asset: "flower-bush", x: 9.8, z: 11.2, yaw: 2.7, scale: 1 },
+  { asset: "flower-bush", x: 12.9, z: -2.2, yaw: 4, scale: 0.95 },
+  { asset: "flower-bush", x: -13, z: -3.2, yaw: 5.5, scale: 1 },
+  { asset: "flowers", x: -10.6, z: 9.4, yaw: 0.3, scale: 1 },
+  { asset: "flowers", x: 11, z: 9.6, yaw: 1.7, scale: 1.05 },
+  { asset: "flowers", x: -11.6, z: -1.2, yaw: 2.9, scale: 0.95 },
+  { asset: "flowers", x: 11.5, z: -3.4, yaw: 4.4, scale: 1 },
+  { asset: "flowers", x: -9.4, z: -11.6, yaw: 5.8, scale: 1 },
+  { asset: "grass", x: -13.4, z: 2, yaw: 0.2, scale: 0.75 },
+  { asset: "grass", x: -14, z: 7.8, yaw: 1.1, scale: 0.8 },
+  { asset: "grass", x: -12.9, z: 10.4, yaw: 2, scale: 0.7 },
+  { asset: "grass", x: 13.4, z: 4.4, yaw: 2.6, scale: 0.7 },
+  { asset: "grass", x: 14.6, z: 8.6, yaw: 3.3, scale: 0.8 },
+  { asset: "grass", x: 13.4, z: 10.6, yaw: 4, scale: 0.7 },
+  { asset: "grass", x: -13.8, z: -5, yaw: 4.8, scale: 0.75 },
+  { asset: "grass", x: -14.2, z: -7.2, yaw: 5.4, scale: 0.8 },
+  { asset: "grass", x: 13, z: -8.6, yaw: 0.9, scale: 0.7 },
+  { asset: "grass", x: 11.6, z: 10.6, yaw: 1.6, scale: 0.65 },
+  { asset: "grass", x: -8.6, z: -9.6, yaw: 2.4, scale: 0.7 },
+  { asset: "grass", x: 7.8, z: -10.8, yaw: 3.7, scale: 0.75 },
+  { asset: "mushroom", x: -13.6, z: 6.8, yaw: 0.5, scale: 1.9 },
+  { asset: "mushroom", x: 12.9, z: 8.1, yaw: 1.9, scale: 1.8 },
+  { asset: "mushroom", x: -16.8, z: -7.4, yaw: 3, scale: 2 },
+  { asset: "mushroom", x: 15.2, z: -9.4, yaw: 4.2, scale: 1.9 },
+  { asset: "mushroom", x: 4.2, z: 10.6, yaw: 5.1, scale: 1.6 },
+];
 const PLAZA_SCENE_PROPS: ScenePropDefinition[] = [
   { asset: "cafe-set", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
-  { asset: "tree", x: -15, z: 6, scale: 1 },
-  { asset: "tree", x: 14, z: 7, scale: 1 },
+  ...NATURE_PROPS,
   ...HOMESTEAD_PROPS,
 ];
 const GARDEN_SCENE_PROPS: ScenePropDefinition[] = [
-  { asset: "tree", x: -15, z: 6, scale: 1 },
-  { asset: "tree", x: 14, z: 7, scale: 1 },
+  ...NATURE_PROPS,
   ...HOMESTEAD_PROPS,
 ];
 
@@ -106,6 +156,12 @@ function resolveSceneProps(scene: unknown): ResolvedWorldDefinition["scene"]["pr
   return resolveWorlds([worldWithScene(scene)])[0]!.scene.props;
 }
 
+// The host's error message lists every supported asset; build the matcher from
+// the shared catalogue so adding a pack cannot leave a stale regex behind.
+const ASSET_ERROR = new RegExp(
+  `^world-host: scene\\.props\\[0\\] for plaza\\.asset must be one of ${SUPPORTED_SCENE_ASSETS.join(", ")}`,
+);
+
 async function readExampleWorlds(): Promise<WorldDefinition[]> {
   const raw = JSON.parse(
     await readFile(new URL("../examples/local.json", import.meta.url), "utf8"),
@@ -115,7 +171,22 @@ async function readExampleWorlds(): Promise<WorldDefinition[]> {
 }
 
 test("scene config exposes the supported assets/limits and defaults omitted scenes to empty props", () => {
-  assert.deepEqual(SUPPORTED_SCENE_ASSETS, ["tree", "cafe-set", "well", "bench", "lantern", "fence"]);
+  assert.deepEqual(SUPPORTED_SCENE_ASSETS, [
+    "tree",
+    "cafe-set",
+    "well",
+    "bench",
+    "lantern",
+    "fence",
+    "oak-tree",
+    "pine-tree",
+    "bush",
+    "flower-bush",
+    "flowers",
+    "grass",
+    "rock",
+    "mushroom",
+  ]);
   assert.equal(MAX_SCENE_PROPS, 64);
   assert.equal(MIN_SCENE_PROP_SCALE, 0.25);
   assert.equal(MAX_SCENE_PROP_SCALE, 4);
@@ -129,6 +200,25 @@ test("scene config exposes the supported assets/limits and defaults omitted scen
     resolved.map((world) => world.scene),
     [{ props: [] }, { props: [] }, { props: [] }],
   );
+});
+
+test("every supported scene asset maps to a shipped GLB through the shared catalogue", () => {
+  assert.deepEqual(Object.keys(SCENE_ASSET_FILES), SUPPORTED_SCENE_ASSETS);
+  const seen = new Set<string>();
+  for (const [asset, file] of Object.entries(SCENE_ASSET_FILES)) {
+    assert.match(file, /^[a-z0-9][a-z0-9/_-]*\.glb$/, asset);
+    assert.equal(file.startsWith("/") || file.includes(".."), false, `${asset} file must stay inside /world-assets`);
+    assert.equal(seen.has(file), false, `${asset}: ${file} is mapped twice`);
+    seen.add(file);
+    const bytes = readFileSync(new URL(`../../../gameweb/public/world-assets/${file}`, import.meta.url));
+    assert.equal(bytes.subarray(0, 4).toString("latin1"), "glTF", `${asset}: ${file} is not a GLB`);
+    assert.equal(bytes.readUInt32LE(4), 2, `${asset}: ${file} is not glTF 2`);
+    assert.equal(bytes.readUInt32LE(8), bytes.byteLength, `${asset}: ${file} has a truncated header length`);
+  }
+  const served = new Set<string>(Object.values(SCENE_ASSET_FILES));
+  for (const asset of ["oak-tree", "pine-tree", "bush", "flower-bush", "flowers", "grass", "rock", "mushroom"]) {
+    assert.ok(served.has(`nature/${asset}.glb`), `${asset} should use the nature pack`);
+  }
 });
 
 test("scene props keep config order, resolve yaw/scale defaults, and drop unknown fields", () => {
@@ -197,22 +287,22 @@ test("scene config rejects malformed scenes, props, assets, positions, yaw and s
     {
       name: "missing asset",
       scene: { props: [{ x: 0, z: 0 }] },
-      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set, well, bench, lantern, fence/,
+      message: ASSET_ERROR,
     },
     {
       name: "unknown asset",
-      scene: { props: [{ asset: "rock", x: 0, z: 0 }] },
-      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set, well, bench, lantern, fence/,
+      scene: { props: [{ asset: "statue", x: 0, z: 0 }] },
+      message: ASSET_ERROR,
     },
     {
       name: "case-mismatched asset",
       scene: { props: [{ asset: "Tree", x: 0, z: 0 }] },
-      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set, well, bench, lantern, fence/,
+      message: ASSET_ERROR,
     },
     {
       name: "non-string asset",
       scene: { props: [{ asset: 7, x: 0, z: 0 }] },
-      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set, well, bench, lantern, fence/,
+      message: ASSET_ERROR,
     },
     {
       name: "missing x",
@@ -421,11 +511,11 @@ test("CLI default demo worlds carry the specified props and matching collision",
   assert.deepEqual(worlds[1]!.scene.props, GARDEN_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[0]!.collision, {
     boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }, BENCH_BOX, FENCE_BOX],
-    circles: [...TREE_CIRCLES, ...HOMESTEAD_CIRCLES],
+    circles: [...NATURE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
   assert.deepEqual(worlds[1]!.collision, {
     boxes: [...PILLAR_BOXES, BENCH_BOX, FENCE_BOX],
-    circles: [...TREE_CIRCLES, ...HOMESTEAD_CIRCLES],
+    circles: [...NATURE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
 });
 
@@ -436,11 +526,11 @@ test("examples/local.json demo worlds carry the specified props and matching col
   assert.deepEqual(worlds[1]!.scene.props, GARDEN_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[0]!.collision, {
     boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }, BENCH_BOX, FENCE_BOX],
-    circles: [...TREE_CIRCLES, ...HOMESTEAD_CIRCLES],
+    circles: [...NATURE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
   assert.deepEqual(worlds[1]!.collision, {
     boxes: [...PILLAR_BOXES, BENCH_BOX, FENCE_BOX],
-    circles: [...TREE_CIRCLES, ...HOMESTEAD_CIRCLES],
+    circles: [...NATURE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
 });
 

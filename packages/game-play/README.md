@@ -37,6 +37,7 @@ Main entry point: [`src/index.ts`](src/index.ts).
 | [`interaction.ts`](src/interaction.ts) | Nearest-in-range interaction lookup and `InteractionManager` focus tracking |
 | [`navigation.ts`](src/navigation.ts) | Deterministic A* over an 8-connected grid (`NavigationGrid`) and waypoint following (`PathFollower`) |
 | [`farm.ts`](src/farm.ts) | Deterministic till/plant/water/grow/harvest farm model and inventory |
+| [`scene-assets.ts`](src/scene-assets.ts) | Shared decorative scene-asset catalogue: host-validated asset ids and the client GLB paths under `/world-assets/` |
 
 ## Use from the host and the One Game client
 

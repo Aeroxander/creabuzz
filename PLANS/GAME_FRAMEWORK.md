@@ -54,17 +54,24 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   100 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 543 new host tests (world-rooms 585); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 544 new host tests (world-rooms 586); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
-  `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
-  derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
-  plaza (café, two trees, well, bench, lantern, three fences = 9 props) and garden (8 props, no café) with separately
-  declared host collision. The **homestead pack** adds 4 Baku-generated GLBs (well, bench, lantern, fence; 2,274 tris,
-  149.6 KB, 5 previews) with its own validator/manifest (Khronos glTF-Validator 0 errors/warnings), and the **villager
-  pack** adds three palette variants on one 15-joint/5-clip rig — **Wren** guide, **Moss** gardener, **Pip** merchant
-  (3 GLBs; 3,054 tris, 18 material slots each; 9,162 tris, 1,066,796 bytes, 8 previews; Wren unchanged) via a Node glTF
-  generator + Baku previews and its own validator/manifest (Khronos 0 errors/warnings), bringing the original procedural
-  assets to **16 GLBs / 27,542 tris / 23 previews**. `/lab/world` preloads all three rigs, renders players as sprout and
+  `lantern`/`fence`/`oak-tree`/`pine-tree`/`bush`/`flower-bush`/`flowers`/`grass`/`rock`/`mushroom` assets ≤64 props with
+  x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision derived; one shared `SCENE_ASSET_FILES` table
+  in `@creaton/game-play` keeps host and client in sync); `/lab/world` loads the Baku and nature GLBs, composes each part
+  under prop yaw/uniform scale, and renders the demo plaza (café + 39 nature props + well/bench/lantern/three fences = 46
+  props) and garden (39 nature props + well/bench/lantern/fences = 45 props, no café) with separately declared host
+  collision (11 circles per world, including nine tree/boulder circles). The **homestead pack** adds 4 Baku-generated
+  GLBs (well, bench, lantern, fence; 2,274 tris, 149.6 KB, 5 previews) with its own validator/manifest (Khronos
+  glTF-Validator 0 errors/warnings); the **villager pack** adds three palette variants on one 15-joint/5-clip rig —
+  **Wren** guide, **Moss** gardener, **Pip** merchant (3 GLBs; 3,054 tris, 18 material slots each; 9,162 tris,
+  1,066,796 bytes, 8 previews; Wren unchanged) via a Node glTF generator + Baku previews and its own validator/manifest
+  (Khronos 0 errors/warnings); the **nature pack** (`scripts/world-assets/nature/`) is the first textured third-party
+  CC0 pack: 8 curated Quaternius Stylized Nature MegaKit GLBs (oak-tree, pine-tree, bush, flower-bush, flowers, grass,
+  rock, mushroom; 14,783 tris, 20,809 verts, 1,500,392 bytes, 12 embedded 512px base-colour textures, 9 previews;
+  gltf-transform 4.5.1 + Baku previews; own validator/manifest; Khronos 0 errors/warnings, 2 NPOT infos), bringing the
+  public asset folders to **24 GLBs / 42,325 tris / 32 previews** (original procedural packs 16 GLBs / 27,542 tris /
+  23 previews). `/lab/world` preloads all three rigs, renders players as sprout and
   each host NPC with its `avatar` rig (fallback: requested → Wren → sprout → box) and exposes `npcAvatars`/per-NPC
   `avatar` in the test hook. Demo worlds have Guide/`wren`, Moss/`gardener`, Pip/`merchant`; a two-client run verified all
   three rigs/assets and per-NPC avatars. The host simulates configured A*
@@ -381,14 +388,17 @@ The generic v0 plan below is implemented on `gameframework`:
   heap, 51 resources/~2.06 MB), low-power on the same page 30.1 fps at a dynamic 0.42× scale (592×423 backing, ~18% of
   pixels, 24.1 MB heap) with the choice surviving reload, mobile 390×844 DPR2 touch defaulting to low-power at 30.1 fps
   / 244×528 backing / 17.3 MB heap with touch controls, and 4× CPU throttle medium ~61 fps (GPU-bound, ~1 ms sim) vs
-  low-power ~30.2 fps. Working budgets documented in gameweb README: join ≤3 s, transfer ≤3 MB, desktop-medium ≥50 fps,
-  low-power/mobile ≥28 fps, heap ≤40 MB, low-power backing ≤~35% of desktop pixels. Physical devices, long sessions and
-  larger worlds remain unmeasured.
+  low-power ~30.2 fps. With the 45-prop nature scene, desktop medium held 59.9–60.2 fps at 1400×1050 (116 draws /
+  203–211 instances, 25.2 MB heap, 742 ms join, 63 resources / 3.36 MB) and mobile 390×844 DPR2 touch low-power 30 fps /
+  253×547 backing / 19.5 MB heap (872 ms join, 64 resources / 3.38 MB). Working budgets documented in gameweb README:
+  join ≤3 s, transfer ≤4 MB (3.36 MB measured with the nature pack), desktop-medium ≥50 fps, low-power/mobile ≥28 fps,
+  heap ≤40 MB, low-power backing ≤~35% of desktop pixels. Physical devices, long sessions and larger worlds remain
+  unmeasured.
   `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager rig named by their `avatar` — Wren,
   gardener Moss or merchant Pip; players stay sprout), offers on-screen touch D-pad/Jump/E controls on coarse-pointer or
   narrow viewports (mobile 390×844 run verified move/release, jump, claim and plant; hidden on desktop), with activity
-  labels, prompts talkable ones on E (Garden plots keep priority), shows broadcast dialogue and composes the Baku
-  café/tree/homestead scene. Optional Garden **energy** (config-gated; max/starting/costs/regen; plant/water/harvest
+  labels, prompts talkable ones on E (Garden plots keep priority), shows broadcast dialogue and composes the café/homestead plus
+  textured Quaternius nature scene. Optional Garden **energy** (config-gated; max/starting/costs/regen; plant/water/harvest
   charged once including through `interact`; `not_enough_energy`; per-player persisted pool, tick regen; `self.energy`/
   `energyMax` in interest and `/worlds.energy`; excluded from soft exports) is enabled in the demo garden (100 max,
   costs 5/2/3, regen 1.5/s) and shown in the world-lab HUD (`world-lab-energy`). Host-configured **rest spots**
@@ -417,7 +427,8 @@ The generic v0 plan below is implemented on `gameframework`:
   persisted need values/random-draw counters and a needs HUD, plus optional NPC crowd separation and connected-player
   avoidance are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
-  villager designs/CC0 packs are built yet, deeper tools/economy (a general shop UI, starting tools) and deeper
+  villager designs are built yet and the crops/interior CC0 packs are not converted (the Quaternius nature pack is),
+  deeper tools/economy (a general shop UI, starting tools) and deeper
   weather simulation (cloud/rain physics, cross-host calendar) are absent though quest-unlocked stat tools with optional
   durability and opt-in equip-mode switching, stock-limited NPC barter trades, optional host-local coins (coin-priced
   trades and quest coin rewards), deterministic host-timed crop pests and day/night phases plus a
@@ -437,15 +448,15 @@ The generic v0 plan below is implemented on `gameframework`:
   `/offers` remains a local signed JSON view; global ranking/moderation is not built.
 - **Recent pre-game additions:** event-based portal consent, NIP-07 extension sign-in, mutual-follow friends/private
   mutes in the client, host-wide admin ban/mute/kick plus host-local private friends/blocks/groups/reports and the
-  moderation lab, relay offer publish/query, Garden-integrated claims, a Baku-generated 3D asset spike loaded into One
-  Game, the One Game capability spike lab, and the reusable gameplay layer + `/lab/play` with a five-clip sprout avatar.
+  moderation lab, relay offer publish/query, Garden-integrated claims, a 3D asset pipeline (Baku spike/homestead/
+  villager plus the textured Quaternius nature pack) loaded into One Game, the One Game capability spike lab, and the reusable gameplay layer + `/lab/play` with a five-clip sprout avatar.
   The gameplay layer is now a shared `@creaton/game-play` package: the host enforces per-world collision, `/lab/world`
   predicts with it and renders animated sprout avatars with follow camera/reconciliation, authoritative jump and
   interpolated remotes; remote `Use` replays from host Garden events. `/lab/world` now uses `walk` input intents,
   generic `player:action`, range-checked E interaction and signed `manifest.gameplay` (collision/range/spawn); legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in); the host simulates configured A* NPC routes
   replicated through interest, fixed timed activity schedules (`activity` in interest), scripted NPC dialogue through
-  `talk`/`npc:talk`, exposes decorative Baku scene props in `/worlds` for `/lab/world` to compose, and offers optional
+  `talk`/`npc:talk`, exposes decorative Baku and Quaternius nature scene props in `/worlds` for `/lab/world` to compose, and offers optional
   Garden energy with per-player costs, regen and persistence.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done

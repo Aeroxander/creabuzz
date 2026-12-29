@@ -21,6 +21,7 @@ import {
   CharacterController,
   findNearestTalkableNpc,
   PLAYER_RADIUS,
+  SCENE_ASSET_FILES,
   type BoxCollider,
   type CircleCollider,
   type CollisionWorld,
@@ -80,19 +81,11 @@ const MIN_CAMERA_PITCH = 0.2;
 const MAX_CAMERA_PITCH = 1.28;
 const MIN_CAMERA_RADIUS = 5;
 const MAX_CAMERA_RADIUS = 20;
-/** Baku-generated static scene GLBs the world lab can render; keep in sync with the host's supported scene assets. */
-const SCENE_ASSETS: Record<string, string> = {
-  tree: "spike/tree.glb",
-  "cafe-set": "spike/cafe-set.glb",
-  well: "homestead/well.glb",
-  bench: "homestead/bench.glb",
-  lantern: "homestead/lantern.glb",
-  fence: "homestead/fence.glb",
-};
 const sceneAssetCache = new Map<string, Promise<ModelViewerPart[]>>();
 
 function loadSceneAsset(asset: string): Promise<ModelViewerPart[]> {
-  const file = SCENE_ASSETS[asset];
+  // Host ids and client GLB paths share one catalogue in @creaton/game-play.
+  const file = (SCENE_ASSET_FILES as Record<string, string>)[asset];
   if (!file) return Promise.reject(new Error(`Unsupported scene asset: ${asset}`));
   let pending = sceneAssetCache.get(asset);
   if (!pending) {

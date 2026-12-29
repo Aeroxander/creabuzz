@@ -116,9 +116,12 @@ Nothing in v0 reads a chain.
 **Content pipeline today:** `scripts/world-assets/spike` is the first reproducible Baku (headless Blender) pipeline:
 Psychoscript generates an original tree, five turnip stages and a café set, exports GLB, renders previews/contact sheets
 and validates them; `gameweb` `/lab/assets` loads the GLBs into One Game. It is procedural-only and static (no rigs,
-animations, LODs, colliders or textures). The next asset step is converting/curating licensed Quaternius (nature/crops)
-and KayKit (interior/food props) packs through the same Baku step, choosing one coherent style, and adding asset
-manifest fields for colliders/LODs/animation clips. No third-party packs were downloaded for the spike.
+animations, LODs, colliders or textures). `scripts/world-assets/nature` now adds a textured third-party CC0 pack: eight
+curated Quaternius Stylized Nature MegaKit models (oak/pine trees, bush, flowering bush, flowers, grass, rock, mushroom)
+are converted to GLBs with embedded 512px base-colour JPEG/PNG textures (`@gltf-transform/cli`), previewed in Baku,
+validated and composed into the demo worlds through the shared `SCENE_ASSET_FILES` catalogue. The next asset steps are
+converting Quaternius Ultimate Crops and KayKit interior/food props, choosing one coherent style, and adding manifest
+fields/derived collision for LODs and animation clips. Raw pack downloads stay outside git.
 
 When adding value:
 
@@ -332,7 +335,7 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    Next: deeper quests (random/branching objectives), moving-platform/other
    dynamic-obstacle replanning, behaviour trees or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (cloud/rain physics, cross-host calendar),
    physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
-   clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
+   clips, the crops/interior CC0 packs still to convert, LODs/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow
