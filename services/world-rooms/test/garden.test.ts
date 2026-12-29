@@ -17,6 +17,7 @@ type TestCommandResult = CommandResult & { code?: string };
 function options(overrides: Partial<GardenOptions> = {}): GardenOptions {
   return {
     growSeconds: 10,
+    interactionRange: 2,
     crops: ["turnip", "carrot"],
     plots: [{ plotId: "plot-1", x: 0, z: 0, width: 5, depth: 5 }],
     inactivitySeconds: null,
@@ -439,4 +440,73 @@ test("validateWorldSave accepts ClaimStore snapshots and rejects malformed claim
     mutate(candidate);
     assert.equal(validateWorldSave(candidate), false, name);
   }
+});
+
+test("interact advances the nearest in-range plot and rejects out-of-range or missing plots", async () => {
+  const { state, send, setNow, events } = fixture();
+  state.players[OWNER]!.x = 20;
+  state.players[OWNER]!.z = 20;
+  assert.deepEqual(await send("interact", {}), {
+    ok: false,
+    error: "Nothing is close enough to interact with.",
+    code: "no_interaction",
+  });
+
+  // A 5x5 plot centred at 0,0 extends to x=2.5; range 2.0 allows a player at x=4.5.
+  state.players[OWNER]!.x = 4.5;
+  state.players[OWNER]!.z = 0;
+  const claim = await send("interact", {});
+  assert.equal(claim?.ok, true);
+  if (claim?.ok) assert.equal((claim.result as { action?: string }).action, "claim");
+  assert.equal(state.claims.claims["plot-1"]?.owner, OWNER);
+  assert.equal((events.find((event) => event.type === "garden:claimed") as { data?: { from?: string } } | undefined)?.data?.from, OWNER);
+
+  state.players[OWNER]!.x = 0;
+  state.players[OWNER]!.z = 0;
+  const plant = await send("interact", {});
+  assert.equal(plant?.ok, true);
+  if (plant?.ok) assert.equal((plant.result as { action?: string }).action, "plant");
+  assert.equal(state.crops["plot-1"]?.crop, "turnip");
+  assert.equal(state.crops["plot-1"]?.watered, false);
+
+  const water = await send("interact", {});
+  assert.equal(water?.ok, true);
+  if (water?.ok) assert.equal((water.result as { action?: string }).action, "water");
+  assert.equal(state.crops["plot-1"]?.watered, true);
+  assert.deepEqual(await send("interact", {}), {
+    ok: false,
+    error: "That crop is still growing.",
+    code: "crop_not_ready",
+  });
+
+  setNow(110);
+  const harvest = await send("interact", {});
+  assert.equal(harvest?.ok, true);
+  if (harvest?.ok) assert.equal((harvest.result as { action?: string }).action, "harvest");
+  assert.equal(state.crops["plot-1"], undefined);
+  assert.equal(state.players[OWNER]?.inventory.turnip, 1);
+
+  assert.deepEqual(await send("interact", { plotId: "missing" }), {
+    ok: false,
+    error: "That plot does not exist.",
+    code: "unknown_plot",
+  });
+  state.players[OWNER]!.x = 20;
+  state.players[OWNER]!.z = 20;
+  assert.deepEqual(await send("interact", { plotId: "plot-1" }), {
+    ok: false,
+    error: "Nothing is close enough to interact with.",
+    code: "no_interaction",
+  });
+
+  // A nearby non-owner cannot advance a claimed plot; the host re-validates ownership inside the delegated action.
+  state.players[OWNER]!.x = 0;
+  state.players[OWNER]!.z = 0;
+  state.players[OTHER]!.x = 0;
+  state.players[OTHER]!.z = 0;
+  assert.deepEqual(await send("interact", {}, OTHER), {
+    ok: false,
+    error: "Only the plot owner can do that.",
+    code: "not_plot_owner",
+  });
 });

@@ -181,10 +181,13 @@ has nothing to do with land claims. Endpoint shapes, limits, privacy and failure
 step speed and bounds, resolves per-world XZ `collision` boxes/circles, accepts `jump: true` only from the ground and
 simulates a flat-ground `y`/gravity arc using the shared `JUMP_SPEED`/`GRAVITY` constants. `world:interest` carries `y`
 for self and other players. The client predicts with the same `@creaton/game-play` rules using the layout advertised in
-`GET /worlds` (`collision`, `boundsHalfExtent`, `playerRadius`). Collision layout is host config, not signed kernel data
-and not carried through portals; `/worlds` is a reference-host HTTP extension, not a protocol requirement. Garden
-action events now include `data.from` (the acting player) so clients can replay remote `Use` animations; there is no
-generic action-event or input-intent command in this protocol version.
+`GET /worlds` (`collision`, `boundsHalfExtent`, `playerRadius`, `interactionRange`). Collision layout and interaction
+range are host config, not signed kernel data and not carried through portals; `/worlds` is a reference-host HTTP
+extension, not a protocol requirement. A Garden `interact` command with optional `{ plotId }` lets the host pick the
+nearest plot within range and advance the next valid gardening step; successful action commands broadcast a generic
+`player:action` event (`data: { from, action, plotId? }`), and Garden events also carry `data.from`, so clients replay
+the acting avatar's `Use` animation. There is no input-intent move command in this protocol version (the client still
+sends absolute `move` targets).
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path

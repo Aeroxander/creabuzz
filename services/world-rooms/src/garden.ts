@@ -353,6 +353,49 @@ function handleGardenCommand(
       context.emit({ type: "garden:harvested", data: { plotId: allowed.plot.plotId, crop: crop.crop, count, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, crop: crop.crop, count } };
     }
+    case "interact": {
+      // Proximity-based one-key gardening: the host picks the nearest plot within interactionRange of the player's
+      // rectangle edge (or the supplied plotId) and advances the next valid step (claim -> plant turnip -> water ->
+      // harvest). The host re-validates ownership/state by delegating to the normal action; the player cannot act on a
+      // plot from across the map.
+      const requestedPlot = payload.plotId === undefined ? undefined : plotById(options, payload.plotId);
+      if (payload.plotId !== undefined && !requestedPlot) return fail("That plot does not exist.", "unknown_plot");
+      const candidates = requestedPlot ? [requestedPlot] : options.plots;
+      let chosen: GardenPlotDefinition | undefined;
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (const plot of candidates) {
+        const halfWidth = plot.width / 2;
+        const halfDepth = plot.depth / 2;
+        const dx = Math.max(plot.x - halfWidth - player.x, 0, player.x - (plot.x + halfWidth));
+        const dz = Math.max(plot.z - halfDepth - player.z, 0, player.z - (plot.z + halfDepth));
+        const distance = Math.hypot(dx, dz);
+        if (distance <= options.interactionRange && distance < bestDistance) {
+          bestDistance = distance;
+          chosen = plot;
+        }
+      }
+      if (!chosen) return fail("Nothing is close enough to interact with.", "no_interaction");
+      const claim = claimFor(state, chosen.plotId);
+      const crop = state.crops[chosen.plotId];
+      let nextAction: "claim" | "plant" | "water" | "harvest";
+      if (!claim) nextAction = "claim";
+      else if (!crop) nextAction = "plant";
+      else if (!crop.watered) nextAction = "water";
+      else if (cropStage(crop, context.now, options.growSeconds) >= 3) nextAction = "harvest";
+      else return fail("That crop is still growing.", "crop_not_ready");
+      const nested: CommandEnvelope = {
+        ...command,
+        type: nextAction,
+        payload: nextAction === "plant" ? { plotId: chosen.plotId, crop: "turnip" } : { plotId: chosen.plotId },
+      };
+      const nestedResult = handleGardenCommand(context, nested, options, policy);
+      if (!nestedResult) return fail("Nothing happened.", "interaction_failed");
+      if (!nestedResult.ok) return nestedResult;
+      return {
+        ok: true,
+        result: { action: nextAction, ...(isRecord(nestedResult.result) ? nestedResult.result : { result: nestedResult.result }) },
+      };
+    }
     default:
       return undefined;
   }

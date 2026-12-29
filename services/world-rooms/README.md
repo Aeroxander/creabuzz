@@ -28,9 +28,12 @@ targets are clamped to step speed and bounds and resolved through the shared `mo
 host accepts them, so clients cannot walk through advertised obstacles; a diagonal push slides along the free axis.
 A `move` may also carry `jump: true`: grounded jumps start a host-side flat-ground gravity arc with the shared
 `JUMP_SPEED`/`GRAVITY` constants and broadcast `y` in interest (double jumps are ignored; vertical state is ephemeral).
-Garden action events carry `data.from` so other clients can replay remote `Use` animations. There is no generic action
-protocol or range-checked interaction yet. The CLI default demo worlds and `examples/local.json` include the four
-decorative pillars as boxes.
+Garden `interact` accepts `{ plotId? }`, picks the nearest plot within `garden.interactionRange` (default 2m, advertised
+in `/worlds`) of the player's rectangle edge and advances claim → plant turnip → water → harvest with the normal
+ownership/role checks. Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
+events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol still uses
+absolute `move` targets (no input-intent command), and the client farm/A* lab is not host gameplay. The CLI default
+demo worlds and `examples/local.json` include the four decorative pillars as boxes.
 
 ## Run
 
@@ -62,6 +65,7 @@ Tests: Garden claims/roles/transfer/reclaim/timing, Plaza interest/movement/idem
 single-writer lock, soft-import modes/replay/overwrite refusal, in-process host + Colyseus SDK integration, host
 moderation and admin CORS preflight, relay offer publish/query with a mock relay, host-local social/report flows
 (friends, blocks, groups/roles, reports, resolution, banned actors), and a two-process federation test (signed session
-auth, portal consent, ruleset mismatch, export/import, offers). Collision/vertical tests cover box/circle stop+slide,
-unchanged empty-obstacle bounds, `/worlds` advertising the layout, malformed-config rejection and authoritative
-jump/double-jump/landing (50 tests total).
+auth, portal consent, ruleset mismatch, export/import, offers). Collision/vertical/interaction tests cover box/circle
+stop+slide, unchanged empty-obstacle bounds, `/worlds` advertising the layout/range, malformed-config rejection,
+authoritative jump/double-jump/landing, the host-validated `interact` loop and generic `player:action` events
+(51 tests total).

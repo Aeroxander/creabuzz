@@ -230,6 +230,8 @@ test("GET /worlds exposes the configured collision layout, boundsHalfExtent and 
     assert.deepEqual(garden.collision, { boxes: [], circles: [] });
     assert.equal(garden.boundsHalfExtent, 18);
     assert.equal(garden.playerRadius, PLAYER_RADIUS);
+    assert.equal(plaza.interactionRange, null);
+    assert.equal(garden.interactionRange, 2);
     // Existing fields are still present and unchanged in shape.
     for (const world of body.worlds) {
       for (const key of [

@@ -38,6 +38,7 @@ import {
 import type { GardenPlotDefinition, ResolvedHostConfig, ResolvedWorldDefinition, RuntimeSettings } from "./config.js";
 import { runtimeSettings } from "./config.js";
 import { createGardenModule, gardenPlotView, plotEntityId, type GardenPlotView } from "./garden.js";
+
 import {
   applySoftState,
   cleanDisplayName,
@@ -49,6 +50,20 @@ import {
   type StoredPlayer,
   type WorldSave,
 } from "./state.js";
+
+/** Successful commands that should emit a generic `player:action` event for remote avatar animation/interaction. */
+const PLAYER_ACTION_TYPES = new Set([
+  "claim",
+  "unclaim",
+  "plant",
+  "water",
+  "harvest",
+  "interact",
+  "assign-role",
+  "remove-member",
+  "transfer-claim",
+  "leave-claim",
+]);
 
 const PUBKEY_RE = /^[0-9a-f]{64}$/;
 const COMMAND_CONTROL = /[\u0000-\u001f\u007f]/g;
@@ -673,6 +688,18 @@ export class WorldRuntime {
         authenticatedPlayerPubkey: session.pubkey,
       });
       if (result.ok) this.markDirty();
+      const rawType = isRecord(raw) && typeof raw.type === "string" ? raw.type : undefined;
+      if (result.ok && !result.duplicate && rawType !== undefined && PLAYER_ACTION_TYPES.has(rawType)) {
+        const rawPayload = isRecord(raw) && isRecord(raw.payload) ? raw.payload : {};
+        this.broadcastEvent({
+          type: "player:action",
+          data: {
+            from: session.pubkey,
+            action: rawType,
+            ...(typeof rawPayload.plotId === "string" ? { plotId: rawPayload.plotId } : {}),
+          },
+        });
+      }
       return { ...result, ...(commandId === undefined ? {} : { commandId }) };
     } catch (error) {
       console.error(`world-rooms: command handler failed for ${session.pubkey} (${commandId ?? "no-id"})`, error);

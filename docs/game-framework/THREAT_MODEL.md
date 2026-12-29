@@ -43,7 +43,7 @@ These are enforced by the kernel/host and covered by tests:
 | One writer per shard | Advisory pid lock; second runtime refuses while live; stale locks reclaimed once. |
 | Restart persistence | Atomic fsync+rename JSON snapshots; clock, players, claims/crops and ledgers survive restart. A failed save keeps the dirty flag and retries; shutdown waits for queued writes before releasing the lock. |
 | Interest is filtered | Spatial grid with radius/hysteresis; two-client runtime + browser tests show a far player is not sent; self is not duplicated in the player list. |
-| Server-authoritative movement/action | Clients send absolute `move` targets; host clamps bounds/step, resolves the same XZ collision layout (`boxes`/`circles`, radius 0.38) and simulates flat-ground jump/gravity from a grounded-only `jump` flag before accepting; interest broadcasts `y`. Host checks ownership/timing and owns inventory/claim state. Garden action events carry `data.from` for remote `Use` replay, but there is no generic action protocol or range-checked interaction yet; client prediction/visuals are advisory. |
+| Server-authoritative movement/action | Clients send absolute `move` targets; host clamps bounds/step, resolves the same XZ collision layout (`boxes`/`circles`, radius 0.38) and simulates flat-ground jump/gravity from a grounded-only `jump` flag before accepting; interest broadcasts `y`. Host checks ownership/timing and owns inventory/claim state. `interact` is range-checked against the player's position and re-validates ownership/role/state; successful actions emit generic `player:action` (`from`, `action`, `plotId?`) plus Garden events for remote `Use` replay. Client prediction/visuals are advisory; `move` is still an absolute target, not an input intent. |
 
 ## What a host can still do
 
@@ -185,13 +185,13 @@ Before shipping any token, item, currency or redeemable thing:
 - Decide whether host-local social state should ever be portable (for example user-consented export) and how
   cross-host block/mute/moderation signals would be trusted; today it is deliberately host-local.
 - The gameplay transport is still partial: the host clamps absolute `move` targets, enforces per-world XZ collision and
-  simulates the jump arc (`y` is broadcast; double jumps are ignored), and Garden events carry the actor so clients can
-  replay `Use`. But action events are Garden-specific (no generic action protocol), interaction is not
-  range-checked by the host, and movement uses absolute targets rather than input intents, so a modified client can
-  request any target within the speed/step envelope and can still display local-only visual actions (for example a
-  client-side `Use` before the host rejects the command). Remote avatars infer Walk/Run/Jump from interest samples plus
-  interpolation; host tick rate still bounds update frequency. Collision layout is trusted host config (validated,
-  ≤256 entries per kind), not signed manifest data; portals do not carry it, so each host enforces its own layout.
+  simulates the jump arc (`y` is broadcast; double jumps are ignored), range-checks `interact` against the plot
+  rectangle and emits generic `player:action` events so clients can replay `Use` only after host acceptance. But
+  movement uses absolute targets rather than input intents, so a modified client can request any target within the
+  speed/step envelope; it cannot pass collision, exceed the step allowance, interact from out of range or advance a
+  plot without the host's permission checks. Interaction range/collision layout are trusted host config (validated,
+  ≤256 collision entries per kind), not signed manifest data; portals do not carry them, so each host enforces its own.
+  Remote avatars infer Walk/Run/Jump from interest samples plus interpolation; host tick rate bounds update frequency.
   Vertical state is ephemeral and flat-ground only. Do not treat client-side prediction/animation as anti-cheat
   evidence.
 - Add automatic manifest refresh/rotation with a rotation record and old-key trust window.

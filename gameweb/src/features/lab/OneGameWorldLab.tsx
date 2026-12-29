@@ -74,6 +74,7 @@ interface WorldInfo {
   collision?: { boxes?: BoxCollider[]; circles?: CircleCollider[] };
   boundsHalfExtent?: number;
   playerRadius?: number;
+  interactionRange?: number | null;
 }
 
 interface DirectoryWorld {
@@ -159,6 +160,24 @@ function collisionWorldFor(worldInfo: WorldInfo): CollisionWorld {
   };
 }
 
+/** Distance from a point to a Garden plot's rectangle (0 while inside it), matching the host's interact rule. */
+function distanceToPlot(plot: PlotView, x: number, z: number): number {
+  const halfWidth = plot.width / 2;
+  const halfDepth = plot.depth / 2;
+  const dx = Math.max(plot.x - halfWidth - x, 0, x - (plot.x + halfWidth));
+  const dz = Math.max(plot.z - halfDepth - z, 0, z - (plot.z + halfDepth));
+  return Math.hypot(dx, dz);
+}
+
+/** Client-side prompt for the next step; the host still validates ownership and state for the actual `interact`. */
+function plotPromptFor(plot: PlotView): { prompt: string; actionable: boolean } {
+  if (!plot.owner) return { prompt: "Claim plot", actionable: true };
+  if (!plot.crop) return { prompt: "Plant turnip", actionable: true };
+  if (!plot.crop.watered) return { prompt: "Water turnip", actionable: true };
+  if (plot.crop.stage >= 3) return { prompt: "Harvest turnip", actionable: true };
+  return { prompt: "Turnip is growing…", actionable: false };
+}
+
 function describeEvent(event: any): ChatLine | null {
   const data = event?.data ?? {};
   const id = `${event?.type ?? "event"}-${data.at ?? Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -231,6 +250,7 @@ export function OneGameWorldLab() {
   const [discoveringTarget, setDiscoveringTarget] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [socialActionError, setSocialActionError] = useState<string | null>(null);
+  const [interactHint, setInteractHint] = useState("Walk near a Garden plot and press E.");
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
 
   const roomRef = useRef<ColyseusRoom | null>(null);
@@ -238,7 +258,9 @@ export function OneGameWorldLab() {
   const keysRef = useRef(new Set<string>());
   const localRef = useRef({ x: 0, z: 0 });
   const jumpRequestedRef = useRef(false);
-  const useAnimRef = useRef(false);
+  const interactRequestedRef = useRef(false);
+  const interactFocusRef = useRef<{ plotId: string; prompt: string; actionable: boolean } | null>(null);
+  const interactHintRef = useRef("Walk near a Garden plot and press E.");
   const cameraOrbitRef = useRef({ ...INITIAL_CAMERA_ORBIT });
   const cameraDragRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const debugRef = useRef<(() => Record<string, unknown>) | null>(null);
@@ -332,6 +354,12 @@ export function OneGameWorldLab() {
     return () => {
       delete scope.__oneGameWorldLab;
     };
+  }, []);
+
+  // Poll the interaction prompt computed in the render loop at 10 Hz (no per-frame React renders).
+  useEffect(() => {
+    const timer = window.setInterval(() => setInteractHint(interactHintRef.current), 100);
+    return () => window.clearInterval(timer);
   }, []);
 
   // Read optional ?host=...&world=... query parameters for automated and shared demos.
@@ -438,8 +466,10 @@ export function OneGameWorldLab() {
     let room: ColyseusRoom | null = null;
     const avatarSet = avatarAssets === "failed" ? null : avatarAssets;
     const collisionWorld = collisionWorldFor(activeWorld);
+    const interactionRange = activeWorld.interactionRange ?? 2;
     const playerEntities = new Map<string, RemoteAvatar>();
     const plotEntities = new Map<string, { signature: string; ids: number[] }>();
+    let lastPlots: PlotView[] = [];
     let selfEntity: number | null = null;
     let selfAnimation: AnimationStateMachine | null = null;
     let selfClip = "Idle";
@@ -460,6 +490,9 @@ export function OneGameWorldLab() {
     setStatus(`Joining ${activeWorld.name}…`);
     keysRef.current.clear();
     jumpRequestedRef.current = false;
+    interactRequestedRef.current = false;
+    interactFocusRef.current = null;
+    interactHintRef.current = "Walk near a Garden plot and press E.";
     localRef.current = { x: 0, z: 0 };
 
     const spawnAvatar = (x: number, z: number, yaw: number, self: boolean): number => {
@@ -490,6 +523,7 @@ export function OneGameWorldLab() {
       if (cancelled) return;
       setPlayers(payload.players ?? []);
       setPlots(payload.plots ?? []);
+      lastPlots = payload.plots ?? [];
       setHudSelf(payload.self);
 
       const serverY = payload.self.y ?? 0;
@@ -663,11 +697,49 @@ export function OneGameWorldLab() {
           }
         }
 
-        if (selfAnimation && avatarSet) {
-          if (useAnimRef.current) {
-            selfAnimation.triggerUse();
-            useAnimRef.current = false;
+        // Host-validated proximity interaction: the plot prompt is derived locally, while E sends `interact` with the
+        // chosen plot and the host re-checks range/ownership/state before applying the next gardening step.
+        let focus: { plotId: string; prompt: string; actionable: boolean } | null = null;
+        if (activeWorld.kind === "garden") {
+          let bestDistance = Number.POSITIVE_INFINITY;
+          for (const plot of lastPlots) {
+            const distance = distanceToPlot(plot, activeController.state.x, activeController.state.z);
+            if (distance <= interactionRange && distance < bestDistance) {
+              bestDistance = distance;
+              focus = { plotId: plot.plotId, ...plotPromptFor(plot) };
+            }
           }
+        }
+        interactFocusRef.current = focus;
+        interactHintRef.current = focus
+          ? focus.actionable
+            ? `E — ${focus.prompt}`
+            : focus.prompt
+          : activeWorld.kind === "garden"
+            ? "Walk near a plot and press E."
+            : "Plots are only in the Garden sandbox.";
+        if (interactRequestedRef.current) {
+          interactRequestedRef.current = false;
+          if (focus && activeRoom && meta && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
+            if (focus.actionable) {
+              activeRoom.send("world:command", {
+                protocolVersion: PROTOCOL_VERSION,
+                commandId: newCommandId(),
+                playerPubkey: meta.playerPubkey,
+                worldId: meta.worldId,
+                shardId: meta.shardId,
+                rulesetHash: meta.rulesetHash,
+                type: "interact",
+                payload: { plotId: focus.plotId },
+                issuedAt: Math.floor(Date.now() / 1000),
+              });
+            } else {
+              setCommandError("That turnip is still growing.");
+            }
+          }
+        }
+
+        if (selfAnimation && avatarSet) {
           const snap = selfAnimation.update(dt, { speed: activeController.state.speed, grounded: activeController.state.grounded, verticalVelocity: activeController.state.vy });
           const blending = world.has(selfEntity, Animation.Blend);
           if (!blending && snap.clip !== selfClip) {
@@ -767,6 +839,8 @@ export function OneGameWorldLab() {
         circles: collisionWorld.circles.length,
         bounds: collisionWorld.bounds,
       },
+      focus: interactFocusRef.current,
+      interactionRange,
       camera: { yaw: orbit.yaw, pitch: orbit.pitch, radius: orbit.radius },
     });
 
@@ -802,9 +876,13 @@ export function OneGameWorldLab() {
           const eventType = typeof event?.type === "string" ? event.type : "";
           const data = event?.data ?? {};
           const actor = typeof data.from === "string" ? data.from : typeof data.owner === "string" ? data.owner : null;
-          if (eventType.startsWith("garden:") && actor && actor !== playerPubkey) {
-            const avatar = playerEntities.get(actor);
-            if (avatar) avatar.animation.triggerUse();
+          if ((eventType === "player:action" || eventType.startsWith("garden:")) && actor) {
+            if (actor === playerPubkey) {
+              selfAnimation?.triggerUse();
+            } else {
+              const avatar = playerEntities.get(actor);
+              if (avatar) avatar.animation.triggerUse();
+            }
           }
         });
         room.onMessage("world:command-result", (result: any) => {
@@ -831,7 +909,9 @@ export function OneGameWorldLab() {
       window.cancelAnimationFrame(raf);
       keysRef.current.clear();
       jumpRequestedRef.current = false;
-      useAnimRef.current = false;
+      interactRequestedRef.current = false;
+      interactFocusRef.current = null;
+      interactHintRef.current = "Walk near a Garden plot and press E.";
       roomMetaRef.current = null;
       roomRef.current = null;
       debugRef.current = null;
@@ -848,6 +928,8 @@ export function OneGameWorldLab() {
     activeWorld?.collision,
     activeWorld?.boundsHalfExtent,
     activeWorld?.playerRadius,
+    activeWorld?.kind,
+    activeWorld?.interactionRange,
     hostUrl,
     hostServerId,
     playerPubkey,
@@ -864,6 +946,11 @@ export function OneGameWorldLab() {
       (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
     const down = (event: KeyboardEvent) => {
       if (isTyping(event.target)) return;
+      if (event.code === "KeyE") {
+        event.preventDefault();
+        interactRequestedRef.current = true;
+        return;
+      }
       if (event.code === "Space") {
         const active = document.activeElement;
         if (active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement) return;
@@ -879,6 +966,7 @@ export function OneGameWorldLab() {
     const clear = () => {
       keysRef.current.clear();
       jumpRequestedRef.current = false;
+      interactRequestedRef.current = false;
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -952,8 +1040,6 @@ export function OneGameWorldLab() {
       payload,
       issuedAt: Math.floor(Date.now() / 1000),
     });
-    // Garden/action buttons should read as a "Use" one-shot on the local avatar; movement/chat stay locomotion-only.
-    if (type !== "chat" && type !== "emote") useAnimRef.current = true;
   };
 
   const handleConnect = () => {
@@ -1581,6 +1667,9 @@ export function OneGameWorldLab() {
               : avatarAssets === "failed"
                 ? "Box avatar fallback (sprout asset unavailable)"
                 : "Five-clip sprout avatar (Idle/Walk/Run/Jump/Use)"}
+          </p>
+          <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-interact-hint">
+            {interactHint}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {["wave", "sparkle", "dance", "heart"].map((emote) => (

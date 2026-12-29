@@ -265,8 +265,20 @@ test("garden runtime enforces claims and ownership, exports only soft state, and
     const harvest = await runtime.handleCommand("sA", harvestCommand);
     assert.equal(harvest.ok, true);
     if (harvest.ok) assert.deepEqual(harvest.result, { plotId: "plot-1", crop: "turnip", count: 1 });
+    const actionEvents = () =>
+      a.messages.filter(
+        (message) =>
+          message.type === "world:event" &&
+          (message.payload as { type?: string }).type === "player:action" &&
+          (message.payload as { data?: { action?: string } }).data?.action === "harvest",
+      );
+    assert.equal(actionEvents().length, 1);
+    assert.equal((actionEvents()[0]!.payload as { data: { from: string; plotId: string } }).data.from, PLAYER_A);
+    assert.equal((actionEvents()[0]!.payload as { data: { from: string; plotId: string } }).data.plotId, "plot-1");
     const harvestReplay = await runtime.handleCommand("sA", harvestCommand);
     assert.equal(harvestReplay.duplicate, true);
+    // A replayed command returns the cached success and must not broadcast the generic action event again.
+    assert.equal(actionEvents().length, 1);
     assert.equal(runtime.state.players[PLAYER_A]?.inventory.turnip, 1);
     assert.equal(codeOf(await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "harvest", { plotId: "plot-1" }))), "plot_empty");
 

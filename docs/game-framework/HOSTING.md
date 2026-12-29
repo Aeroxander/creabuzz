@@ -76,6 +76,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
       },
       "garden": {
         "growSeconds": 20,              // 0 in tests for deterministic harvest
+        "interactionRange": 2,          // metres from a plot edge for the proximity `interact` command
         "plots": [
           { "plotId": "plot-1", "x": -6, "z": -4, "width": 5, "depth": 5 }
         ],
@@ -152,7 +153,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: world metadata, manifest, runtime `roomId` (ephemeral), player count, plus `collision` (`boxes`/`circles`), `boundsHalfExtent` and `playerRadius` for client prediction |
+| GET | `/worlds` | live directory: world metadata, manifest, runtime `roomId` (ephemeral), player count, plus `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius` and `interactionRange` (Garden, else null) for client prediction/prompts |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
@@ -356,11 +357,21 @@ and sends `move` targets at about 10 Hz (`payload: { x, z, yaw?, jump? }`). The 
    Vertical state is ephemeral per connection (not persisted); a rejoin starts on the ground. The client sends the jump
    immediately on Space rather than waiting for the next 10 Hz move tick.
 
-Clients reconcile from `world:interest.self` when predicted and accepted positions/heights diverge. Garden action
-commands now carry the actor as `data.from` on their `world:event` payloads so other clients can replay the acting
-avatar's `Use` animation; there is no generic action protocol yet, and interaction is still initiated by the existing
-command buttons (not range-checked by the host). Collision layout is host config, not signed manifest data and not
-carried across portals; a target host enforces its own. The vertical model is flat-ground only (no terrain/slopes).
+Clients reconcile from `world:interest.self` when predicted and accepted positions/heights diverge.
+
+**Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
+rectangle edge for the `interact` command. `interact` with `{ plotId? }` picks the nearest plot in range (or the given
+one), then advances the next valid step: claim (unclaimed) → plant turnip (claimed, no crop) → water (unwatered) →
+harvest (stage 3 ready); a growing crop returns `crop_not_ready`. It delegates to the normal handlers, so ownership and
+role checks are re-validated and the normal Garden events fire. `/lab/world` shows the equivalent prompt and sends
+`interact` on E; the direct `claim`/`plant`/`water`/`harvest` commands still exist.
+
+Successful action commands (including `interact` and the claim/role/transfer actions) broadcast a generic
+`world:event` `player:action` with `data: { from, action, plotId? }`; Garden events also carry `data.from`. Clients
+replay the acting avatar's `Use` animation from these host-validated events; duplicate command replays do not re-emit
+the event. There is still no input-intent move command or manifest-carried collision layout: collision and interaction
+range are host config, not signed data and not carried across portals; a target host enforces its own. The vertical model
+is flat-ground only (no terrain/slopes).
 
 ## Private social graph, groups and reports (host-local)
 

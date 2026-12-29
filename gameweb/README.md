@@ -131,9 +131,12 @@ world). The page:
   pressed; the host clamps step speed, resolves the same collision rules, starts a grounded-only jump and broadcasts
   `y`. The client reconciles `x`/`z`/`y` from `world:interest.self` on clear drift and interpolates remote positions,
   height and yaw at display rate;
-- remote avatars show Idle/Walk/Run/Jump from interest; garden action buttons trigger the local `Use` one-shot and other
-  clients replay `Use` on the acting avatar from the host's Garden event (`data.from`);
-- sends `chat`, `emote` and the optional Garden `claim` / `plant` / `water` / `harvest` commands;
+- remote avatars show Idle/Walk/Run/Jump from interest; the acting client and observers replay `Use` from the host's
+  generic `player:action`/Garden events (`data.from`) after the host accepts an action, not from a local-only guess;
+- shows an **E prompt** for the nearest Garden plot within the host-advertised `interactionRange` of the plot's edge
+  (`Claim plot`, `Plant turnip`, `Water turnip`, `Harvest turnip`, or `Turnip is growing…`). E sends the new `interact`
+  command with that plot; the host re-checks range, ownership and state and advances the next step. The plot action
+  buttons still exist for direct access and send the explicit `claim` / `plant` / `water` / `harvest` commands;
 - has a **portal travel** panel: see the host's seed directory (own + trusted + configured peers), discover another
   host/world, export the soft profile, sign player consent, request
   the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
@@ -150,13 +153,16 @@ world). The page:
 
 Verified in Chromium with WebGPU:
 
-- **Gameplay integration (two clients, live host with a test collision box):** `/worlds` advertised the box, bounds 24
-  and radius 0.38; both clients loaded the sprout avatar and saw each other. Walking into the box stopped at `x≈1.62`
-  with a collision event and the host accepted `x≈1.6`; Walk/Run/Jump clips, camera orbit, remote `Walk`→`Idle`, chat,
-  predicted-vs-server reconciliation, Garden claim/crop sync with local and remote `Use` replay, and the cross-host
-  portal trip into the target Garden with the sprout avatar all passed. During a jump the host reported `self.y≈0.45`,
-  the observer saw the remote `Jump` clip at `y≈0.17` and landing, and the Garden observer replayed the actor's `Use`
-  from the host `garden:claimed` event.
+- **Gameplay integration (two clients, live host with a test collision box):** `/worlds` advertised the box, bounds 24,
+  radius 0.38 and Garden `interactionRange: 2`; both clients loaded the sprout avatar and saw each other. Walking into
+  the box stopped at `x≈1.62` with a collision event and the host accepted `x≈1.6`; Walk/Run/Jump clips, camera orbit,
+  remote `Walk`→`Idle`, chat, predicted-vs-server reconciliation, Garden claim/crop sync with remote `Use` replay, and
+  the cross-host portal trip into the target Garden with the sprout avatar all passed. During a jump the host reported
+  `self.y≈0.45`, the observer saw the remote `Jump` clip at `y≈0.17` and landing, and the Garden observer replayed the
+  actor's `Use` from the host action event.
+- **E-only Garden loop:** at spawn the prompt read `E — Claim plot` for plot-2; pressing E claim → plant → water showed
+  the growing prompt (and an E press then surfaced `That turnip is still growing.`), waited for stage 3, then harvest.
+  The observer saw the claim/crop state sync and the remote `Use` animation.
 - Two authenticated clients joined a live Plaza, saw each other in range, exchanged chat/emotes, and later both
   travelled to the Garden host; a claim made by one appeared for the other.
 - The **browser portal flow across two hosts** worked: Player A exported from Host A Plaza, signed consent, Host A

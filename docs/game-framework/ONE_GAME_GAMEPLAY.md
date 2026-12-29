@@ -75,9 +75,16 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   gravity in `tick` using the shared `JUMP_SPEED` (5.4) / `GRAVITY` (16) constants with ~1/60 s substeps. `world:interest`
   carries `y` in `self` and every `players[]` entry, so all clients see the same arc. Double jumps are ignored and landing
   returns to `y = 0`.
-- **Action events:** host-validated Garden commands now include the acting pubkey as `data.from` on their
-  `world:event` messages (`garden:claimed`, `planted`, `watered`, `harvested`, role/member/transfer events), letting
-  other clients replay the acting avatar's `Use` animation from the authoritative event.
+- **Action events:** successful action commands now emit a generic `world:event` `player:action` with
+  `data: { from, action, plotId? }` (claim/unclaim/plant/water/harvest/interact/role/member/transfer/leave). Garden
+  events also include the acting pubkey as `data.from`, so clients can replay the acting avatar's `Use` animation from
+  the authoritative event; replaying a duplicate command does not re-emit the event.
+- **Host-validated proximity interaction (`interact`):** a new Garden command picks the nearest plot within
+  `garden.interactionRange` metres of the plot rectangle's edge (default 2; `GET /worlds` exposes `interactionRange`),
+  or the requested `plotId` if supplied, and advances the next valid step: claim → plant turnip → water → harvest. It
+  delegates to the normal action handlers, so ownership/role/state are re-validated and the usual events fire. Errors:
+  `no_interaction`, `unknown_plot`, `crop_not_ready`/permission codes. This gives clients a one-key proximity loop
+  without trusting client-side range checks.
 
 **Reference client (`/lab/world`).**
 
@@ -89,10 +96,16 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   (position >1.25 m or height >1.0 m).
 - Self and remote players render the skinned `sprout.glb` avatar (`Scene.prefab` + `Animation.Player`) instead of boxes;
   self animation comes from the controller's speed/grounded state; remote avatars derive Idle/Walk/Run/Jump from
-  interest position deltas and `y`. Clip changes crossfade with `Animation.Blend`; garden action buttons trigger the
-  local `Use` one-shot and other clients replay `Use` from the host's Garden event. If the asset fails to load, the world
-  still joins with the original boxes.
+  interest position deltas and `y`. Clip changes crossfade with `Animation.Blend`; the client does not trigger `Use`
+  locally — the acting client and observers both replay it from the host's `player:action`/Garden event (the duplicate
+  event pair is harmless because an active `Use` one-shot ignores a second trigger). If the asset fails to load, the
+  world still joins with the original boxes.
 - The camera is now a follow-orbit camera: drag on the canvas to orbit, wheel to zoom; movement is camera-relative.
+- **E interaction:** each frame the client computes the nearest Garden plot within the advertised `interactionRange`
+  (same rectangle-edge distance as the host) and shows a prompt (`E — Claim plot`, `Plant turnip`, `Water turnip`,
+  `Harvest turnip`, or `Turnip is growing…`). Pressing E sends `interact` with that `plotId`; the host validates range
+  and advances the next step. The existing plot buttons still work for direct/legacy access. The prompt/hint is exposed
+  as `world-lab-interact-hint` and in the test hook's `focus`.
 - Remote positions, height and yaw are interpolated toward each 10 Hz interest update at display rate (exponential
   smoothing; large corrections snap), so remote motion no longer snaps at the tick rate.
 
@@ -105,20 +118,25 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
 - `Walk`/`Run`/`Jump` states and clips, camera orbit (yaw 0 → −0.64), remote `Walk` → `Idle`, chat delivery and
   walk prediction/server reconciliation (predicted z −1.56 vs server −1.6) all passed; during a jump the host
   reported `self.y = 0.45` and the observer saw the remote `Jump` clip with interpolated `y = 0.17`, then landing;
-- a Garden regression run with two clients still synced claim → plant → water → harvest through the host, showed the
-  `Use` animation on the claiming client, replayed `Use` on the observer's remote avatar from the host's
-  `garden:claimed` event and cleared the crop for the observer after harvest;
+- an **E-only Garden loop** at plot-2 from spawn (prompt `E — Claim plot`) claimed, planted, watered, observed the
+  growing prompt/error, waited for stage 3 and harvested; the observer saw the claim/crop sync and replayed `Use` on the
+  remote avatar from the host action event;
+- a Garden button regression run with two clients still synced claim → plant → water → harvest through the host,
+  showed the `Use` animation on the claiming client, replayed `Use` on the observer's remote avatar and cleared the crop
+  for the observer after harvest;
 - the cross-host portal flow still worked: the client exported, signed consent, consumed the ticket on a second host,
   imported the soft profile and joined the target Garden with the sprout avatar.
 
-Screenshot: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-avatar.png).
+Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-avatar.png) and
+[images/one-game-world-lab-interact.png](images/one-game-world-lab-interact.png).
 
 ## Verified evidence
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
-4 additional smoke tests (`pnpm --filter @creaton/game-play test`), and the host has **50 tests** (42 existing + 7
-collision/config/`/worlds` tests + 1 vertical/jump test; Garden event assertions cover `data.from`). `one check` reports 0 errors and `one build` passes.
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), and the host has **51 tests** (42 existing + 7
+collision/config/`/worlds` tests + 1 vertical/jump test + 1 interact loop test; Garden/runtime event assertions cover
+`data.from`, generic `player:action` and duplicate suppression). `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
 
@@ -143,14 +161,13 @@ Idle).
 
 ## What is still missing (deliberate limits)
 
-- **Host integration is partial.** Movement, XZ collision, host-simulated jump/gravity, remote vertical/action replay,
-  prediction/reconciliation, interpolated remotes and animated avatars are wired. Still missing: input-intent commands
-  (the protocol still uses absolute `move` targets), a generic action protocol (remote `Use` is derived only from
-  Garden events), server-validated proximity/`E` interaction (Garden actions still come from buttons and are not
-  range-checked), the lab's `FarmModel` is not the host Garden, and there are no NPCs in the host. Collision layout is
-  host-local config (not signed/portable) and is configured per world, not carried in manifests or portal journeys.
-  Vertical simulation is flat-ground with the shared constants; jump/action visuals are still client-side predictions
-  until the host accepts the command.
+- **Host integration is partial.** Movement, XZ collision, host-simulated jump/gravity, authoritative `interact`/E
+  proximity, generic `player:action` events, remote vertical/action replay, prediction/reconciliation, interpolated
+  remotes and animated avatars are wired. Still missing: input-intent commands (the protocol still uses absolute `move`
+  targets), the lab's `FarmModel` is not the host Garden, and there are no NPCs in the host. Collision layout and
+  interaction range are host-local config (not signed/portable) and are configured per world, not carried in manifests
+  or portal journeys. Vertical simulation is flat-ground with the shared constants; the client still predicts movement
+  locally and the host remains the acceptance boundary.
 - **Flat ground only.** `groundHeight` is a seam and can raise/lower the landing plane, but there are no ramps, slopes,
   steps, stairs, heightfields, moving platforms or kinematic rigid bodies. The controller is 2D ground-plane movement
   with a vertical jump. Jolt still does not resolve in the One 3.27.1 web bundle (see the capability report).
@@ -160,16 +177,16 @@ Idle).
   replanning, off-mesh links, crowd separation or behaviour tree. The NPC is a demo walker, not a simulated villager.
 - **Farm is a lab-local loop.** No persistence/save/load, seasons, crops beyond turnip, inventory UI, tools/energy,
   economy, host ownership or anti-cheat. It intentionally does not replace Garden's host-authoritative claims/crops.
-- **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** Interaction in the lab is
-  nearest-in-range + E; the world lab still uses the existing selected-plot action buttons (no proximity/E prompt).
+- **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
+  supports proximity + E for the next Garden step; the lab still uses nearest-in-range + E, and no target picking is
+  wired.
 - **Asset coverage:** one stylized sprout avatar and the existing static Baku set; no humanoid villagers, animals,
   transition/tool animations, LODs, collision meshes or textured assets.
 
 ## Next steps
 
-1. **Refine the gameplay transport.** Move from absolute `move` targets to input-intent commands, add a generic
-   authoritative action event (remote `Use` currently piggybacks on Garden events), and add a server-validated
-   proximity/`E` interaction flow for plots. Decide whether collision/spawn data belongs in manifests/portal trust.
+1. **Refine the gameplay transport.** Move from absolute `move` targets to input-intent commands, and decide whether
+   collision/spawn/interaction data belongs in manifests/portal trust.
 2. **Controller depth.** Ramps/steps/height, slopes and moving obstacles; retest `one/game/physics` after One upgrades;
    add falling/step-up logic and server/client reconciliation tests.
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
@@ -187,7 +204,7 @@ Idle).
 pnpm --filter @creaton/game-play check
 pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 50 tests, incl. collision/config//worlds + jump
+pnpm --filter @creaton/world-rooms test        # 51 tests, incl. collision/config//worlds + jump + interact
 
 # web client/package tests + build
 cd gameweb

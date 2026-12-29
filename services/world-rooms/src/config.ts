@@ -15,6 +15,8 @@ export interface GardenPlotDefinition {
 export interface GardenWorldOptions {
   /** Seconds from planting to harvest once watered. Defaults to 20. */
   growSeconds?: number;
+  /** Maximum distance in metres from a plot's edge for the `interact` command to target it. Defaults to 2. */
+  interactionRange?: number;
   /** Fixed non-overlapping-by-default plots in the garden sandbox. */
   plots?: GardenPlotDefinition[];
   /** Crops the sandbox accepts. */
@@ -300,6 +302,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     const garden = gardenDefaults
       ? {
           growSeconds: nonNegative(world.garden?.growSeconds, 20),
+          interactionRange: positive(world.garden?.interactionRange, 2),
           plots: world.garden?.plots ?? DEFAULT_GARDEN_PLOTS,
           crops: world.garden?.crops ?? DEFAULT_GARDEN_CROPS,
           inactivitySeconds: optionalNonNegative(world.garden?.inactivitySeconds),
