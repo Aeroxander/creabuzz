@@ -737,7 +737,7 @@ test("demo CLI defaults and examples/local.json fund the seed shop with 30 start
   const seedItems = new Set(Object.values(garden.garden!.cropTable!).map((crop) => crop.seedItem));
   const pip = garden.npcs.find((npc) => npc.id === "pip")!;
   const seedTrades = pip.trades!.filter((trade) => trade.give.coins !== undefined);
-  assert.equal(seedTrades.length, 3);
+  assert.equal(seedTrades.length, 15);
   for (const trade of seedTrades) {
     assert.equal(trade.stock, null, `${trade.id}: seed trades are unlimited`);
     assert.ok(trade.give.coins! > 0);

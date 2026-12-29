@@ -23,7 +23,7 @@ runtime/tick model (deterministic rollback for racing, high-rate simulated input
 | [`src/garden.ts`](src/garden.ts) | Optional garden `WorldFeatureModule` (claims, plots, crops, tilling, energy, seasons, calendar growth, shipping, cooking, pests, tools, weather watering) |
 | [`src/calendar.ts`](src/calendar.ts) | Pure shared-calendar helpers: date/weekday/year math, per-day deterministic weather, crop stage progress, calendar and environment views, shipping cutoff |
 | [`src/environment.ts`](src/environment.ts) | Day/night and weather clock helpers |
-| [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five NPCs, seed trades, daily farm calendar, nature/homestead scenes, collision, environment) |
+| [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five NPCs, 15 seed trades, 15-crop daily farm calendar, HM-inspired farmstead/store/nature scenes, meadow-ready collision, environment) |
 | `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 498 integration tests live in `services/world-rooms/test` |
 
 Two small worlds share the same protocol/client:
@@ -46,7 +46,9 @@ cycle ≤86400 s and activity ≤64 chars). The runtime builds a 1 m A* grid ove
 active route/schedule leg at creation (any unreachable route rejects runtime creation), advances followers once per
 tick and sends every NPC in `world:interest.npcs` (`avatar`, `talkable`, `activity` included) to all observers. `avatar`
 selects the reference client's skinned villager rig (`wren` default, `gardener`, `merchant`; any other value fails
-startup); it is presentation only, never persisted or in signed gameplay. Schedules are
+startup); it is presentation only, never persisted or in signed gameplay. The client draws the demo cast with the
+HM-inspired character rigs (guide→Wren, pip→Pip, bram→Bram, moss/tilly→Tilly) and players with `farmer.glb`
+(sprout fallback), falling back to the host `avatar` hint for unknown NPC ids. Schedules are
 fixed cycles keyed by the persisted world clock: the host selects the `[from,to)` segment for
 `elapsedSeconds % cycleSeconds`, resets to the segment's route start on a change (`nearestWalkable`), and reports the
 segment's `activity` (null when unscheduled); a one-point segment stands still. Base NPC, schedule and dialogue state is
@@ -66,8 +68,8 @@ order from live state: active `activity`, `hasItem`/`minCount` inventory, and in
 defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling`
 (30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling). Both worlds also include
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule), **Pip** (avatar `merchant`,
-activity `trading` at (11.5,1.5), tomato rule, three seed trades for coins — Turnip seeds 4, Carrot seeds 6, Tomato
-seeds 10 — and three stock-limited barter trades: Watering Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1)
+activity `trading` at (11.5,1.5), tomato rule, 15 seed trades for coins (one packet per crop in the 15-crop roster,
+4–30 coins each) and three stock-limited barter trades: Watering Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1)
 and Carrot for 1 turnip (stock 2)), **Bram** (kind `elder`, default `wren` avatar, stationary at
 (3.5,1.5), a five-node dialogue tree and repeatable `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe
 tool per cycle) and
@@ -635,15 +637,26 @@ player with no sideways deviation without avoidance; with `npcPlayerAvoidance: {
 per-player identity weighting, moving-platform/other-obstacle replanning or LLM/decision-provider seam (optional NPC–NPC
 crowd separation and connected-player avoidance exist).
 
-Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
-`bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
-fail startup). Props are purely visual: they are not signed, not persisted and do not derive collision — declare matching
-collision boxes/circles separately. `GET /worlds` exposes the resolved `scene` (host-local convenience). The demo configs
-place, in both worlds, trees at `(-15,6)`/`(14,7)`, a well at `(9.5,5)`, a bench at `(3.2,4)`, a lantern at `(1,8.2)` and
-three fence segments at `(3,8.6)`/`(5,8.6)`/`(7,8.6)`; the plaza adds the café at `(5.2,-2.8)` (garden keeps plots
-clear). Matching demo collision adds the café box (plaza), bench box, combined fence box, well/lantern circles and the
-two tree circles. The `well`/`bench`/`lantern`/`fence` GLBs come from the Baku-generated homestead pack
-(`scripts/world-assets/homestead/`, 4 GLBs, 2,274 tris, 149.6 KB; Khronos glTF-Validator clean).
+Worlds can also declare decorative **scene props** (`scene.props`: assets from the shared `SCENE_ASSET_FILES`
+catalogue — the HM-inspired `hm-oak`, `hm-pine`, `hm-bush`, `hm-flower-bush`, `hm-flowers`, `hm-grass`, `hm-rock`,
+`hm-mushroom`, `hm-reeds`, `hm-lilypad`, `hm-farmhouse`, `hm-barn`, `hm-chicken-coop`, `hm-shipping-bin`,
+`hm-windmill`, `hm-village-store`, plus the older `tree`, `cafe-set`, `well`, `bench`, `lantern`, `fence`,
+`oak-tree`, `pine-tree`, `bush`, `flower-bush`, `flowers`, `grass`, `rock`, `mushroom`; at most 64, finite x/z within
+bounds, yaw radians, scale 0.25..4; malformed/unknown entries fail startup). Props are purely visual: they are not
+signed, not persisted and do not derive collision — declare matching collision boxes/circles separately. `GET /worlds`
+exposes the resolved `scene` (host-local convenience). The demo places **54 Plaza / 58 Garden props**: 47 HM nature
+props each (4 oaks, 4 pines, 4 rocks, 6 bushes, 5 flowering bushes, 7 flower clumps, 12 tall grass clumps, 5 mushroom
+clusters), the village store at `(5.2, -2.8)` in the Plaza; the Garden has the farmhouse `(0, -14)`, barn
+`(14.5, -15.2)`, chicken coop `(-14.5, -14.5)`, shipping bin `(9.8, 0)` and windmill `(0, -20)`; both keep the well
+`(9.5, 5)`, bench `(3.2, 4)`, lantern `(1, 8.2)` and three fence segments at `(3/5/7, 8.6)`. Matching demo collision
+has **11 Garden / 7 Plaza boxes and 14 circles per world**: pillars, bench, fence, store box / five manifest-derived
+building boxes (padded a few centimetres), well/lantern circles and 12 HM tree/boulder circles (trees r 0.55–0.70,
+boulders r 0.85–0.95). The HM-inspired packs are original procedural work: 19 five-stage crop GLBs (15 crops + 4
+flowers), 12 nature GLBs (incl. instancing grass tufts), 6 building GLBs and 5 rigged character GLBs; 42 GLBs /
+129,601 tris / 10.4 MB / 66 previews, Khronos glTF-Validator 0 errors/0 warnings, generators under
+`scripts/world-assets/hm-*`. The client layers an instanced `hm/nature/grass-tuft.glb` meadow over
+`hm/ground/meadow.png` (client presentation only). The older Baku homestead and Quaternius nature packs remain in the
+catalogue.
 
 Beyond the kernel, the host has a **host-local private social layer** (`/social/*`, `social.json`): friend requests,
 directed blocks, invite-only/open groups (towns) with owner/moderator/member roles, and player reports. Reports use the

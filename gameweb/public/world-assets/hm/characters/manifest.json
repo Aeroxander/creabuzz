@@ -1,0 +1,1534 @@
+{
+  "schema": "creaton.world-assets.hm-characters/1",
+  "pack": {
+    "id": "creaton-world-assets-hm-characters",
+    "title": "Creaton HM-inspired chibi cast — Rowan the farmer, Wren the guide, Pip the merchant, Bram the elder and Tilly the gardener",
+    "summary": "Five original, procedural, skinned low-poly chibi characters for the Harvest Moon-inspired Creaton world: the player farmer plus four villagers (guide, merchant, elder/mayor, gardener) with distinct outfits and silhouettes. Every GLB is a self-contained skinned glTF 2.0 file with the same 15-joint rig and the same five clips (Idle 2.0 s loop, Walk 1.0 s loop, Run 0.7 s loop, Jump 0.5 s one-shot, Use 0.6 s one-shot), faces +Z, soles at y=0, root at the origin and loads through Scene.prefab(bytes) + Animation.clip({glb, animation:name}). Original procedural geometry only: no textures, UVs, normal maps, morph targets, fonts, downloads or extracted assets.",
+    "branch": "gameframework",
+    "generatorScripts": "scripts/world-assets/hm-characters/",
+    "generator": "scripts/world-assets/hm-characters/hm-characters.mjs",
+    "assetsDir": "gameweb/public/world-assets/hm/characters/",
+    "previewsDir": "gameweb/public/world-assets/hm/previews/characters/",
+    "rebuild": "bash scripts/world-assets/hm-characters/run.sh"
+  },
+  "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+  "originalWork": true,
+  "inspiration": "Cozy farm-life mood, chibi proportions and saturated earthy palette inspired by the Harvest Moon series; all names, designs, meshes, faces and outfits are original Creaton work.",
+  "technicalContract": {
+    "format": "glTF 2.0 binary (.glb), embedded buffer, JSON + BIN chunks",
+    "skinned": true,
+    "rig": {
+      "jointCount": 15,
+      "joints": [
+        "Root",
+        "Hips",
+        "Spine",
+        "Chest",
+        "Head",
+        "UpperArm.L",
+        "Forearm.L",
+        "UpperArm.R",
+        "Forearm.R",
+        "Thigh.L",
+        "Shin.L",
+        "Foot.L",
+        "Thigh.R",
+        "Shin.R",
+        "Foot.R"
+      ],
+      "hierarchy": "Root (origin) -> Hips -> Spine -> Chest -> Head; Chest -> UpperArm.L/R -> Forearm.L/R; Hips -> Thigh.L/R -> Shin.L/R -> Foot.L/R",
+      "weights": "hard weights [1,0,0,0] (flat-shaded low-poly, one joint per vertex)",
+      "armatureNode": "<Name>Rig, mesh node <Name>Body, mesh <Name>, skin <Name>Skin"
+    },
+    "clips": [
+      {
+        "name": "Idle",
+        "duration": 2,
+        "loop": true
+      },
+      {
+        "name": "Walk",
+        "duration": 1,
+        "loop": true
+      },
+      {
+        "name": "Run",
+        "duration": 0.7,
+        "loop": true
+      },
+      {
+        "name": "Jump",
+        "duration": 0.5,
+        "loop": false
+      },
+      {
+        "name": "Use",
+        "duration": 0.6,
+        "loop": false
+      }
+    ],
+    "facing": "+Z (head/face, bib, toes all point +Z); +X is the character left",
+    "up": "+Y",
+    "units": "metres",
+    "ground": "boot soles at y = 0",
+    "root": "Root joint at (0,0,0)",
+    "load": "Scene.prefab(bytes); Animation.clip({ glb: bytes, animation: \"Idle\" | \"Walk\" | \"Run\" | \"Jump\" | \"Use\" })",
+    "rootMotion": "Idle/Walk/Run are in-place loops with no Root translation; Jump animates Root Y to +0.44 m at its apex (same as the existing sprout/villager Jump); Use is an in-place bow + wave",
+    "noTextures": true,
+    "noMorphTargets": true,
+    "materials": "Principled baseColorFactor only (sRGB palette converted to linear), matte roughness, a little metallic on brass buttons"
+  },
+  "characters": [
+    {
+      "id": "farmer",
+      "file": "farmer.glb",
+      "name": "Rowan",
+      "role": "Player farmer",
+      "roleKey": "farmer",
+      "title": "Rowan the farmer — the player avatar",
+      "description": "A cozy original chibi farmer: wide golden straw hat with a scarlet band and back bow, warm chestnut-brown hair in soft side-swept tufts, cream-white shirt with rolled sleeves, full denim-blue bib overalls with a breast pocket (leaf emblem), brass buttons and back pockets, a red neckerchief, chunky tan-cuffed leather work boots and big amber-brown eyes with blush and a small smile.",
+      "silhouette": "Wide drooping straw brim + red bow, round head at a third of total height, short A-pose arms with mitten hands, broad denim bib and straps, baggy trouser legs rolled above chunky work boots. Reads clearly in a 12 m third-person camera.",
+      "paletteNotes": "Saturated golden straw, scarlet neckerchief and hat band, denim blues, oat-cream shirt, warm chestnut hair and honey-tan leather.",
+      "palette": {
+        "skin": "#F6C89E",
+        "skinShade": "#E4A97F",
+        "blush": "#EE9083",
+        "hair": "#7A4A2B",
+        "brow": "#59351F",
+        "eye": "#33231A",
+        "iris": "#A56A32",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#8B3E2F",
+        "shirt": "#F8F1DF",
+        "shirtShade": "#E4D8BC",
+        "cream": "#F3E7CB",
+        "overalls": "#3B6CA2",
+        "denimLight": "#6B99C2",
+        "denimDark": "#2D527B",
+        "boot": "#6B4527",
+        "bootCuff": "#A57642",
+        "sole": "#3B291C",
+        "straw": "#EFC25D",
+        "strawShade": "#C99A3B",
+        "hatBand": "#D94F38",
+        "kerchief": "#D84935",
+        "kerchiefShade": "#B53828",
+        "brass": "#E9B148",
+        "leaf": "#5E8B3E"
+      },
+      "height": 1.345,
+      "triangles": 6608,
+      "vertices": 13942,
+      "bytes": 710876,
+      "sha256": "bbcde03767d6127171ef37bf1785b10418203e00198b47372fa3a00e14c4236e",
+      "materialCount": 25,
+      "materials": [
+        "HmFarmerSkin",
+        "HmFarmerSkinShade",
+        "HmFarmerBlush",
+        "HmFarmerHair",
+        "HmFarmerBrow",
+        "HmFarmerEye",
+        "HmFarmerIris",
+        "HmFarmerEyeShine",
+        "HmFarmerMouth",
+        "HmFarmerShirt",
+        "HmFarmerShirtShade",
+        "HmFarmerCream",
+        "HmFarmerOveralls",
+        "HmFarmerDenimLight",
+        "HmFarmerDenimDark",
+        "HmFarmerBoot",
+        "HmFarmerBootCuff",
+        "HmFarmerSole",
+        "HmFarmerStraw",
+        "HmFarmerStrawShade",
+        "HmFarmerHatBand",
+        "HmFarmerKerchief",
+        "HmFarmerKerchiefShade",
+        "HmFarmerBrass",
+        "HmFarmerLeaf"
+      ],
+      "unusedPaletteSlots": [],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "FarmerRig",
+        "meshNode": "FarmerBody",
+        "mesh": "Farmer",
+        "skin": "FarmerSkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.403,
+          0,
+          -0.341
+        ],
+        "max": [
+          0.403,
+          1.345,
+          0.341
+        ],
+        "size": [
+          0.805,
+          1.345,
+          0.682
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0
+      },
+      "generator": "scripts/world-assets/hm-characters/hm-characters.mjs (procedural glTF 2.0; original HM-inspired chibi)",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0035,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.005,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0003,
+        "jumpApexLowestSoleY": 0.5636,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.384,
+          0.891,
+          0.189
+        ],
+        "useWaveHandRKey4": [
+          -0.26,
+          0.886,
+          0.173
+        ],
+        "useWaveHandRadius": 0.428,
+        "jumpApexHandL": [
+          0.234,
+          1.649,
+          0.084
+        ],
+        "restHandX": 0.352,
+        "torsoHalfWidth": 0.18,
+        "waveClear": 0.365,
+        "waveBrimY": 1.15
+      },
+      "limits": {
+        "bytes": 1500000,
+        "triangles": 15000,
+        "height": [
+          1.28,
+          1.42
+        ],
+        "width": [
+          0.62,
+          0.92
+        ],
+        "depth": [
+          0.62,
+          0.86
+        ]
+      },
+      "path": "gameweb/public/world-assets/hm/characters/farmer.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/farmer.png",
+          "valid": true,
+          "bytes": 761049,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/farmer-turnaround.png",
+          "valid": true,
+          "bytes": 922226,
+          "width": 1960,
+          "height": 682
+        },
+        "clipStills": [
+          {
+            "name": "walk",
+            "file": "previews/characters/farmer-walk.png",
+            "valid": true,
+            "width": 512,
+            "height": 512,
+            "bytes": 263306
+          },
+          {
+            "name": "run",
+            "file": "previews/characters/farmer-run.png",
+            "valid": true,
+            "width": 512,
+            "height": 512,
+            "bytes": 263217
+          },
+          {
+            "name": "jump",
+            "file": "previews/characters/farmer-jump.png",
+            "valid": true,
+            "width": 512,
+            "height": 512,
+            "bytes": 264544
+          },
+          {
+            "name": "use",
+            "file": "previews/characters/farmer-use.png",
+            "valid": true,
+            "width": 512,
+            "height": 512,
+            "bytes": 264927
+          }
+        ],
+        "clipSheet": {
+          "file": "previews/characters/farmer-clips.png",
+          "valid": true,
+          "bytes": 1070347,
+          "width": 1054,
+          "height": 1153
+        }
+      }
+    },
+    {
+      "id": "wren",
+      "file": "wren.glb",
+      "name": "Wren",
+      "role": "Village guide",
+      "roleKey": "guide",
+      "title": "Wren the village guide",
+      "description": "A bright original chibi village guide: auburn hair with side-swept fringe and one thick braid over her shoulder tied with coral ribbon, leaf-green A-line dress with a cream pinafore apron (bib pocket with a daisy, shoulder straps and brass buttons, flared skirt with coral hem trim), puffed cream short sleeves, cream socks and tan-cuffed ankle boots, green eyes with blush, and a wide coral-banded straw hat crowned with a cream daisy and leaves.",
+      "silhouette": "Flared green dress + cream apron bell, long braid on the left shoulder, wide straw brim with a flower, bare forearms and legs, small ankle boots. Softer and slighter than the farmer, clearly a different shape at 12 m.",
+      "paletteNotes": "Leaf green, oat cream, coral-terracotta ribbon and hem, golden straw, auburn hair, daisy white and butter yellow.",
+      "palette": {
+        "skin": "#FAD2AE",
+        "skinShade": "#EEB68D",
+        "blush": "#F1948D",
+        "hair": "#A75D35",
+        "brow": "#7B4125",
+        "eye": "#32241C",
+        "iris": "#4E8A49",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#A44B3F",
+        "dress": "#6FA459",
+        "dressShade": "#4D7C42",
+        "cream": "#F8F1DF",
+        "creamShade": "#E6D9BC",
+        "apron": "#F3E7CB",
+        "apronTrim": "#D98462",
+        "sock": "#F7F0DF",
+        "boot": "#7A4C30",
+        "bootCuff": "#C7945A",
+        "sole": "#42301F",
+        "straw": "#F1C765",
+        "strawShade": "#D0A143",
+        "hatBand": "#E27855",
+        "ribbon": "#E27855",
+        "flowerPetal": "#FFF6E5",
+        "flowerCenter": "#F3C14F",
+        "leaf": "#5A8A3D",
+        "brass": "#E9B148"
+      },
+      "height": 1.315,
+      "triangles": 8334,
+      "vertices": 17768,
+      "bytes": 891680,
+      "sha256": "4666ddc5e04656ecbc69a65b8da10da8d0d8a599c8adabf4e08b1a82250706b3",
+      "materialCount": 27,
+      "materials": [
+        "HmWrenSkin",
+        "HmWrenSkinShade",
+        "HmWrenBlush",
+        "HmWrenHair",
+        "HmWrenBrow",
+        "HmWrenEye",
+        "HmWrenIris",
+        "HmWrenEyeShine",
+        "HmWrenMouth",
+        "HmWrenDress",
+        "HmWrenDressShade",
+        "HmWrenCream",
+        "HmWrenCreamShade",
+        "HmWrenApron",
+        "HmWrenApronTrim",
+        "HmWrenSock",
+        "HmWrenBoot",
+        "HmWrenBootCuff",
+        "HmWrenSole",
+        "HmWrenStraw",
+        "HmWrenStrawShade",
+        "HmWrenHatBand",
+        "HmWrenRibbon",
+        "HmWrenFlowerPetal",
+        "HmWrenFlowerCenter",
+        "HmWrenLeaf",
+        "HmWrenBrass"
+      ],
+      "unusedPaletteSlots": [],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "WrenRig",
+        "meshNode": "WrenBody",
+        "mesh": "Wren",
+        "skin": "WrenSkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.373,
+          0,
+          -0.331
+        ],
+        "max": [
+          0.373,
+          1.315,
+          0.331
+        ],
+        "size": [
+          0.745,
+          1.315,
+          0.662
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0
+      },
+      "generator": "scripts/world-assets/hm-characters/hm-characters.mjs (procedural glTF 2.0; original HM-inspired chibi)",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0065,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.0057,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0003,
+        "jumpApexLowestSoleY": 0.5637,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.361,
+          0.856,
+          0.177
+        ],
+        "useWaveHandRKey4": [
+          -0.244,
+          0.854,
+          0.163
+        ],
+        "useWaveHandRadius": 0.402,
+        "jumpApexHandL": [
+          0.212,
+          1.603,
+          0.079
+        ],
+        "restHandX": 0.322,
+        "torsoHalfWidth": 0.169,
+        "waveClear": 0.355,
+        "waveBrimY": 1.115
+      },
+      "limits": {
+        "bytes": 1600000,
+        "triangles": 16000,
+        "height": [
+          1.22,
+          1.4
+        ],
+        "width": [
+          0.58,
+          0.9
+        ],
+        "depth": [
+          0.6,
+          0.86
+        ]
+      },
+      "path": "gameweb/public/world-assets/hm/characters/wren.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/wren.png",
+          "valid": true,
+          "bytes": 761865,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/wren-turnaround.png",
+          "valid": true,
+          "bytes": 927046,
+          "width": 1960,
+          "height": 682
+        }
+      }
+    },
+    {
+      "id": "pip",
+      "file": "pip.glb",
+      "name": "Pip",
+      "role": "Village merchant",
+      "roleKey": "merchant",
+      "title": "Pip the village merchant",
+      "description": "A cheerful, round original chibi shopkeeper: warm red newsboy cap with a teal band and brass button, ginger sideburns and fringe, freckles and a little ginger moustache, teal-blue apron with a cream pocket and hem over a cream shirt with rolled sleeves, a round belly, plum-brown trousers with turned cuffs, brown buckled shoes, and a leather coin pouch on the hip.",
+      "silhouette": "Shortest and widest of the cast: newsboy cap with a forward peak, round head and belly, big teal apron bell over rust/plum trousers, bare forearms held in a wide A-pose. No hat brim and no beard — unmistakably the merchant at 12 m.",
+      "paletteNotes": "Warm red cap, teal apron, cream shirt, plum-brown trousers, ginger hair, brass and honey leather.",
+      "palette": {
+        "skin": "#F3C299",
+        "skinShade": "#E1A47B",
+        "blush": "#EC8B7D",
+        "hair": "#C15D2B",
+        "brow": "#92431F",
+        "eye": "#2F241C",
+        "iris": "#3B8C89",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#974130",
+        "freckle": "#B37448",
+        "shirt": "#F8EFDA",
+        "shirtShade": "#E5D8BA",
+        "apron": "#2E7F86",
+        "apronShade": "#23636A",
+        "apronTrim": "#F3E6C9",
+        "cream": "#F6EDD8",
+        "trousers": "#6A4B5A",
+        "trousersShade": "#553A47",
+        "cap": "#C6513A",
+        "capShade": "#A53D2B",
+        "capBand": "#2E7F86",
+        "shoe": "#5C3B28",
+        "shoeCuff": "#8D6038",
+        "sole": "#36251A",
+        "leather": "#8A5A32",
+        "leatherShade": "#5E3D22",
+        "brass": "#EFB647"
+      },
+      "height": 1.291,
+      "triangles": 6904,
+      "vertices": 14512,
+      "bytes": 738720,
+      "sha256": "62ba2985b84626c15847ce85419c7b0017e1151bfae782af5aad0fb4929b3948",
+      "materialCount": 26,
+      "materials": [
+        "HmPipSkin",
+        "HmPipSkinShade",
+        "HmPipBlush",
+        "HmPipHair",
+        "HmPipBrow",
+        "HmPipEye",
+        "HmPipIris",
+        "HmPipEyeShine",
+        "HmPipMouth",
+        "HmPipFreckle",
+        "HmPipShirt",
+        "HmPipShirtShade",
+        "HmPipApron",
+        "HmPipApronShade",
+        "HmPipApronTrim",
+        "HmPipTrousers",
+        "HmPipTrousersShade",
+        "HmPipCap",
+        "HmPipCapShade",
+        "HmPipCapBand",
+        "HmPipShoe",
+        "HmPipShoeCuff",
+        "HmPipSole",
+        "HmPipLeather",
+        "HmPipLeatherShade",
+        "HmPipBrass"
+      ],
+      "unusedPaletteSlots": [
+        "HmPipCream"
+      ],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "PipRig",
+        "meshNode": "PipBody",
+        "mesh": "Pip",
+        "skin": "PipSkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.419,
+          0,
+          -0.248
+        ],
+        "max": [
+          0.419,
+          1.291,
+          0.251
+        ],
+        "size": [
+          0.837,
+          1.291,
+          0.499
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0.002
+      },
+      "generator": "scripts/world-assets/hm-characters/hm-characters.mjs (procedural glTF 2.0; original HM-inspired chibi)",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0053,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.0054,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0003,
+        "jumpApexLowestSoleY": 0.5637,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.397,
+          0.88,
+          0.197
+        ],
+        "useWaveHandRKey4": [
+          -0.275,
+          0.876,
+          0.182
+        ],
+        "useWaveHandRadius": 0.444,
+        "jumpApexHandL": [
+          0.249,
+          1.643,
+          0.079
+        ],
+        "restHandX": 0.368,
+        "torsoHalfWidth": 0.198,
+        "waveClear": 0.3,
+        "waveBrimY": 1.14
+      },
+      "limits": {
+        "bytes": 1600000,
+        "triangles": 16000,
+        "height": [
+          1.16,
+          1.34
+        ],
+        "width": [
+          0.66,
+          0.96
+        ],
+        "depth": [
+          0.42,
+          0.72
+        ]
+      },
+      "path": "gameweb/public/world-assets/hm/characters/pip.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/pip.png",
+          "valid": true,
+          "bytes": 757940,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/pip-turnaround.png",
+          "valid": true,
+          "bytes": 919475,
+          "width": 1960,
+          "height": 682
+        }
+      }
+    },
+    {
+      "id": "bram",
+      "file": "bram.glb",
+      "name": "Bram",
+      "role": "Village elder and mayor",
+      "roleKey": "elder",
+      "title": "Bram the village elder",
+      "description": "A warm, towering original chibi elder: olive tweed flat cap with a small peak and brass button, thick silver-white hair, bushy eyebrows, moustache and a full pointed beard that reaches his chest, a mustard waistcoat with brass buttons and a pocket-watch chain over a cream shirt with rolled sleeves, a red mayoral rosette on the vest, brown trousers tucked into tall tan-cuffed leather boots, and soft grey-blue eyes with blush.",
+      "silhouette": "Tallest and broadest chibi: flat tweed cap, full white beard, mustard vest with a brass chain and red rosette, rolled shirt sleeves and tall cuffed boots. Beard, vest and cap set him apart from the farmer at 12 m.",
+      "paletteNotes": "Olive tweed, mustard-ochre vest, cream shirt, brown trousers, tan leather, silver-white beard, red rosette and brass.",
+      "palette": {
+        "skin": "#EDBD97",
+        "skinShade": "#D7A07B",
+        "blush": "#E18B77",
+        "hair": "#ECE6D8",
+        "beard": "#F3EEE2",
+        "brow": "#E7E0D0",
+        "eye": "#2E231B",
+        "iris": "#6C8FA6",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#8E4A3C",
+        "shirt": "#F5EBD3",
+        "shirtShade": "#E2D5B7",
+        "vest": "#C7912F",
+        "vestShade": "#A67322",
+        "trousers": "#6D5037",
+        "trousersShade": "#553E2C",
+        "boot": "#5A3C27",
+        "bootCuff": "#8A6137",
+        "sole": "#33241A",
+        "cap": "#6E693E",
+        "capShade": "#56512E",
+        "capBand": "#8A6B3A",
+        "leather": "#7C5531",
+        "leatherShade": "#5B3D23",
+        "brass": "#E5B04C",
+        "ribbon": "#B63E30"
+      },
+      "height": 1.37,
+      "triangles": 6882,
+      "vertices": 14874,
+      "bytes": 752384,
+      "sha256": "4206686258cef41957d78266d78120e70298636b99309fc3f1b7cf644a7d0da7",
+      "materialCount": 24,
+      "materials": [
+        "HmBramSkin",
+        "HmBramSkinShade",
+        "HmBramBlush",
+        "HmBramHair",
+        "HmBramBeard",
+        "HmBramBrow",
+        "HmBramEye",
+        "HmBramIris",
+        "HmBramEyeShine",
+        "HmBramMouth",
+        "HmBramShirt",
+        "HmBramShirtShade",
+        "HmBramVest",
+        "HmBramTrousers",
+        "HmBramTrousersShade",
+        "HmBramBoot",
+        "HmBramBootCuff",
+        "HmBramSole",
+        "HmBramCap",
+        "HmBramCapShade",
+        "HmBramCapBand",
+        "HmBramLeather",
+        "HmBramBrass",
+        "HmBramRibbon"
+      ],
+      "unusedPaletteSlots": [
+        "HmBramVestShade",
+        "HmBramLeatherShade"
+      ],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "BramRig",
+        "meshNode": "BramBody",
+        "mesh": "Bram",
+        "skin": "BramSkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.449,
+          0,
+          -0.256
+        ],
+        "max": [
+          0.449,
+          1.37,
+          0.256
+        ],
+        "size": [
+          0.897,
+          1.37,
+          0.512
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0
+      },
+      "generator": "scripts/world-assets/hm-characters/hm-characters.mjs (procedural glTF 2.0; original HM-inspired chibi)",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0066,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.0061,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0004,
+        "jumpApexLowestSoleY": 0.5634,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.431,
+          0.957,
+          0.204
+        ],
+        "useWaveHandRKey4": [
+          -0.292,
+          0.951,
+          0.186
+        ],
+        "useWaveHandRadius": 0.476,
+        "jumpApexHandL": [
+          0.268,
+          1.729,
+          0.09
+        ],
+        "restHandX": 0.398,
+        "torsoHalfWidth": 0.196,
+        "waveClear": 0.32,
+        "waveBrimY": 1.23
+      },
+      "limits": {
+        "bytes": 1700000,
+        "triangles": 17000,
+        "height": [
+          1.34,
+          1.5
+        ],
+        "width": [
+          0.68,
+          1
+        ],
+        "depth": [
+          0.42,
+          0.75
+        ]
+      },
+      "path": "gameweb/public/world-assets/hm/characters/bram.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/bram.png",
+          "valid": true,
+          "bytes": 761955,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/bram-turnaround.png",
+          "valid": true,
+          "bytes": 922893,
+          "width": 1960,
+          "height": 682
+        }
+      }
+    },
+    {
+      "id": "tilly",
+      "file": "tilly.glb",
+      "name": "Tilly",
+      "role": "Village gardener",
+      "roleKey": "gardener",
+      "title": "Tilly the village gardener",
+      "description": "A sunny original chibi gardener: wide golden straw sun hat with a coral band and a big ten-petal sunflower with leaves, copper twin braids tied with coral ribbons, freckles and a closed smile, sunflower-yellow blouse with rolled sleeves, moss-green bib overalls (leaf-emblem pocket, brass buttons, back pockets, turned cuffs), a warm brown canvas waist apron with cream hem trim, a pocket with a little carrot and a wooden trowel, and chunky tan-cuffed work boots.",
+      "silhouette": "Twin copper braids either side of the face, a wide straw brim with a large sunflower, yellow sleeves above moss-green overalls and a brown waist apron flaring over the knees, chunky boots. The yellow/green/brown gardener palette and twin braids separate her from Wren (green dress, cream apron, one side braid) at 12 m.",
+      "paletteNotes": "Sunflower yellow, moss green, warm canvas brown, golden straw, coral ribbon, copper hair, cream trim and a little brass.",
+      "palette": {
+        "skin": "#F9CDA6",
+        "skinShade": "#EBB086",
+        "blush": "#F09187",
+        "freckle": "#C58A5C",
+        "hair": "#C96A2E",
+        "brow": "#96451F",
+        "eye": "#32241B",
+        "iris": "#B5822C",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#A2493C",
+        "shirt": "#F2C14E",
+        "shirtShade": "#D9A83A",
+        "overalls": "#5E8C4A",
+        "denimLight": "#8DB073",
+        "denimDark": "#456B36",
+        "apron": "#B9854F",
+        "apronShade": "#94683A",
+        "apronTrim": "#F3E6C9",
+        "boot": "#7A4C30",
+        "bootCuff": "#C7945A",
+        "sole": "#42301F",
+        "straw": "#F1C765",
+        "strawShade": "#D0A143",
+        "hatBand": "#E27855",
+        "ribbon": "#E27855",
+        "flowerPetal": "#F7D24B",
+        "flowerCenter": "#7A4A26",
+        "leaf": "#5A8A3D",
+        "brass": "#E9B148"
+      },
+      "height": 1.3,
+      "triangles": 9554,
+      "vertices": 20540,
+      "bytes": 1023224,
+      "sha256": "d04269d51d7909d295cd3ae31cfe520ea5da85302320028fa40a5011a8319209",
+      "materialCount": 29,
+      "materials": [
+        "HmTillySkin",
+        "HmTillySkinShade",
+        "HmTillyBlush",
+        "HmTillyFreckle",
+        "HmTillyHair",
+        "HmTillyBrow",
+        "HmTillyEye",
+        "HmTillyIris",
+        "HmTillyEyeShine",
+        "HmTillyMouth",
+        "HmTillyShirt",
+        "HmTillyShirtShade",
+        "HmTillyOveralls",
+        "HmTillyDenimLight",
+        "HmTillyDenimDark",
+        "HmTillyApron",
+        "HmTillyApronShade",
+        "HmTillyApronTrim",
+        "HmTillyBoot",
+        "HmTillyBootCuff",
+        "HmTillySole",
+        "HmTillyStraw",
+        "HmTillyStrawShade",
+        "HmTillyHatBand",
+        "HmTillyRibbon",
+        "HmTillyFlowerPetal",
+        "HmTillyFlowerCenter",
+        "HmTillyLeaf",
+        "HmTillyBrass"
+      ],
+      "unusedPaletteSlots": [],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "TillyRig",
+        "meshNode": "TillyBody",
+        "mesh": "Tilly",
+        "skin": "TillySkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.372,
+          0,
+          -0.336
+        ],
+        "max": [
+          0.372,
+          1.3,
+          0.336
+        ],
+        "size": [
+          0.743,
+          1.3,
+          0.672
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0
+      },
+      "generator": "scripts/world-assets/hm-characters/hm-characters.mjs (procedural glTF 2.0; original HM-inspired chibi)",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0038,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.0051,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0003,
+        "jumpApexLowestSoleY": 0.5637,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.362,
+          0.845,
+          0.179
+        ],
+        "useWaveHandRKey4": [
+          -0.245,
+          0.844,
+          0.166
+        ],
+        "useWaveHandRadius": 0.404,
+        "jumpApexHandL": [
+          0.21,
+          1.595,
+          0.078
+        ],
+        "restHandX": 0.321,
+        "torsoHalfWidth": 0.175,
+        "waveClear": 0.36,
+        "waveBrimY": 1.11
+      },
+      "limits": {
+        "bytes": 1600000,
+        "triangles": 16000,
+        "height": [
+          1.22,
+          1.38
+        ],
+        "width": [
+          0.56,
+          0.9
+        ],
+        "depth": [
+          0.6,
+          0.85
+        ]
+      },
+      "path": "gameweb/public/world-assets/hm/characters/tilly.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/tilly.png",
+          "valid": true,
+          "bytes": 761776,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/tilly-turnaround.png",
+          "valid": true,
+          "bytes": 927873,
+          "width": 1960,
+          "height": 682
+        }
+      }
+    }
+  ],
+  "previews": {
+    "dir": "gameweb/public/world-assets/hm/previews/characters/",
+    "heroes": [
+      {
+        "id": "farmer",
+        "file": "farmer.png"
+      },
+      {
+        "id": "wren",
+        "file": "wren.png"
+      },
+      {
+        "id": "pip",
+        "file": "pip.png"
+      },
+      {
+        "id": "bram",
+        "file": "bram.png"
+      },
+      {
+        "id": "tilly",
+        "file": "tilly.png"
+      }
+    ],
+    "turnaround": [
+      {
+        "id": "farmer",
+        "file": "farmer-turnaround.png"
+      },
+      {
+        "id": "wren",
+        "file": "wren-turnaround.png"
+      },
+      {
+        "id": "pip",
+        "file": "pip-turnaround.png"
+      },
+      {
+        "id": "bram",
+        "file": "bram-turnaround.png"
+      },
+      {
+        "id": "tilly",
+        "file": "tilly-turnaround.png"
+      }
+    ],
+    "clipStills": "farmer-walk.png, farmer-run.png, farmer-jump.png, farmer-use.png and farmer-clips.png (2x2 contact sheet)",
+    "renderer": "Baku 0.7.5 / Blender 5.3 EEVEE, preview-only garden stage and studio backdrop (never exported)"
+  },
+  "validation": {
+    "generatorSelfCheck": {
+      "description": "Built into hm-characters.mjs; runs on every generation. Any failure exits non-zero.",
+      "checks": [
+        "GLB container, chunk sizes, bufferView alignment, accessors, embedded single buffer",
+        "17 nodes: armature + 15 joints + mesh; rest translations, hierarchy, scene roots",
+        "skin joints and inverse bind matrices match the rest pivots",
+        "material palette, doubleSided, roughness/metallic, no textures or extensions",
+        "POSITION/NORMAL/JOINTS_0/WEIGHTS_0, unit flat normals, winding agreement, degenerate triangles, hard weights, joint coverage (14 geometry joints, Root motion-only)",
+        "bounds, height/width/depth budgets, min y = 0, x/z centring, byte and triangle budgets",
+        "exact clip names/order/durations, strictly increasing key times, authored values, loop endpoints, one-shot rest endpoints, in-place loops, Jump Root lift +0.44 m",
+        "forward-kinematics pose audit at every key plus 5 sub-key samples per interval: Idle/Use grounded, Walk/Run no sinking with visible bob, Jump apex clearance, Use wave hand raised and clear of headwear, Jump apex hands raised, A-pose hands clear of the torso"
+      ],
+      "result": "0 errors on all 5 GLBs"
+    },
+    "independentValidator": {
+      "script": "scripts/world-assets/hm-characters/validate.mjs",
+      "description": "Re-parses each GLB byte-for-byte (does not trust generator stats), recomputes heights/tris/verts/materials/clips/rig, checks the client contract, compares fresh-build SHA-256 with the file on disk, checks previews and writes this manifest.",
+      "result": "PASS",
+      "characters": [
+        {
+          "id": "farmer",
+          "ok": true,
+          "errors": []
+        },
+        {
+          "id": "wren",
+          "ok": true,
+          "errors": []
+        },
+        {
+          "id": "pip",
+          "ok": true,
+          "errors": []
+        },
+        {
+          "id": "bram",
+          "ok": true,
+          "errors": []
+        },
+        {
+          "id": "tilly",
+          "ok": true,
+          "errors": []
+        }
+      ]
+    },
+    "khronos": {
+      "available": true,
+      "module": "/tmp/gltf-validator/node_modules/gltf-validator",
+      "validatorVersion": "2.0.0-dev.3.10",
+      "errors": 0,
+      "warnings": 0,
+      "infos": 0,
+      "hints": 0,
+      "files": {
+        "farmer.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 25,
+            "drawCallCount": 25,
+            "totalVertexCount": 13942,
+            "totalTriangleCount": 6608
+          }
+        },
+        "wren.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 27,
+            "drawCallCount": 27,
+            "totalVertexCount": 17768,
+            "totalTriangleCount": 8334
+          }
+        },
+        "pip.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 26,
+            "drawCallCount": 26,
+            "totalVertexCount": 14512,
+            "totalTriangleCount": 6904
+          }
+        },
+        "bram.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 24,
+            "drawCallCount": 24,
+            "totalVertexCount": 14874,
+            "totalTriangleCount": 6882
+          }
+        },
+        "tilly.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 29,
+            "drawCallCount": 29,
+            "totalVertexCount": 20540,
+            "totalTriangleCount": 9554
+          }
+        }
+      }
+    },
+    "repeatability": {
+      "method": "rebuild each character in memory with the deterministic generator and compare SHA-256 with the committed-to-disk bytes",
+      "result": "PASS (5/5 byte-identical)",
+      "sha256": {
+        "farmer": "bbcde03767d6127171ef37bf1785b10418203e00198b47372fa3a00e14c4236e",
+        "wren": "4666ddc5e04656ecbc69a65b8da10da8d0d8a599c8adabf4e08b1a82250706b3",
+        "pip": "62ba2985b84626c15847ce85419c7b0017e1151bfae782af5aad0fb4929b3948",
+        "bram": "4206686258cef41957d78266d78120e70298636b99309fc3f1b7cf644a7d0da7",
+        "tilly": "d04269d51d7909d295cd3ae31cfe520ea5da85302320028fa40a5011a8319209"
+      }
+    },
+    "warnings": []
+  },
+  "notDelivered": [
+    "Optional moss.glb (blacksmith) was not built; the required farmer + three distinct villagers plus the optional gardener (tilly.glb) are delivered.",
+    "No in-engine (Scene.prefab/Animation.clip) browser smoke test was run from this asset task; the GLBs follow the same glTF 2.0/15-joint/5-clip contract as the existing villager.glb and were structurally validated and rendered in Baku.",
+    "Visual sign-off was done with pixel/ASCII analysis plus FK checks because the authoring model has no image input; no human eyeball pass."
+  ],
+  "tooling": {
+    "node": "Node 24 (repo Hermit toolchain, v24.15.0 on this build); generator/validator use built-in modules only",
+    "baku": "Baku 0.7.5 with bundled Blender 5.3.0 EEVEE for preview renders (sessions/build dirs prefixed hm-characters)",
+    "khronos": "gltf-validator 2.0.0-dev.3.10"
+  }
+}

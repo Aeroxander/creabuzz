@@ -92,17 +92,17 @@ export function LabToolsTab({
         </p>
         <p className="mt-2 font-mono text-2xs text-muted" data-testid="world-lab-avatar">
           {avatarAssets === "loading"
-            ? "Loading five-clip sprout avatar…"
+            ? "Loading five-clip farmer avatar…"
             : avatarAssets === "failed"
-              ? "Box avatar fallback (sprout asset unavailable)"
-              : "Five-clip sprout avatar (Idle/Walk/Run/Jump/Use)"}
+              ? "Box avatar fallback (farmer and sprout assets unavailable)"
+              : "Five-clip farmer avatar (Idle/Walk/Run/Jump/Use; sprout fallback)"}
         </p>
         <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-npc-avatar">
           {npcAssets === "loading"
             ? "Loading villager NPC avatars…"
             : Object.keys(npcAssets).length === 0
-              ? "Host NPC avatar: sprout fallback (villager assets unavailable)"
-              : "Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)"}
+              ? "Host NPC avatar: farmer fallback (villager assets unavailable)"
+              : "Host NPC avatars: Wren, Pip, Bram and Tilly rigs (Idle/Walk/Run/Jump/Use)"}
         </p>
         <p className="mt-2 text-2xs text-muted">
           Labs: <Link className="text-mint-ink underline" href="/lab/one-game">FPS</Link> ·{" "}

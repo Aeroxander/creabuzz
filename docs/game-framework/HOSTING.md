@@ -203,7 +203,10 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `speed`, `talkable`, `activity`, plus optional `needs` for utility NPCs), with no distance filtering. `avatar` selects the reference client's skinned villager
   rig: `wren` (default), `gardener`, or `merchant`; any other value fails startup (`world-host: npc "<id>" avatar must be
   one of wren, gardener, merchant`). Avatar choice is client presentation only: it is not persisted, not in signed
-  gameplay, and a client that lacks the named rig falls back to Wren, then sprout, then boxes. They never block players or
+  gameplay, and a client that lacks the named rig falls back to Wren, then sprout, then boxes. The reference client
+  additionally maps the five demo cast ids to HM-inspired rigs (guide→Wren, pip→Pip, bram→Bram, moss/tilly→Tilly) and
+  draws players with `farmer.glb` (sprout/box fallbacks); the host `avatar` values stay wren/gardener/merchant. They
+  never block players or
   write player state, are not part of the signed manifest `gameplay` descriptor and are not exported across portals;
   clients render and animate them from interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines,
   and optional `dialogueTree` replaces line/rule dialogue with a branching conversation of nodes and choices; optional
@@ -213,8 +216,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `examples/local.json` include five NPCs in plaza and garden: **Guide** (avatar `wren`; 90 s greeting/patrolling
   schedule, three base lines and low-energy/turnip/patrolling rules), **Moss** (avatar `gardener`; stationary at
   `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
-  `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule, three seed trades for coins (Turnip seeds 4,
-  Carrot seeds 6, Tomato seeds 10) and three stock-limited barter trades — Watering Can for 2 carrots (stock 1), Sickle
+  `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule, 15 seed trades for the 15-crop roster (4–30 coins
+  each) and three stock-limited barter trades — Watering Can for 2 carrots (stock 1), Sickle
   for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)) and **Bram** (kind `elder`, default `wren`
   avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one repeatable fetch quest, `Bram's Turnip Errand`: bring 1
   turnip for 2 carrots and the **Hoe** tool, and accept it again after each completion; the demo worlds enable
@@ -222,33 +225,38 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   worlds) and **Tilly** (kind
   `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI: rests at `(2.5, 6.5)` for 8 s, strolls a three-point
   route for 12 s and tends at `(-4.5, 1.5)` for 10 s, repeating as needs change; one talk line).
-- `scene.props` are **decorative only**, rendered by the reference client from two packs: the Baku-generated GLBs
-  `/world-assets/spike/{tree,cafe-set}.glb` and `/world-assets/homestead/{well,bench,lantern,fence}.glb`, plus the
-  textured Quaternius Stylized Nature MegaKit (CC0) GLBs
-  `/world-assets/nature/{oak-tree,pine-tree,bush,flower-bush,flowers,grass,rock,mushroom}.glb` (converted by
-  `scripts/world-assets/nature/`: 8 GLBs, 14,783 tris, 20,809 verts, 1,500,392 bytes, 12 embedded 512px base-colour
-  textures, 9 previews; see its README and CREDITS). Supported assets are `tree`, `cafe-set`, `well`, `bench`,
-  `lantern`, `fence`, `oak-tree`, `pine-tree`, `bush`, `flower-bush`, `flowers`, `grass`, `rock` and `mushroom` (one
-  shared `SCENE_ASSET_FILES` table in `@creaton/game-play` keeps the host allowlist and client loader in sync); each
-  prop has finite `x`/`z` within ±`boundsHalfExtent`, optional finite `yaw` in radians (default 0) and optional uniform
-  `scale` in `[0.25, 4]` (default 1); at most 64 props per world. Malformed values or unknown assets fail startup
+- `scene.props` are **decorative only**, rendered by the reference client from the original **HM-inspired packs**
+  (`/world-assets/hm/{nature,buildings}/*.glb`: oak, pine, bush, flower-bush, flowers, grass-tall, rock, mushroom,
+  reeds, lilypad, farmhouse, barn, chicken-coop, shipping-bin, windmill, village-store) plus the older Baku
+  `/world-assets/spike/{tree,cafe-set}.glb`, `/world-assets/homestead/{well,bench,lantern,fence}.glb` and the
+  Quaternius CC0 `/world-assets/nature/{oak-tree,pine-tree,bush,flower-bush,flowers,grass,rock,mushroom}.glb`.
+  Supported assets are those catalogue keys (`tree`, `cafe-set`, `well`, `bench`, `lantern`, `fence`, `oak-tree`,
+  `pine-tree`, `bush`, `flower-bush`, `flowers`, `grass`, `rock`, `mushroom`, `hm-oak`, `hm-pine`, `hm-bush`,
+  `hm-flower-bush`, `hm-flowers`, `hm-grass`, `hm-rock`, `hm-mushroom`, `hm-reeds`, `hm-lilypad`, `hm-farmhouse`,
+  `hm-barn`, `hm-chicken-coop`, `hm-shipping-bin`, `hm-windmill`, `hm-village-store`); one shared
+  `SCENE_ASSET_FILES` table in `@creaton/game-play` keeps the host allowlist and client loader in sync. Each prop has
+  finite `x`/`z` within ±`boundsHalfExtent`, optional finite `yaw` in radians (default 0) and optional uniform `scale`
+  in `[0.25, 4]` (default 1); at most 64 props per world. Malformed values or unknown assets fail startup
   (`world-host: scene ...`). Scene props are **not** signed, not in manifest `gameplay`, not persisted in `WorldSave`,
   and **do not derive collision**: declare matching `collision` boxes/circles separately when a prop should block
   players (the CLI demo and `examples/local.json` do this for their props). `/worlds` exposes the resolved `scene` as
-  host-local convenience; older hosts omit it and clients then render no scenic props. The demo **plaza** scene is a
-  café at `(5.2, -2.8)`, six oak/pine trees around the pillar ring, three boulders, four bushes, four flowering bushes,
-  five flower clumps, twelve grass clumps and five mushroom clusters, a well at `(9.5, 5)`, a bench at `(3.2, 4)`, a
-  lantern at `(1, 8.2)` and three 2 m fence segments centred at `(3, 8.6)`, `(5, 8.6)`, `(7, 8.6)` — **46 props**. The
-  **garden** scene has the same 39 nature props plus the well, bench, lantern and fences but no café, so the default
-  plots stay clear — **45 props**. Matching demo collision adds the café box (plaza only), bench box
-  (`2.28..4.12 × 3.61..4.39`), combined fence box (`2..8 × 8.48..8.72`), well circle (`r 1.1`) and lantern circle
-  (`r 0.17`), plus **nine nature circles**: `tree-nw` `(-15,6)` r 0.8, `tree-ne` `(14,7)` r 1.2, `tree-sw`
-  `(-16.5,-9)` r 0.8, `tree-se` `(16,-11)` r 1.25, `tree-far-nw` `(-15.5,15)` r 1.3, `tree-far-ne` `(15.5,15.5)`
-  r 0.85, `rock-west` `(-16.5,2.5)` r 1.6, `rock-east` `(16.5,2)` r 1.5 and `rock-south` `(10,-13)` r 1.8 — **11
-  circles per world**. The homestead pack is generated by `scripts/world-assets/homestead/` (four original procedural
-  GLBs, 2,274 tris, 149.6 KB, five previews); the nature pack by `scripts/world-assets/nature/` (eight CC0 GLBs,
-  14,783 tris, 20,809 verts, 1,500,392 bytes, 12 embedded textures, nine previews). Both are validated clean by Khronos
-  glTF-Validator (nature adds two non-power-of-two `Flowers` texture infos, 0 errors/warnings).
+  host-local convenience; older hosts omit it and clients then render no scenic props. The demo **plaza** scene has
+  **54 props**: 47 HM nature props (4 oaks, 4 pines, 4 rocks, 6 bushes, 5 flowering bushes, 7 flower clumps, 12 tall
+  grass clumps, 5 mushroom clusters), the village store at `(5.2, -2.8)`, well at `(9.5, 5)`, bench at `(3.2, 4)`,
+  lantern at `(1, 8.2)` and three 2 m fence segments at `(3/5/7, 8.6)`. The **garden** has **58 props**: the same 47
+  HM nature props, the farmhouse at `(0, -14)`, barn at `(14.5, -15.2)`, chicken coop at `(-14.5, -14.5)`, shipping
+  bin at `(9.8, 0)`, windmill at `(0, -20)`, plus well/bench/lantern/fences (plots stay clear). Matching demo
+  collision has **11 boxes / 14 circles in Garden** and **7 boxes / 14 circles in Plaza**: pillars, bench, combined
+  fence box, the store box (Plaza) or five building boxes (Garden, derived from manifest footprints with a few
+  centimetres clearance), well/lantern circles and 12 HM tree/boulder circles (trees r 0.55–0.70, boulders r 0.85–0.95).
+  A separate tiled meadow layer paints `hm/ground/meadow.png` and instances `hm/nature/grass-tuft.glb` in four merged
+  batches (1,035 tufts at 1.3 m desktop, 533 at 1.85 m mobile low-power), cut around plots/collision/spawn; it is
+  client presentation only. The HM-inspired packs are original procedural work: crops 19 GLBs / 51,705 tris (five
+  stages each), nature 12 / 8,663, buildings 6 / 30,951, characters 5 / 38,282; 42 GLBs / 129,601 tris / 10.4 MB /
+  66 previews, Khronos glTF-Validator 0 errors/0 warnings, generators under `scripts/world-assets/hm-*`. The older
+  homestead and Quaternius nature packs remain in the catalogue for compatibility and textured-import coverage.
+  The CLI demo Garden's `cropTable` carries the 15-crop roster (15 spring/summer/autumn crops with reference seasons
+  and growth days) and Pip sells all 15 seed packets plus three barter trades.
 - `garden.energy` adds **optional per-player gardening energy** (stamina), disabled unless configured. `max` is required
   (finite, `> 0`, `≤ 10000`); `starting` defaults to `max`; `plantCost`/`waterCost`/`harvestCost` default to
   `4`/`2`/`3`; `regenPerSecond` defaults to `1`; all are finite in `[0, max]`, and unknown fields are dropped/malformed
@@ -1294,8 +1302,8 @@ soft exports/imports or portals; stale npc/trade ids are ignored, removing `stoc
 lowered stock can make it sold out immediately and a raised stock adds remaining. `/lab/world` shows a **Trades** row
 (`world-lab-trades`, buttons `world-lab-trade-<id>` with the label) only while the focused talkable NPC has trades, with
 a stock chip (`world-lab-trade-stock-<id>`: `N left` or `Sold out`) for stocked trades and the button disabled at zero;
-chat shows `<name> traded: <label>`. The demo NPCs and `examples/local.json` give **Pip** six trades: three seed trades
-for coins (Turnip seeds 4, Carrot seeds 6, Tomato seeds 10) plus Watering Can for
+chat shows `<name> traded: <label>`. The demo NPCs and `examples/local.json` give **Pip** 18 trades: 15 seed trades
+for coins (one packet per crop in the 15-crop roster, 4–30 coins) plus Watering Can for
 2 carrots (`stock: 1`), Sickle for 2 turnips (`stock: 1`) and Carrot for 1 turnip (`stock: 2`, repeatable twice); Bram's
 repeatable errand still rewards 2 carrots + the Hoe each cycle, so the loop is grow a turnip → hand it to Bram or
 exchange turnips for carrots

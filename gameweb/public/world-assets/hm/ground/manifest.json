@@ -1,0 +1,26 @@
+{
+  "schema": "creaton.world-assets.hm-ground/1",
+  "pack": "Harvest Moon-inspired meadow ground",
+  "generator": "scripts/world-assets/hm-ground/meadow.py",
+  "license": "Original procedural work for Creaton; no third-party or extracted assets.",
+  "tileMetres": 8,
+  "texture": {
+    "file": "gameweb/public/world-assets/hm/ground/meadow.png",
+    "width": 512,
+    "height": 512,
+    "bytes": 330045,
+    "seed": 20261229,
+    "meanRgb": [
+      0.3937,
+      0.5767,
+      0.2476
+    ],
+    "meanLuminance": 0.514,
+    "seam": {
+      "leftRightMeanDiff": 0.0222,
+      "topBottomMeanDiff": 0.0112,
+      "interiorMeanDiff": 0.0306
+    },
+    "license": "Original procedural work for Creaton; no third-party or extracted assets."
+  }
+}

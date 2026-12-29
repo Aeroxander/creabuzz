@@ -71,11 +71,11 @@
             "maxZ": 12.25
           },
           {
-            "id": "cafe",
-            "minX": 1.76,
-            "maxX": 8.98,
-            "minZ": -5.42,
-            "maxZ": -0.43
+            "id": "village-store",
+            "minX": 2.35,
+            "maxX": 8.05,
+            "minZ": -5.15,
+            "maxZ": 0.05
           },
           {
             "id": "bench",
@@ -94,58 +94,76 @@
         ],
         "circles": [
           {
-            "id": "tree-nw",
-            "x": -15,
-            "z": 6,
-            "radius": 0.8
+            "id": "hm-oak-west",
+            "x": -19,
+            "z": 8,
+            "radius": 0.7
           },
           {
-            "id": "tree-ne",
-            "x": 14,
-            "z": 7,
-            "radius": 1.2
+            "id": "hm-oak-east",
+            "x": 19,
+            "z": 9,
+            "radius": 0.7
           },
           {
-            "id": "tree-sw",
-            "x": -16.5,
-            "z": -9,
-            "radius": 0.8
+            "id": "hm-pine-west",
+            "x": -21,
+            "z": -6,
+            "radius": 0.55
           },
           {
-            "id": "tree-se",
-            "x": 16,
-            "z": -11,
-            "radius": 1.25
+            "id": "hm-pine-east",
+            "x": 21,
+            "z": -6,
+            "radius": 0.55
           },
           {
-            "id": "tree-far-nw",
-            "x": -15.5,
-            "z": 15,
-            "radius": 1.3
+            "id": "hm-pine-south-west",
+            "x": -20,
+            "z": 19,
+            "radius": 0.55
           },
           {
-            "id": "tree-far-ne",
-            "x": 15.5,
-            "z": 15.5,
+            "id": "hm-oak-south-east",
+            "x": 20,
+            "z": 20,
+            "radius": 0.7
+          },
+          {
+            "id": "hm-oak-north-west",
+            "x": -20,
+            "z": -20,
+            "radius": 0.7
+          },
+          {
+            "id": "hm-pine-north",
+            "x": 8,
+            "z": -22,
+            "radius": 0.55
+          },
+          {
+            "id": "hm-rock-west",
+            "x": -20,
+            "z": 2,
+            "radius": 0.95
+          },
+          {
+            "id": "hm-rock-east",
+            "x": 20,
+            "z": 1.5,
+            "radius": 0.95
+          },
+          {
+            "id": "hm-rock-north",
+            "x": -4,
+            "z": -22,
             "radius": 0.85
           },
           {
-            "id": "rock-west",
-            "x": -16.5,
-            "z": 2.5,
-            "radius": 1.6
-          },
-          {
-            "id": "rock-east",
-            "x": 16.5,
-            "z": 2,
-            "radius": 1.5
-          },
-          {
-            "id": "rock-south",
-            "x": 10,
-            "z": -13,
-            "radius": 1.8
+            "id": "hm-rock-north-east",
+            "x": 18.5,
+            "z": -21,
+            "radius": 0.95
           },
           {
             "id": "well",
@@ -164,284 +182,340 @@
       "scene": {
         "props": [
           {
-            "asset": "cafe-set",
+            "asset": "hm-village-store",
             "x": 5.2,
             "z": -2.8,
             "yaw": 0,
             "scale": 1
           },
           {
-            "asset": "oak-tree",
-            "x": -15,
-            "z": 6,
+            "asset": "hm-oak",
+            "x": -19,
+            "z": 8,
             "yaw": 0.4,
-            "scale": 1.15
+            "scale": 1.5
           },
           {
-            "asset": "pine-tree",
-            "x": 14,
-            "z": 7,
-            "yaw": 1.2,
-            "scale": 1.1
-          },
-          {
-            "asset": "oak-tree",
-            "x": -16.5,
-            "z": -9,
+            "asset": "hm-oak",
+            "x": 19,
+            "z": 9,
             "yaw": 2.1,
-            "scale": 1.1
+            "scale": 1.45
           },
           {
-            "asset": "pine-tree",
-            "x": 16,
-            "z": -11,
+            "asset": "hm-pine",
+            "x": -21,
+            "z": -6,
+            "yaw": 1.2,
+            "scale": 1.35
+          },
+          {
+            "asset": "hm-pine",
+            "x": 21,
+            "z": -6,
             "yaw": 0.7,
-            "scale": 1.15
+            "scale": 1.35
           },
           {
-            "asset": "pine-tree",
-            "x": -15.5,
-            "z": 15,
+            "asset": "hm-pine",
+            "x": -20,
+            "z": 19,
             "yaw": 3.4,
-            "scale": 1.2
-          },
-          {
-            "asset": "oak-tree",
-            "x": 15.5,
-            "z": 15.5,
-            "yaw": 5.2,
             "scale": 1.25
           },
           {
-            "asset": "rock",
-            "x": -16.5,
-            "z": 2.5,
-            "yaw": 0.5,
-            "scale": 0.9
+            "asset": "hm-oak",
+            "x": 20,
+            "z": 20,
+            "yaw": 5.2,
+            "scale": 1.5
           },
           {
-            "asset": "rock",
-            "x": 16.5,
-            "z": 2,
-            "yaw": 2.2,
-            "scale": 0.85
-          },
-          {
-            "asset": "rock",
-            "x": 10,
-            "z": -13,
-            "yaw": 4.1,
-            "scale": 1
-          },
-          {
-            "asset": "bush",
-            "x": -13,
-            "z": 4.2,
-            "yaw": 0.4,
-            "scale": 1.15
-          },
-          {
-            "asset": "bush",
-            "x": -13.2,
-            "z": 8.4,
-            "yaw": 2.2,
-            "scale": 1
-          },
-          {
-            "asset": "bush",
-            "x": 13.2,
-            "z": -6.8,
-            "yaw": 1.4,
-            "scale": 1.2
-          },
-          {
-            "asset": "bush",
-            "x": 12.7,
-            "z": 9.2,
-            "yaw": 3.1,
-            "scale": 1.05
-          },
-          {
-            "asset": "flower-bush",
-            "x": -4.5,
-            "z": 10.8,
-            "yaw": 0.9,
-            "scale": 1
-          },
-          {
-            "asset": "flower-bush",
-            "x": 9.8,
-            "z": 11.2,
-            "yaw": 2.7,
-            "scale": 1
-          },
-          {
-            "asset": "flower-bush",
-            "x": 12.9,
-            "z": -2.2,
-            "yaw": 4,
-            "scale": 0.95
-          },
-          {
-            "asset": "flower-bush",
-            "x": -13,
-            "z": -3.2,
-            "yaw": 5.5,
-            "scale": 1
-          },
-          {
-            "asset": "flowers",
-            "x": -10.6,
-            "z": 9.4,
-            "yaw": 0.3,
-            "scale": 1
-          },
-          {
-            "asset": "flowers",
-            "x": 11,
-            "z": 9.6,
-            "yaw": 1.7,
-            "scale": 1.05
-          },
-          {
-            "asset": "flowers",
-            "x": -11.6,
-            "z": -1.2,
-            "yaw": 2.9,
-            "scale": 0.95
-          },
-          {
-            "asset": "flowers",
-            "x": 11.5,
-            "z": -3.4,
-            "yaw": 4.4,
-            "scale": 1
-          },
-          {
-            "asset": "flowers",
-            "x": -9.4,
-            "z": -11.6,
-            "yaw": 5.8,
-            "scale": 1
-          },
-          {
-            "asset": "grass",
-            "x": -13.4,
-            "z": 2,
-            "yaw": 0.2,
-            "scale": 0.75
-          },
-          {
-            "asset": "grass",
-            "x": -14,
-            "z": 7.8,
+            "asset": "hm-oak",
+            "x": -20,
+            "z": -20,
             "yaw": 1.1,
-            "scale": 0.8
+            "scale": 1.45
           },
           {
-            "asset": "grass",
-            "x": -12.9,
-            "z": 10.4,
-            "yaw": 2,
-            "scale": 0.7
+            "asset": "hm-pine",
+            "x": 8,
+            "z": -22,
+            "yaw": 2.7,
+            "scale": 1.25
           },
           {
-            "asset": "grass",
-            "x": 13.4,
-            "z": 4.4,
-            "yaw": 2.6,
-            "scale": 0.7
-          },
-          {
-            "asset": "grass",
-            "x": 14.6,
-            "z": 8.6,
-            "yaw": 3.3,
-            "scale": 0.8
-          },
-          {
-            "asset": "grass",
-            "x": 13.4,
-            "z": 10.6,
-            "yaw": 4,
-            "scale": 0.7
-          },
-          {
-            "asset": "grass",
-            "x": -13.8,
-            "z": -5,
-            "yaw": 4.8,
-            "scale": 0.75
-          },
-          {
-            "asset": "grass",
-            "x": -14.2,
-            "z": -7.2,
-            "yaw": 5.4,
-            "scale": 0.8
-          },
-          {
-            "asset": "grass",
-            "x": 13,
-            "z": -8.6,
-            "yaw": 0.9,
-            "scale": 0.7
-          },
-          {
-            "asset": "grass",
-            "x": 11.6,
-            "z": 10.6,
-            "yaw": 1.6,
-            "scale": 0.65
-          },
-          {
-            "asset": "grass",
-            "x": -8.6,
-            "z": -9.6,
-            "yaw": 2.4,
-            "scale": 0.7
-          },
-          {
-            "asset": "grass",
-            "x": 7.8,
-            "z": -10.8,
-            "yaw": 3.7,
-            "scale": 0.75
-          },
-          {
-            "asset": "mushroom",
-            "x": -13.6,
-            "z": 6.8,
+            "asset": "hm-rock",
+            "x": -20,
+            "z": 2,
             "yaw": 0.5,
-            "scale": 1.9
+            "scale": 2.2
           },
           {
-            "asset": "mushroom",
-            "x": 12.9,
-            "z": 8.1,
-            "yaw": 1.9,
-            "scale": 1.8
+            "asset": "hm-rock",
+            "x": 20,
+            "z": 1.5,
+            "yaw": 2.2,
+            "scale": 2.2
           },
           {
-            "asset": "mushroom",
-            "x": -16.8,
-            "z": -7.4,
-            "yaw": 3,
+            "asset": "hm-rock",
+            "x": -4,
+            "z": -22,
+            "yaw": 4.1,
             "scale": 2
           },
           {
-            "asset": "mushroom",
-            "x": 15.2,
-            "z": -9.4,
-            "yaw": 4.2,
-            "scale": 1.9
+            "asset": "hm-rock",
+            "x": 18.5,
+            "z": -21,
+            "yaw": 1.3,
+            "scale": 2.2
           },
           {
-            "asset": "mushroom",
+            "asset": "hm-bush",
+            "x": -13,
+            "z": 5.2,
+            "yaw": 0.4,
+            "scale": 1.4
+          },
+          {
+            "asset": "hm-bush",
+            "x": -13.2,
+            "z": 9.4,
+            "yaw": 2.2,
+            "scale": 1.3
+          },
+          {
+            "asset": "hm-bush",
+            "x": 13.2,
+            "z": -6.8,
+            "yaw": 1.4,
+            "scale": 1.45
+          },
+          {
+            "asset": "hm-bush",
+            "x": 12.7,
+            "z": 9.2,
+            "yaw": 3.1,
+            "scale": 1.35
+          },
+          {
+            "asset": "hm-bush",
+            "x": 6.5,
+            "z": -11.2,
+            "yaw": 0.8,
+            "scale": 1.3
+          },
+          {
+            "asset": "hm-bush",
+            "x": -6.5,
+            "z": -11.2,
+            "yaw": 2.9,
+            "scale": 1.25
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": -4.7,
+            "z": 10.8,
+            "yaw": 0.9,
+            "scale": 1.25
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": 9.8,
+            "z": 11.2,
+            "yaw": 2.7,
+            "scale": 1.25
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": 12.9,
+            "z": -2.2,
+            "yaw": 4,
+            "scale": 1.2
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": -13,
+            "z": -3.2,
+            "yaw": 5.5,
+            "scale": 1.2
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": -7,
+            "z": 13.2,
+            "yaw": 1.7,
+            "scale": 1.15
+          },
+          {
+            "asset": "hm-flowers",
+            "x": -10.6,
+            "z": 9.4,
+            "yaw": 0.3,
+            "scale": 2.4
+          },
+          {
+            "asset": "hm-flowers",
+            "x": 11,
+            "z": 9.8,
+            "yaw": 1.7,
+            "scale": 2.4
+          },
+          {
+            "asset": "hm-flowers",
+            "x": -11.6,
+            "z": -1.2,
+            "yaw": 2.9,
+            "scale": 2.2
+          },
+          {
+            "asset": "hm-flowers",
+            "x": 11.5,
+            "z": -3.4,
+            "yaw": 4.4,
+            "scale": 2.4
+          },
+          {
+            "asset": "hm-flowers",
+            "x": -9.4,
+            "z": -11.6,
+            "yaw": 5.8,
+            "scale": 2.2
+          },
+          {
+            "asset": "hm-flowers",
+            "x": 4.2,
+            "z": -10.8,
+            "yaw": 2.5,
+            "scale": 2.6
+          },
+          {
+            "asset": "hm-flowers",
+            "x": -4.2,
+            "z": -10.8,
+            "yaw": 0.7,
+            "scale": 2.6
+          },
+          {
+            "asset": "hm-grass",
+            "x": -13.4,
+            "z": 2.2,
+            "yaw": 0.2,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": -14,
+            "z": 7.8,
+            "yaw": 1.1,
+            "scale": 1.05
+          },
+          {
+            "asset": "hm-grass",
+            "x": -12.9,
+            "z": 10.6,
+            "yaw": 2,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": 13.4,
+            "z": 4.4,
+            "yaw": 2.6,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": 14.6,
+            "z": 8.6,
+            "yaw": 3.3,
+            "scale": 1.05
+          },
+          {
+            "asset": "hm-grass",
+            "x": 13.4,
+            "z": 10.6,
+            "yaw": 4,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": -15.8,
+            "z": -5.2,
+            "yaw": 4.8,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": -15.4,
+            "z": -8.6,
+            "yaw": 5.4,
+            "scale": 1.05
+          },
+          {
+            "asset": "hm-grass",
+            "x": 14.2,
+            "z": -7.8,
+            "yaw": 0.9,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": 11.6,
+            "z": 10.6,
+            "yaw": 1.6,
+            "scale": 0.95
+          },
+          {
+            "asset": "hm-grass",
+            "x": -6.6,
+            "z": -10.6,
+            "yaw": 2.4,
+            "scale": 0.95
+          },
+          {
+            "asset": "hm-grass",
+            "x": 7.6,
+            "z": -10.6,
+            "yaw": 3.7,
+            "scale": 1
+          },
+          {
+            "asset": "hm-mushroom",
+            "x": -15.6,
+            "z": 6.8,
+            "yaw": 0.5,
+            "scale": 1.6
+          },
+          {
+            "asset": "hm-mushroom",
+            "x": 13.2,
+            "z": 8.1,
+            "yaw": 1.9,
+            "scale": 1.5
+          },
+          {
+            "asset": "hm-mushroom",
+            "x": -17.8,
+            "z": -8.2,
+            "yaw": 3,
+            "scale": 1.7
+          },
+          {
+            "asset": "hm-mushroom",
+            "x": 16.4,
+            "z": -9.8,
+            "yaw": 4.2,
+            "scale": 1.6
+          },
+          {
+            "asset": "hm-mushroom",
             "x": 4.2,
             "z": 10.6,
             "yaw": 5.1,
-            "scale": 1.6
+            "scale": 1.4
           },
           {
             "asset": "well",
@@ -531,7 +605,7 @@
             {
               "maxEnergy": 10,
               "lines": [
-                "You look worn out. Rest a little—the plants will wait."
+                "You look worn out. Rest a little\u2014the plants will wait."
               ]
             },
             {
@@ -626,7 +700,7 @@
           ],
           "dialogue": [
             "The beds are looking healthy today.",
-            "Watering is thirsty work—come back once your turnips are in."
+            "Watering is thirsty work\u2014come back once your turnips are in."
           ],
           "dialogueRules": [
             {
@@ -665,7 +739,7 @@
             }
           ],
           "dialogue": [
-            "Fresh seeds, fair prices—well, fair enough.",
+            "Fresh seeds, fair prices\u2014well, fair enough.",
             "Come back when you've something to trade."
           ],
           "dialogueRules": [
@@ -673,7 +747,7 @@
               "hasItem": "tomato",
               "minCount": 1,
               "lines": [
-                "Tomatoes! Fine stock—you grew those yourself?"
+                "Tomatoes! Fine stock\u2014you grew those yourself?"
               ]
             }
           ],
@@ -691,14 +765,50 @@
               }
             },
             {
-              "id": "buy-carrot-seeds",
-              "label": "Carrot seeds (6 coins)",
+              "id": "buy-potato-seeds",
+              "label": "Potato seeds (6 coins)",
               "give": {
                 "coins": 6
               },
               "receive": {
                 "items": {
-                  "carrot-seed": 1
+                  "potato-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-cucumber-seeds",
+              "label": "Cucumber seeds (8 coins)",
+              "give": {
+                "coins": 8
+              },
+              "receive": {
+                "items": {
+                  "cucumber-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-strawberry-seeds",
+              "label": "Strawberry seeds (12 coins)",
+              "give": {
+                "coins": 12
+              },
+              "receive": {
+                "items": {
+                  "strawberry-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-cabbage-seeds",
+              "label": "Cabbage seeds (14 coins)",
+              "give": {
+                "coins": 14
+              },
+              "receive": {
+                "items": {
+                  "cabbage-seed": 1
                 }
               }
             },
@@ -711,6 +821,114 @@
               "receive": {
                 "items": {
                   "tomato-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-corn-seeds",
+              "label": "Corn seeds (14 coins)",
+              "give": {
+                "coins": 14
+              },
+              "receive": {
+                "items": {
+                  "corn-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-onion-seeds",
+              "label": "Onion seeds (8 coins)",
+              "give": {
+                "coins": 8
+              },
+              "receive": {
+                "items": {
+                  "onion-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-pineapple-seeds",
+              "label": "Pineapple seeds (30 coins)",
+              "give": {
+                "coins": 30
+              },
+              "receive": {
+                "items": {
+                  "pineapple-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-pumpkin-seeds",
+              "label": "Pumpkin seeds (18 coins)",
+              "give": {
+                "coins": 18
+              },
+              "receive": {
+                "items": {
+                  "pumpkin-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-eggplant-seeds",
+              "label": "Eggplant seeds (10 coins)",
+              "give": {
+                "coins": 10
+              },
+              "receive": {
+                "items": {
+                  "eggplant-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-carrot-seeds",
+              "label": "Carrot seeds (6 coins)",
+              "give": {
+                "coins": 6
+              },
+              "receive": {
+                "items": {
+                  "carrot-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-sweet-potato-seeds",
+              "label": "Sweet Potato seeds (10 coins)",
+              "give": {
+                "coins": 10
+              },
+              "receive": {
+                "items": {
+                  "sweet-potato-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-spinach-seeds",
+              "label": "Spinach seeds (5 coins)",
+              "give": {
+                "coins": 5
+              },
+              "receive": {
+                "items": {
+                  "spinach-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-green-pepper-seeds",
+              "label": "Green Pepper seeds (8 coins)",
+              "give": {
+                "coins": 8
+              },
+              "receive": {
+                "items": {
+                  "green-pepper-seed": 1
                 }
               }
             },
@@ -1074,19 +1292,59 @@
             "harvest": 1,
             "sellPrice": 8
           },
-          "carrot": {
-            "name": "Carrot",
+          "potato": {
+            "name": "Potato",
             "seasons": [
-              "spring",
-              "autumn"
+              "spring"
             ],
             "days": [
-              1,
-              1,
+              2,
+              2,
               2
             ],
             "harvest": 1,
-            "sellPrice": 12
+            "sellPrice": 14
+          },
+          "cucumber": {
+            "name": "Cucumber",
+            "seasons": [
+              "spring"
+            ],
+            "days": [
+              2,
+              2,
+              2
+            ],
+            "regrow": 2,
+            "harvest": 1,
+            "sellPrice": 16
+          },
+          "strawberry": {
+            "name": "Strawberry",
+            "seasons": [
+              "spring"
+            ],
+            "days": [
+              2,
+              2,
+              3
+            ],
+            "regrow": 2,
+            "harvest": 1,
+            "sellPrice": 24
+          },
+          "cabbage": {
+            "name": "Cabbage",
+            "seasons": [
+              "spring"
+            ],
+            "days": [
+              2,
+              2,
+              3
+            ],
+            "harvest": 1,
+            "sellPrice": 30
           },
           "tomato": {
             "name": "Tomato",
@@ -1101,6 +1359,129 @@
             "regrow": 2,
             "harvest": 1,
             "sellPrice": 20
+          },
+          "corn": {
+            "name": "Corn",
+            "seasons": [
+              "summer"
+            ],
+            "days": [
+              2,
+              3,
+              2
+            ],
+            "regrow": 3,
+            "harvest": 1,
+            "sellPrice": 28
+          },
+          "onion": {
+            "name": "Onion",
+            "seasons": [
+              "summer"
+            ],
+            "days": [
+              2,
+              2,
+              2
+            ],
+            "harvest": 1,
+            "sellPrice": 16
+          },
+          "pineapple": {
+            "name": "Pineapple",
+            "seasons": [
+              "summer"
+            ],
+            "days": [
+              3,
+              3,
+              3
+            ],
+            "regrow": 3,
+            "harvest": 1,
+            "sellPrice": 60
+          },
+          "pumpkin": {
+            "name": "Pumpkin",
+            "seasons": [
+              "summer"
+            ],
+            "days": [
+              2,
+              3,
+              2
+            ],
+            "harvest": 1,
+            "sellPrice": 40
+          },
+          "eggplant": {
+            "name": "Eggplant",
+            "seasons": [
+              "autumn"
+            ],
+            "days": [
+              2,
+              2,
+              2
+            ],
+            "regrow": 2,
+            "harvest": 1,
+            "sellPrice": 20
+          },
+          "carrot": {
+            "name": "Carrot",
+            "seasons": [
+              "spring",
+              "autumn"
+            ],
+            "days": [
+              1,
+              1,
+              2
+            ],
+            "harvest": 1,
+            "sellPrice": 12
+          },
+          "sweet-potato": {
+            "name": "Sweet Potato",
+            "seasons": [
+              "autumn"
+            ],
+            "days": [
+              2,
+              2,
+              2
+            ],
+            "regrow": 2,
+            "harvest": 1,
+            "sellPrice": 22
+          },
+          "spinach": {
+            "name": "Spinach",
+            "seasons": [
+              "autumn"
+            ],
+            "days": [
+              1,
+              1,
+              1
+            ],
+            "harvest": 1,
+            "sellPrice": 10
+          },
+          "green-pepper": {
+            "name": "Green Pepper",
+            "seasons": [
+              "autumn"
+            ],
+            "days": [
+              2,
+              2,
+              2
+            ],
+            "regrow": 2,
+            "harvest": 1,
+            "sellPrice": 18
           }
         },
         "shipping": {
@@ -1183,62 +1564,115 @@
             "maxX": 8,
             "minZ": 8.48,
             "maxZ": 8.72
+          },
+          {
+            "id": "farmhouse",
+            "minX": -2.9,
+            "maxX": 2.9,
+            "minZ": -16.4,
+            "maxZ": -11.4
+          },
+          {
+            "id": "barn",
+            "minX": 11.8,
+            "maxX": 17.2,
+            "minZ": -17.55,
+            "maxZ": -12.75
+          },
+          {
+            "id": "chicken-coop",
+            "minX": -15.9,
+            "maxX": -13.05,
+            "minZ": -15.45,
+            "maxZ": -13.05
+          },
+          {
+            "id": "shipping-bin",
+            "minX": 8.92,
+            "maxX": 10.68,
+            "minZ": -0.44,
+            "maxZ": 0.44
+          },
+          {
+            "id": "windmill",
+            "minX": -1.7,
+            "maxX": 1.7,
+            "minZ": -21.4,
+            "maxZ": -18.4
           }
         ],
         "circles": [
           {
-            "id": "tree-nw",
-            "x": -15,
-            "z": 6,
-            "radius": 0.8
+            "id": "hm-oak-west",
+            "x": -19,
+            "z": 8,
+            "radius": 0.7
           },
           {
-            "id": "tree-ne",
-            "x": 14,
-            "z": 7,
-            "radius": 1.2
+            "id": "hm-oak-east",
+            "x": 19,
+            "z": 9,
+            "radius": 0.7
           },
           {
-            "id": "tree-sw",
-            "x": -16.5,
-            "z": -9,
-            "radius": 0.8
+            "id": "hm-pine-west",
+            "x": -21,
+            "z": -6,
+            "radius": 0.55
           },
           {
-            "id": "tree-se",
-            "x": 16,
-            "z": -11,
-            "radius": 1.25
+            "id": "hm-pine-east",
+            "x": 21,
+            "z": -6,
+            "radius": 0.55
           },
           {
-            "id": "tree-far-nw",
-            "x": -15.5,
-            "z": 15,
-            "radius": 1.3
+            "id": "hm-pine-south-west",
+            "x": -20,
+            "z": 19,
+            "radius": 0.55
           },
           {
-            "id": "tree-far-ne",
-            "x": 15.5,
-            "z": 15.5,
+            "id": "hm-oak-south-east",
+            "x": 20,
+            "z": 20,
+            "radius": 0.7
+          },
+          {
+            "id": "hm-oak-north-west",
+            "x": -20,
+            "z": -20,
+            "radius": 0.7
+          },
+          {
+            "id": "hm-pine-north",
+            "x": 8,
+            "z": -22,
+            "radius": 0.55
+          },
+          {
+            "id": "hm-rock-west",
+            "x": -20,
+            "z": 2,
+            "radius": 0.95
+          },
+          {
+            "id": "hm-rock-east",
+            "x": 20,
+            "z": 1.5,
+            "radius": 0.95
+          },
+          {
+            "id": "hm-rock-north",
+            "x": -4,
+            "z": -22,
             "radius": 0.85
           },
           {
-            "id": "rock-west",
-            "x": -16.5,
-            "z": 2.5,
-            "radius": 1.6
-          },
-          {
-            "id": "rock-east",
-            "x": 16.5,
-            "z": 2,
-            "radius": 1.5
-          },
-          {
-            "id": "rock-south",
-            "x": 10,
-            "z": -13,
-            "radius": 1.8
+            "id": "hm-rock-north-east",
+            "x": 18.5,
+            "z": -21,
+            "radius": 0.95
           },
           {
             "id": "well",
@@ -1257,277 +1691,333 @@
       "scene": {
         "props": [
           {
-            "asset": "oak-tree",
-            "x": -15,
-            "z": 6,
+            "asset": "hm-oak",
+            "x": -19,
+            "z": 8,
             "yaw": 0.4,
-            "scale": 1.15
+            "scale": 1.5
           },
           {
-            "asset": "pine-tree",
-            "x": 14,
-            "z": 7,
-            "yaw": 1.2,
-            "scale": 1.1
-          },
-          {
-            "asset": "oak-tree",
-            "x": -16.5,
-            "z": -9,
+            "asset": "hm-oak",
+            "x": 19,
+            "z": 9,
             "yaw": 2.1,
-            "scale": 1.1
+            "scale": 1.45
           },
           {
-            "asset": "pine-tree",
-            "x": 16,
-            "z": -11,
+            "asset": "hm-pine",
+            "x": -21,
+            "z": -6,
+            "yaw": 1.2,
+            "scale": 1.35
+          },
+          {
+            "asset": "hm-pine",
+            "x": 21,
+            "z": -6,
             "yaw": 0.7,
-            "scale": 1.15
+            "scale": 1.35
           },
           {
-            "asset": "pine-tree",
-            "x": -15.5,
-            "z": 15,
+            "asset": "hm-pine",
+            "x": -20,
+            "z": 19,
             "yaw": 3.4,
-            "scale": 1.2
-          },
-          {
-            "asset": "oak-tree",
-            "x": 15.5,
-            "z": 15.5,
-            "yaw": 5.2,
             "scale": 1.25
           },
           {
-            "asset": "rock",
-            "x": -16.5,
-            "z": 2.5,
-            "yaw": 0.5,
-            "scale": 0.9
+            "asset": "hm-oak",
+            "x": 20,
+            "z": 20,
+            "yaw": 5.2,
+            "scale": 1.5
           },
           {
-            "asset": "rock",
-            "x": 16.5,
-            "z": 2,
-            "yaw": 2.2,
-            "scale": 0.85
-          },
-          {
-            "asset": "rock",
-            "x": 10,
-            "z": -13,
-            "yaw": 4.1,
-            "scale": 1
-          },
-          {
-            "asset": "bush",
-            "x": -13,
-            "z": 4.2,
-            "yaw": 0.4,
-            "scale": 1.15
-          },
-          {
-            "asset": "bush",
-            "x": -13.2,
-            "z": 8.4,
-            "yaw": 2.2,
-            "scale": 1
-          },
-          {
-            "asset": "bush",
-            "x": 13.2,
-            "z": -6.8,
-            "yaw": 1.4,
-            "scale": 1.2
-          },
-          {
-            "asset": "bush",
-            "x": 12.7,
-            "z": 9.2,
-            "yaw": 3.1,
-            "scale": 1.05
-          },
-          {
-            "asset": "flower-bush",
-            "x": -4.5,
-            "z": 10.8,
-            "yaw": 0.9,
-            "scale": 1
-          },
-          {
-            "asset": "flower-bush",
-            "x": 9.8,
-            "z": 11.2,
-            "yaw": 2.7,
-            "scale": 1
-          },
-          {
-            "asset": "flower-bush",
-            "x": 12.9,
-            "z": -2.2,
-            "yaw": 4,
-            "scale": 0.95
-          },
-          {
-            "asset": "flower-bush",
-            "x": -13,
-            "z": -3.2,
-            "yaw": 5.5,
-            "scale": 1
-          },
-          {
-            "asset": "flowers",
-            "x": -10.6,
-            "z": 9.4,
-            "yaw": 0.3,
-            "scale": 1
-          },
-          {
-            "asset": "flowers",
-            "x": 11,
-            "z": 9.6,
-            "yaw": 1.7,
-            "scale": 1.05
-          },
-          {
-            "asset": "flowers",
-            "x": -11.6,
-            "z": -1.2,
-            "yaw": 2.9,
-            "scale": 0.95
-          },
-          {
-            "asset": "flowers",
-            "x": 11.5,
-            "z": -3.4,
-            "yaw": 4.4,
-            "scale": 1
-          },
-          {
-            "asset": "flowers",
-            "x": -9.4,
-            "z": -11.6,
-            "yaw": 5.8,
-            "scale": 1
-          },
-          {
-            "asset": "grass",
-            "x": -13.4,
-            "z": 2,
-            "yaw": 0.2,
-            "scale": 0.75
-          },
-          {
-            "asset": "grass",
-            "x": -14,
-            "z": 7.8,
+            "asset": "hm-oak",
+            "x": -20,
+            "z": -20,
             "yaw": 1.1,
-            "scale": 0.8
+            "scale": 1.45
           },
           {
-            "asset": "grass",
-            "x": -12.9,
-            "z": 10.4,
-            "yaw": 2,
-            "scale": 0.7
+            "asset": "hm-pine",
+            "x": 8,
+            "z": -22,
+            "yaw": 2.7,
+            "scale": 1.25
           },
           {
-            "asset": "grass",
-            "x": 13.4,
-            "z": 4.4,
-            "yaw": 2.6,
-            "scale": 0.7
-          },
-          {
-            "asset": "grass",
-            "x": 14.6,
-            "z": 8.6,
-            "yaw": 3.3,
-            "scale": 0.8
-          },
-          {
-            "asset": "grass",
-            "x": 13.4,
-            "z": 10.6,
-            "yaw": 4,
-            "scale": 0.7
-          },
-          {
-            "asset": "grass",
-            "x": -13.8,
-            "z": -5,
-            "yaw": 4.8,
-            "scale": 0.75
-          },
-          {
-            "asset": "grass",
-            "x": -14.2,
-            "z": -7.2,
-            "yaw": 5.4,
-            "scale": 0.8
-          },
-          {
-            "asset": "grass",
-            "x": 13,
-            "z": -8.6,
-            "yaw": 0.9,
-            "scale": 0.7
-          },
-          {
-            "asset": "grass",
-            "x": 11.6,
-            "z": 10.6,
-            "yaw": 1.6,
-            "scale": 0.65
-          },
-          {
-            "asset": "grass",
-            "x": -8.6,
-            "z": -9.6,
-            "yaw": 2.4,
-            "scale": 0.7
-          },
-          {
-            "asset": "grass",
-            "x": 7.8,
-            "z": -10.8,
-            "yaw": 3.7,
-            "scale": 0.75
-          },
-          {
-            "asset": "mushroom",
-            "x": -13.6,
-            "z": 6.8,
+            "asset": "hm-rock",
+            "x": -20,
+            "z": 2,
             "yaw": 0.5,
-            "scale": 1.9
+            "scale": 2.2
           },
           {
-            "asset": "mushroom",
-            "x": 12.9,
-            "z": 8.1,
-            "yaw": 1.9,
-            "scale": 1.8
+            "asset": "hm-rock",
+            "x": 20,
+            "z": 1.5,
+            "yaw": 2.2,
+            "scale": 2.2
           },
           {
-            "asset": "mushroom",
-            "x": -16.8,
-            "z": -7.4,
-            "yaw": 3,
+            "asset": "hm-rock",
+            "x": -4,
+            "z": -22,
+            "yaw": 4.1,
             "scale": 2
           },
           {
-            "asset": "mushroom",
-            "x": 15.2,
-            "z": -9.4,
-            "yaw": 4.2,
-            "scale": 1.9
+            "asset": "hm-rock",
+            "x": 18.5,
+            "z": -21,
+            "yaw": 1.3,
+            "scale": 2.2
           },
           {
-            "asset": "mushroom",
+            "asset": "hm-bush",
+            "x": -13,
+            "z": 5.2,
+            "yaw": 0.4,
+            "scale": 1.4
+          },
+          {
+            "asset": "hm-bush",
+            "x": -13.2,
+            "z": 9.4,
+            "yaw": 2.2,
+            "scale": 1.3
+          },
+          {
+            "asset": "hm-bush",
+            "x": 13.2,
+            "z": -6.8,
+            "yaw": 1.4,
+            "scale": 1.45
+          },
+          {
+            "asset": "hm-bush",
+            "x": 12.7,
+            "z": 9.2,
+            "yaw": 3.1,
+            "scale": 1.35
+          },
+          {
+            "asset": "hm-bush",
+            "x": 6.5,
+            "z": -11.2,
+            "yaw": 0.8,
+            "scale": 1.3
+          },
+          {
+            "asset": "hm-bush",
+            "x": -6.5,
+            "z": -11.2,
+            "yaw": 2.9,
+            "scale": 1.25
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": -4.7,
+            "z": 10.8,
+            "yaw": 0.9,
+            "scale": 1.25
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": 9.8,
+            "z": 11.2,
+            "yaw": 2.7,
+            "scale": 1.25
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": 12.9,
+            "z": -2.2,
+            "yaw": 4,
+            "scale": 1.2
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": -13,
+            "z": -3.2,
+            "yaw": 5.5,
+            "scale": 1.2
+          },
+          {
+            "asset": "hm-flower-bush",
+            "x": -7,
+            "z": 13.2,
+            "yaw": 1.7,
+            "scale": 1.15
+          },
+          {
+            "asset": "hm-flowers",
+            "x": -10.6,
+            "z": 9.4,
+            "yaw": 0.3,
+            "scale": 2.4
+          },
+          {
+            "asset": "hm-flowers",
+            "x": 11,
+            "z": 9.8,
+            "yaw": 1.7,
+            "scale": 2.4
+          },
+          {
+            "asset": "hm-flowers",
+            "x": -11.6,
+            "z": -1.2,
+            "yaw": 2.9,
+            "scale": 2.2
+          },
+          {
+            "asset": "hm-flowers",
+            "x": 11.5,
+            "z": -3.4,
+            "yaw": 4.4,
+            "scale": 2.4
+          },
+          {
+            "asset": "hm-flowers",
+            "x": -9.4,
+            "z": -11.6,
+            "yaw": 5.8,
+            "scale": 2.2
+          },
+          {
+            "asset": "hm-flowers",
+            "x": 4.2,
+            "z": -10.8,
+            "yaw": 2.5,
+            "scale": 2.6
+          },
+          {
+            "asset": "hm-flowers",
+            "x": -4.2,
+            "z": -10.8,
+            "yaw": 0.7,
+            "scale": 2.6
+          },
+          {
+            "asset": "hm-grass",
+            "x": -13.4,
+            "z": 2.2,
+            "yaw": 0.2,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": -14,
+            "z": 7.8,
+            "yaw": 1.1,
+            "scale": 1.05
+          },
+          {
+            "asset": "hm-grass",
+            "x": -12.9,
+            "z": 10.6,
+            "yaw": 2,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": 13.4,
+            "z": 4.4,
+            "yaw": 2.6,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": 14.6,
+            "z": 8.6,
+            "yaw": 3.3,
+            "scale": 1.05
+          },
+          {
+            "asset": "hm-grass",
+            "x": 13.4,
+            "z": 10.6,
+            "yaw": 4,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": -15.8,
+            "z": -5.2,
+            "yaw": 4.8,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": -15.4,
+            "z": -8.6,
+            "yaw": 5.4,
+            "scale": 1.05
+          },
+          {
+            "asset": "hm-grass",
+            "x": 14.2,
+            "z": -7.8,
+            "yaw": 0.9,
+            "scale": 1
+          },
+          {
+            "asset": "hm-grass",
+            "x": 11.6,
+            "z": 10.6,
+            "yaw": 1.6,
+            "scale": 0.95
+          },
+          {
+            "asset": "hm-grass",
+            "x": -6.6,
+            "z": -10.6,
+            "yaw": 2.4,
+            "scale": 0.95
+          },
+          {
+            "asset": "hm-grass",
+            "x": 7.6,
+            "z": -10.6,
+            "yaw": 3.7,
+            "scale": 1
+          },
+          {
+            "asset": "hm-mushroom",
+            "x": -15.6,
+            "z": 6.8,
+            "yaw": 0.5,
+            "scale": 1.6
+          },
+          {
+            "asset": "hm-mushroom",
+            "x": 13.2,
+            "z": 8.1,
+            "yaw": 1.9,
+            "scale": 1.5
+          },
+          {
+            "asset": "hm-mushroom",
+            "x": -17.8,
+            "z": -8.2,
+            "yaw": 3,
+            "scale": 1.7
+          },
+          {
+            "asset": "hm-mushroom",
+            "x": 16.4,
+            "z": -9.8,
+            "yaw": 4.2,
+            "scale": 1.6
+          },
+          {
+            "asset": "hm-mushroom",
             "x": 4.2,
             "z": 10.6,
             "yaw": 5.1,
-            "scale": 1.6
+            "scale": 1.4
           },
           {
             "asset": "well",
@@ -1563,6 +2053,41 @@
             "asset": "fence",
             "x": 7,
             "z": 8.6,
+            "scale": 1
+          },
+          {
+            "asset": "hm-farmhouse",
+            "x": 0,
+            "z": -14,
+            "yaw": 0,
+            "scale": 1
+          },
+          {
+            "asset": "hm-barn",
+            "x": 14.5,
+            "z": -15.2,
+            "yaw": 0,
+            "scale": 1
+          },
+          {
+            "asset": "hm-chicken-coop",
+            "x": -14.5,
+            "z": -14.5,
+            "yaw": 0,
+            "scale": 1
+          },
+          {
+            "asset": "hm-shipping-bin",
+            "x": 9.8,
+            "z": 0,
+            "yaw": 0,
+            "scale": 1
+          },
+          {
+            "asset": "hm-windmill",
+            "x": 0,
+            "z": -20,
+            "yaw": 0,
             "scale": 1
           }
         ]
@@ -1641,7 +2166,7 @@
             {
               "maxEnergy": 10,
               "lines": [
-                "You look worn out. Rest a little—the plants will wait."
+                "You look worn out. Rest a little\u2014the plants will wait."
               ]
             },
             {
@@ -1736,7 +2261,7 @@
           ],
           "dialogue": [
             "The beds are looking healthy today.",
-            "Watering is thirsty work—come back once your turnips are in."
+            "Watering is thirsty work\u2014come back once your turnips are in."
           ],
           "dialogueRules": [
             {
@@ -1775,7 +2300,7 @@
             }
           ],
           "dialogue": [
-            "Fresh seeds, fair prices—well, fair enough.",
+            "Fresh seeds, fair prices\u2014well, fair enough.",
             "Come back when you've something to trade."
           ],
           "dialogueRules": [
@@ -1783,7 +2308,7 @@
               "hasItem": "tomato",
               "minCount": 1,
               "lines": [
-                "Tomatoes! Fine stock—you grew those yourself?"
+                "Tomatoes! Fine stock\u2014you grew those yourself?"
               ]
             }
           ],
@@ -1801,14 +2326,50 @@
               }
             },
             {
-              "id": "buy-carrot-seeds",
-              "label": "Carrot seeds (6 coins)",
+              "id": "buy-potato-seeds",
+              "label": "Potato seeds (6 coins)",
               "give": {
                 "coins": 6
               },
               "receive": {
                 "items": {
-                  "carrot-seed": 1
+                  "potato-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-cucumber-seeds",
+              "label": "Cucumber seeds (8 coins)",
+              "give": {
+                "coins": 8
+              },
+              "receive": {
+                "items": {
+                  "cucumber-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-strawberry-seeds",
+              "label": "Strawberry seeds (12 coins)",
+              "give": {
+                "coins": 12
+              },
+              "receive": {
+                "items": {
+                  "strawberry-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-cabbage-seeds",
+              "label": "Cabbage seeds (14 coins)",
+              "give": {
+                "coins": 14
+              },
+              "receive": {
+                "items": {
+                  "cabbage-seed": 1
                 }
               }
             },
@@ -1821,6 +2382,114 @@
               "receive": {
                 "items": {
                   "tomato-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-corn-seeds",
+              "label": "Corn seeds (14 coins)",
+              "give": {
+                "coins": 14
+              },
+              "receive": {
+                "items": {
+                  "corn-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-onion-seeds",
+              "label": "Onion seeds (8 coins)",
+              "give": {
+                "coins": 8
+              },
+              "receive": {
+                "items": {
+                  "onion-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-pineapple-seeds",
+              "label": "Pineapple seeds (30 coins)",
+              "give": {
+                "coins": 30
+              },
+              "receive": {
+                "items": {
+                  "pineapple-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-pumpkin-seeds",
+              "label": "Pumpkin seeds (18 coins)",
+              "give": {
+                "coins": 18
+              },
+              "receive": {
+                "items": {
+                  "pumpkin-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-eggplant-seeds",
+              "label": "Eggplant seeds (10 coins)",
+              "give": {
+                "coins": 10
+              },
+              "receive": {
+                "items": {
+                  "eggplant-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-carrot-seeds",
+              "label": "Carrot seeds (6 coins)",
+              "give": {
+                "coins": 6
+              },
+              "receive": {
+                "items": {
+                  "carrot-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-sweet-potato-seeds",
+              "label": "Sweet Potato seeds (10 coins)",
+              "give": {
+                "coins": 10
+              },
+              "receive": {
+                "items": {
+                  "sweet-potato-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-spinach-seeds",
+              "label": "Spinach seeds (5 coins)",
+              "give": {
+                "coins": 5
+              },
+              "receive": {
+                "items": {
+                  "spinach-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-green-pepper-seeds",
+              "label": "Green Pepper seeds (8 coins)",
+              "give": {
+                "coins": 8
+              },
+              "receive": {
+                "items": {
+                  "green-pepper-seed": 1
                 }
               }
             },

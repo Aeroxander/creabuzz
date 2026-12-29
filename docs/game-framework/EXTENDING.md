@@ -169,7 +169,9 @@ console, mute/ban persistence or appeals workflow; those are product surfaces to
 ## 6. NPCs: scripts, Jev and LLMs
 
 The reference host now has a **route + schedule + contextual scripted-dialogue** NPC layer: each world's `npcs` config
-supplies an `avatar` rig hint (`wren`, `gardener`, `merchant`), waypoints, speed, `loop`, optional `dialogue` lines,
+supplies an `avatar` rig hint (`wren`, `gardener`, `merchant`; the reference client maps its demo cast ids to the
+HM-inspired rigs guide→Wren, pip→Pip, bram→Bram, moss/tilly→Tilly and draws players with `farmer.glb`, falling back
+to the hint for other NPCs), waypoints, speed, `loop`, optional `dialogue` lines,
 optional `dialogueRules` (activity/inventory/energy conditions selecting a line pool, first match else base), an
 optional `dialogueTree` (branching nodes/text/choices, not combined with line rules) and an optional contiguous
 `schedule` of timed `[from,to)` activity segments with per-segment routes (keyed by the persisted world clock, reset to
@@ -280,7 +282,7 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    shared by the host and the client ([ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md)). The host enforces per-world XZ
    collision, simulates the jump/gravity arc and broadcasts `y`, and includes the acting player on Garden events;
    `/lab/world` predicts with the same rules, reconciles accepted positions/heights, interpolates remotes, renders the
-   five-clip sprout avatar with Idle/Walk/Run/Jump/Use and a follow-orbit camera, and replays remote `Use` from hosted
+   five-clip farmer avatar (sprout fallback) with Idle/Walk/Run/Jump/Use and a follow-orbit camera, and replays remote `Use` from hosted
    Garden events. The host also range-checks Garden `interact` (claim→plant→water→harvest) and `/lab/world` shows an E
    prompt for the nearest in-range plot; generic `player:action` events now drive remote `Use`. `/lab/play` remains the
    solo Sprout Hollow lab (A* NPC, local farm loop). `/lab/world` sends host-simulated `walk` input intents (legacy

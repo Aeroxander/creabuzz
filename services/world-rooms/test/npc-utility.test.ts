@@ -3736,9 +3736,28 @@ test("both demo worlds open, Tilly starts resting and cycles rest to stroll to t
         // Existing demo features are intact beside Tilly.
         assert.equal(view("bram").talkable, true, `${label}/${world.worldId}: Bram still talkable`);
         assert.deepEqual(view("pip").trades, [
-          { id: "buy-turnip-seeds", label: "Turnip seeds (4 coins)" },
-          { id: "buy-carrot-seeds", label: "Carrot seeds (6 coins)" },
-          { id: "buy-tomato-seeds", label: "Tomato seeds (10 coins)" },
+          ...(
+            [
+              ["turnip", "Turnip", 4],
+              ["potato", "Potato", 6],
+              ["cucumber", "Cucumber", 8],
+              ["strawberry", "Strawberry", 12],
+              ["cabbage", "Cabbage", 14],
+              ["tomato", "Tomato", 10],
+              ["corn", "Corn", 14],
+              ["onion", "Onion", 8],
+              ["pineapple", "Pineapple", 30],
+              ["pumpkin", "Pumpkin", 18],
+              ["eggplant", "Eggplant", 10],
+              ["carrot", "Carrot", 6],
+              ["sweet-potato", "Sweet Potato", 10],
+              ["spinach", "Spinach", 5],
+              ["green-pepper", "Green Pepper", 8],
+            ] as const
+          ).map(([id, name, price]) => ({
+            id: `buy-${id}-seeds`,
+            label: `${name} seeds (${price} coins)`,
+          })),
           { id: "watering-can-for-carrots", label: "Watering Can (2 carrots)", remaining: 1 },
           { id: "sickle-for-turnips", label: "Sickle (2 turnips)", remaining: 1 },
           { id: "carrot-for-turnip", label: "Carrot (1 turnip)", remaining: 2 },

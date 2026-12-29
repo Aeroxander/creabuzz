@@ -355,7 +355,7 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `StoredPlayer.tradeCounts` (validated on load; old saves load; persisted across restarts; never carried or cleared by
   soft exports/imports/portals; stale ids ignored; removing `stock` makes a trade unlimited again, lowering it can sell
   out immediately and raising it adds remaining). Results/events are unchanged and trades add no manifest fields. The
-  demo gives **Pip** six trades — three seed trades for coins (Turnip seeds 4, Carrot seeds 6, Tomato seeds 10) plus
+  demo gives **Pip** 18 trades — 15 seed trades for the 15-crop roster (4–30 coins each) plus
   Watering Can (2 carrots, stock 1), Sickle (2 turnips, stock 1) and Carrot (1 turnip, stock 2) — while the Watering Can
   costs 2 carrots; because Bram's errand rewards 2 carrots + the Hoe, the legacy loop is farm a turnip → hand it to Bram
   or exchange turnips for carrots with Pip (up to 2) → buy the Watering Can → farm faster → buy the Sickle. The current
@@ -529,9 +529,13 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `NavigationGrid`/`PathFollower`, optionally following a contiguous timed `schedule` of activity segments keyed by the
   persisted world clock, and sends every observer `world:interest.npcs` (`id`, `name`, `kind`, `avatar`, `x`, `z`, `yaw`,
   current `speed`, `talkable`, `activity`). On a segment change the host resets the NPC to that segment's start; an
-  active one-point segment stands still. `/lab/world` preloads the three skinned villager rigs and renders each host NPC
-  with the rig named by its `avatar` (`wren` default, `gardener`, `merchant`; fallback chain: requested rig → Wren →
-  sprout → box), while players keep the sprout avatar (box fallback). It interpolates their transforms, animates from the host-reported speed (`Walk` when moving, `Idle`
+  active one-point segment stands still. `/lab/world` preloads the five original HM-inspired character GLBs
+  (`farmer.glb`, `wren.glb`, `pip.glb`, `bram.glb`, `tilly.glb`) and renders each host NPC with its demo-cast rig
+  when the id is known (`guide`→Wren, `pip`→Pip, `bram`→Bram, `moss`/`tilly`→Tilly), otherwise the host `avatar` hint
+  (`wren` default, `gardener`→Tilly, `merchant`→Pip; fallback chain: cast rig → hinted rig → Wren → farmer → box).
+  Players use `farmer.glb` with `sprout.glb` and box fallbacks. The debug hook reports `npcAvatars`
+  (`bram`, `pip`, `tilly`, `wren`), each NPC's host `avatar` and the `rig` actually drawn. The client interpolates
+  their transforms, animates from the host-reported speed (`Walk` when moving, `Idle`
   when stopped) and lists them with their
   current `activity` under **Host NPCs** in the Players panel (`world-lab-npcs`, e.g. `Guide guide · greeting`). A
   Garden plot in range keeps priority; otherwise the client
@@ -637,10 +641,10 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   is unaffected; locked quests are not listed in interest until accepted. The demo world
   has five villagers: **Guide** (Wren; greeting/patrolling schedule, base lines and low-energy/turnip/patrolling rules),
   **Moss** the gardener (avatar `gardener`, stationary at (6.5, 6), `tending`, carrot rule), **Pip** the merchant
-  (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule, three seed trades for coins and three
+  (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule, 15 seed trades for the crop roster and three
   stock-limited barter trades — Watering Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1
   turnip (stock 2)), **Bram** the elder
-  (default Wren avatar, stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip
+  (host avatar hint `wren` but drawn with the Bram rig, stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip
   Errand`: bring 1 turnip for 2 carrots and the **Hoe** tool, repeatable — accept and hand in again for 2 carrots each
   cycle; choice filtering hides the hand-in until the errand is active and the turnip is held) and **Tilly** the gardener (avatar `gardener`, needs-driven
   utility AI cycling resting at (2.5, 6.5) → strolling → tending at (-4.5, 1.5) in clear daytime, preferring rest in
@@ -648,27 +652,44 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   resting within 5 m of the rest spot via player-presence modifiers, one talk line). Routes, collision, schedules and
   dialogue are host config; NPCs do not block players, only utility need values are persisted (`WorldSave.npcNeeds`) and
   none of them are in the signed manifest.
-- **Scene composition:** host `/worlds` may advertise decorative `scene.props` (validated `tree`, `cafe-set`, `well`,
-  `bench`, `lantern`, `fence`, `oak-tree`, `pine-tree`, `bush`, `flower-bush`, `flowers`, `grass`, `rock`, `mushroom`
-  assets with x/z/yaw/scale; one shared `SCENE_ASSET_FILES` table in `@creaton/game-play` keeps the host allowlist and
-  client loader in sync). `/lab/world` loads the Baku GLBs from the spike set (`spike/tree.glb`, `spike/cafe-set.glb`),
-  the **homestead pack** (`homestead/well.glb`, `bench.glb`, `lantern.glb`, `fence.glb`) and the **Quaternius nature
-  pack** (`nature/oak-tree.glb`, `pine-tree.glb`, `bush.glb`, `flower-bush.glb`, `flowers.glb`, `grass.glb`,
-  `rock.glb`, `mushroom.glb`; allowlisted, cached by asset), composes each GLB part under the prop's yaw/uniform scale
-  (`scene-props.ts`, 5 pure helper tests), spawns them as scenery and clears them when the world changes. A missing
-  asset records a `scene.error` and never blocks joining. Scene is unsigned presentation, not in `manifest.gameplay`:
-  it derives no collision, so demo host configs declare matching collision separately. The demo scene now has a café at
-  `(5.2, -2.8)`, six oak/pine trees around the pillar ring, three boulders, four bushes, four flowering bushes, five
-  flower clumps, twelve grass clumps and five mushroom clusters, a well at `(9.5, 5)`, a bench at `(3.2, 4)`, a lantern
-  at `(1, 8.2)` and three 2 m fence segments at `(3/5/7, 8.6)` — 46 props in the plaza. The garden uses the same 39
-  nature props plus well/bench/lantern/fences without the café — 45 props — so plots stay clear. Matching host collision
-  adds the café box (plaza only), bench box, combined fence box, well/lantern circles and **nine tree/boulder circles**
-  (trees r 0.8–1.3, boulders r 1.5–1.8; 11 circles per world). The homestead pack (4 GLBs, 2,274 tris, 149.6 KB,
-  5 previews) is original Baku/Psychoscript work; the **nature pack** (8 GLBs, 14,783 tris, 20,809 verts, 1,500,392
-  bytes, 12 embedded 512px base-colour JPEG/PNG textures, 9 previews; Quaternius Stylized Nature MegaKit, CC0) is the
-  first textured asset pack. It is generated by `scripts/world-assets/nature/` via `@gltf-transform/cli` 4.5.1 +
-  Baku previews and validated by its own validator and Khronos glTF-Validator (0 errors/warnings; 2 non-power-of-two
-  texture infos).
+- **Scene composition:** host `/worlds` may advertise decorative `scene.props` (validated assets in the shared
+  `SCENE_ASSET_FILES` table in `@creaton/game-play`: the original HM-inspired keys `hm-oak`, `hm-pine`, `hm-bush`,
+  `hm-flower-bush`, `hm-flowers`, `hm-grass`, `hm-rock`, `hm-mushroom`, `hm-reeds`, `hm-lilypad`, `hm-farmhouse`,
+  `hm-barn`, `hm-chicken-coop`, `hm-shipping-bin`, `hm-windmill`, `hm-village-store`, plus the older `tree`,
+  `cafe-set`, `well`, `bench`, `lantern`, `fence`, `oak-tree`, `pine-tree`, `bush`, `flower-bush`, `flowers`, `grass`,
+  `rock`, `mushroom`; x/z/yaw/scale). `/lab/world` loads each GLB by catalogue key, cached by asset, composes parts
+  under the prop's yaw/uniform scale (`scene-props.ts`, 5 pure helper tests), spawns them as scenery and clears them
+  when the world changes. A missing asset records a `scene.error` and never blocks joining. Scene is unsigned
+  presentation, not in `manifest.gameplay`: it derives no collision, so demo host configs declare matching collision
+  separately. The demo now places **54 Plaza / 58 Garden props**: 47 HM nature props each (4 oaks, 4 pines, 4 rocks,
+  6 bushes, 5 flowering bushes, 7 flower clumps, 12 tall grass clumps, 5 mushroom clusters), the village store at
+  (5.2, -2.8) in the Plaza and the farmhouse (0, -14), barn (14.5, -15.2), chicken coop (-14.5, -14.5), shipping bin
+  (9.8, 0) and windmill (0, -20) in the Garden, plus the older well/bench/lantern/fences. Matching collision is
+  **7 Plaza / 11 Garden boxes and 14 circles per world** (12 HM tree/boulder circles + well + lantern; building boxes
+  come from manifest footprints padded a few centimetres). A tiled **meadow** ground layer adds
+  `hm/ground/meadow.png` and four merged batches of instanced `hm/nature/grass-tuft.glb` (1,035 tufts at 1.3 m desktop;
+  533 at 1.85 m mobile low-power), cut around plots, collision and spawn; the hook exposes
+  `meadow: { count, spacing, batches, source, geometries }`. The HM-inspired packs are original procedural work
+  (crops 19 GLBs/51,705 tris, nature 12 GLBs/8,663 tris, buildings 6 GLBs/30,951 tris, characters 5 GLBs/38,282 tris;
+  42 GLBs/129,601 tris/10.4 MB/66 previews; Khronos glTF-Validator 0 errors/0 warnings; generators and provenance
+  notes are under `scripts/world-assets/hm-*`). The older **homestead pack** (4 GLBs, 2,274 tris, 149.6 KB,
+  5 previews) and **Quaternius nature pack** (8 GLBs, 14,783 tris, 20,809 verts, 1,500,392 bytes, 12 embedded 512px
+  base-colour textures, 9 previews; CC0) remain in the catalogue for compatibility and as the textured-import test.
+- **Crop visuals:** for every crop in `world:interest.plots`, `/lab/world` fetches
+  `/world-assets/hm/crops/crop-<id>.glb` on demand, splits its five `<Crop>_Stage_N` nodes from the GLB node names
+  and draws the selected stage's parts at the plot origin (position re-centered from the atlas X offsets -1.6..1.6;
+  1.35× scale for the 12 m camera). `world/crop-visuals.ts` maps host state to atlas stage — dry stage 0 → stage 1
+  (sprout), watered stage 0 → stage 2, host stage 1 → stage 3, stage 2 → stage 4, stage 3 → stage 5
+  (harvest-ready) — and the plot signature includes watered, stage, days, harvests and the atlas load epoch, so the
+  crop re-renders on change without touching unchanged plots. Unknown/failed atlases keep the earlier colored boxes
+  and record an error; the hook exposes `cropAssets: { loaded, pending, errors }` and
+  `cropVisuals: [{ plotId, crop, hostStage, visualStage, mode: "atlas" | "marker", parts }]`. The three pure helpers
+  are tested in `gameweb/tests/world-crop-visuals.one.test.ts`. A fast-calendar browser run (`12 s/day`, desktop
+  1400×1000 + mobile 390×844) grew turnip, carrot and strawberry from planted through all five atlas stages
+  (host stages 0→3; visual stages 1–5, 7–16 parts, `mode: "atlas"`), harvested one of each (strawberry regrew with
+  `harvests: 1`), stopped at `z ≈ -11.02` against the farmhouse box, loaded 58 props / 283 entities / 17 assets with
+  `scene.error: null`, and joined with `avatar: "farmer"`, `npcAvatar: "hm-villagers"` and the five cast rigs. No
+  page/console/asset error; only the pre-existing missing `/favicon.ico`. Human visual sign-off remains pending.
 
 Integration evidence (two Chromium/WebGPU clients against a live host with one test box obstacle):
 
@@ -1252,12 +1273,15 @@ Idle).
   eight curated Quaternius Stylized Nature MegaKit models (oak-tree, pine-tree, bush, flower-bush, flowers, grass, rock,
   mushroom; 8 GLBs / 14,783 tris / 20,809 verts / 1,500,392 bytes / 12 embedded 512px base-colour textures / 9
   previews; gltf-transform 4.5.1 + Baku previews; own validator/manifest; Khronos glTF-Validator 0 errors/warnings,
-  2 non-power-of-two texture infos). Combined: **24 GLBs / 42,325 tris / 32 previews**. `/lab/world` preloads all three
-  villager rigs and renders players as sprout, host NPCs with their selected rig, café/homestead props and all eight
-  nature props via host `scene` props (45 Garden / 46 Plaza props; 11 collision circles per demo world). Still missing:
-  additional distinct villager designs/outfits and clips, animals, sitting/carrying/tool animations, LODs,
-  KTX2/normal-map pipeline, asset-derived colliders, asset-size/LOD budgets, crops/interior CC0 packs and
-  physical-device coverage; visual sign-off is a human task.
+  2 non-power-of-two texture infos). The **HM-inspired original packs** add 42 GLBs / 129,601 tris / 10.4 MB / 66
+  previews: 19 five-stage crop atlases (15 crops + 4 flowers), 12 nature props (incl. instanced grass tufts), 6
+  buildings (farmhouse, barn, coop, shipping bin, windmill, village store), 5 rigged characters (farmer, Wren, Pip,
+  Bram, Tilly) and the meadow ground texture. Combined with the earlier packs: **66 GLBs / 171,926 tris / 98
+  previews**. `/lab/world` now preloads the farmer and four villager rigs, renders crops from the HM stage atlases,
+  and composes the HM farmstead/store + nature props via host `scene` props (58 Garden / 54 Plaza props; 11/7 boxes
+  and 14 circles per demo world) over a four-batch instanced meadow. Still missing: animals, interior/food packs, more
+  villager expressions/tool clips, LODs, KTX2/normal-map pipeline, asset-derived colliders, asset-size/LOD budgets
+  and physical-device coverage; visual sign-off is a human task.
 
 ## Next steps
 
@@ -1280,10 +1304,10 @@ Idle).
    persistence is browser-verified with auto-reconnect, and seasonal growth/yield rules, a day/night-weather cycle with
    energy-regen, planting-time growth and rain auto-watering effects plus a forecast, and quest-unlocked stat tools are
    in place.
-6. **Content pipeline.** Extend the asset pipelines: more villager characters/outfits and additional sets; the
-   Quaternius nature pack is converted, while Ultimate Crops and KayKit interior/food packs remain; add LODs,
-   KTX2/normal-map and asset-derived collider tooling, asset budgets and physical-device coverage; visual approval
-   needs a human.
+6. **Content pipeline.** Extend the asset pipelines: more villager outfits/clips, animals and interior/food sets; the
+   Quaternius nature pack is converted and the original HM-inspired crop, nature, building and character packs are in
+   place; add LODs, KTX2/normal-map and asset-derived collider tooling, asset budgets and physical-device coverage;
+   visual approval needs a human.
 
 ## Reproduce
 
@@ -1302,8 +1326,8 @@ pnpm --filter @creaton/world-rooms test        # 498 host integration tests (hos
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 118 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper tests
-node scripts/test-unit.mjs     # the same 118 pure tests without the One binary (Node 24 + tsx + test-support shims)
+~/.local/bin/one test          # 125 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper + 3 crop-visual helper + 4 meadow helper tests
+node scripts/test-unit.mjs     # the same 125 pure tests without the One binary (Node 24 + tsx + test-support shims)
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

@@ -372,7 +372,23 @@ test("demo Garden uses daily rules, seeds, shipping and daily stamina while demo
   assert.equal(garden.garden?.calendar?.seasonDays, 10);
   assert.equal(garden.garden?.energy?.regenPerSecond, 0);
   assert.equal(garden.garden?.shipping?.cutoffHour, 17);
-  assert.deepEqual(garden.garden?.crops, ["turnip", "carrot", "tomato"]);
+  assert.deepEqual(garden.garden?.crops, [
+    "turnip",
+    "potato",
+    "cucumber",
+    "strawberry",
+    "cabbage",
+    "tomato",
+    "corn",
+    "onion",
+    "pineapple",
+    "pumpkin",
+    "eggplant",
+    "carrot",
+    "sweet-potato",
+    "spinach",
+    "green-pepper",
+  ]);
   assert.equal(garden.garden?.cropTable?.tomato?.regrow, 2);
   assert.equal(garden.garden?.cropTable?.tomato?.seasons[0], "summer");
   assert.equal(plaza.coins?.starting, 30);
@@ -380,7 +396,23 @@ test("demo Garden uses daily rules, seeds, shipping and daily stamina while demo
   const pip = garden.npcs.find((npc) => npc.id === "pip")!;
   assert.deepEqual(
     pip.trades?.filter((trade) => trade.give.coins !== undefined).map((trade) => trade.id),
-    ["buy-turnip-seeds", "buy-carrot-seeds", "buy-tomato-seeds"],
+    [
+      "buy-turnip-seeds",
+      "buy-potato-seeds",
+      "buy-cucumber-seeds",
+      "buy-strawberry-seeds",
+      "buy-cabbage-seeds",
+      "buy-tomato-seeds",
+      "buy-corn-seeds",
+      "buy-onion-seeds",
+      "buy-pineapple-seeds",
+      "buy-pumpkin-seeds",
+      "buy-eggplant-seeds",
+      "buy-carrot-seeds",
+      "buy-sweet-potato-seeds",
+      "buy-spinach-seeds",
+      "buy-green-pepper-seeds",
+    ],
   );
   // Every seed sold by Pip names a crop in the table.
   for (const trade of pip.trades ?? []) {

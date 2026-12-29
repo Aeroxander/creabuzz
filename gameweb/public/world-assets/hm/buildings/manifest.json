@@ -1,0 +1,2130 @@
+{
+  "schema": "creaton.world-assets.hm-buildings/1",
+  "pack": {
+    "id": "creaton-world-assets-hm-buildings",
+    "branch": "gameframework",
+    "title": "Creaton HM farmstead buildings — farmhouse, barn, chicken coop, shipping bin, windmill, village store",
+    "summary": "A coherent six-asset set of original Harvest-Moon-inspired farmstead buildings for the Creaton world: a cream-and-timber farmhouse with a terracotta gable roof and chimney, a red gambrel-roof barn with cream X-braced double doors, a raised cream-and-red chicken coop with a wire window and ramp, a chunky oak shipping chest with a hinged lid and produce inside, a tapered lattice-sail windmill, and a village store with a striped awning and FRESH sign. Original procedural low-poly geometry generated with Baku/Psychoscript; no third-party art packs, textures, fonts or models.",
+    "generatorScripts": "scripts/world-assets/hm-buildings/",
+    "assetsDir": "gameweb/public/world-assets/hm/buildings/",
+    "previewsDir": "gameweb/public/world-assets/hm/previews/buildings/",
+    "conventions": {
+      "units": "metres",
+      "up": "+Y (glTF 2.0 convention; Blender source is +Z up, converted on export)",
+      "front": "All façades face +Z in glTF (Blender -Y): the farmhouse door and windows, barn double doors / hayloft, coop pop-hole / wire window / ramp, shipping-bin plaque and latch, windmill sails, and store awning / sign / door are on +Z.",
+      "origin": "Ground plane at y = 0; footprints are centred on x = 0 (±0.05 m) except the coop where the side nest box makes the bounds slightly asymmetric; the measured footprint is recorded per asset.",
+      "shading": "flat-shaded low-poly; named Principled BSDF base colours only (no textures, no UVs, no normal maps); windows use emission",
+      "materials": "named Principled materials, one per colour family; all export doubleSided=true (Blender back-face culling off); unused shared palette entries are not exported into a given GLB"
+    }
+  },
+  "tooling": {
+    "name": "Baku",
+    "testedVersion": "0.7.5",
+    "install": "curl -fsSL https://anoma.ly/release/baku/cli/stable/install | sh",
+    "runtime": "Baku-bundled Blender 5.3 (in-process bpy), EEVEE on Apple Silicon (Metal) GPU",
+    "language": "Psychoscript (Baku JavaScript dialect of Blender bpy)",
+    "generator": "scripts/world-assets/hm-buildings/buildings.js",
+    "helpers": [
+      "scripts/world-assets/hm-buildings/lib/geo.js — adapted from scripts/world-assets/spike/lib/geo.js plus slab/lettering helpers",
+      "scripts/world-assets/hm-buildings/lib/stage.js — adapted from scripts/world-assets/spike/lib/stage.js",
+      "scripts/world-assets/hm-buildings/lib/preview.js — preview-only set dressing and produce crates"
+    ],
+    "validation": "scripts/world-assets/hm-buildings/validate.mjs (parses every GLB from bytes, checks envelopes and front reads)",
+    "buildCommand": "bash scripts/world-assets/hm-buildings/run.sh",
+    "validateCommand": "node scripts/world-assets/hm-buildings/validate.mjs --build-dir /tmp/creaton-hm-buildings-build",
+    "render": {
+      "engine": "BLENDER_EEVEE",
+      "viewTransform": "Standard",
+      "look": "None",
+      "exposure": 0,
+      "previewSize": "1024x768",
+      "samples": "48",
+      "lighting": "procedural warm-horizon / soft-blue-zenith world sky, warm key sun and cool shadowless fill sun; one preview-only grass ground plane",
+      "contactSheet": "3 columns x 2 rows of 800x600 tiles (Baku render.contact_sheet)"
+    },
+    "license": "Baku 0.7.5 / bundled Blender 5.3 is a build-time tool only and is not linked into the generated assets. Baku is GPL-3.0-or-later; Blender is a trademark of the Blender Foundation."
+  },
+  "license": {
+    "assets": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets. All geometry is generated from scratch by scripts/world-assets/hm-buildings/buildings.js; there are no downloaded, traced, copied or extracted Harvest Moon models, textures, sprites, fonts or audio. Harvest Moon is a trademark of its respective owners; this pack is an original stylistic homage, not affiliated with or endorsed by them.",
+    "attribution": "Procedurally generated for Creaton by scripts/world-assets/hm-buildings/buildings.js (Baku / Psychoscript), December 2026.",
+    "thirdPartyAssets": "None. No asset packs, textures, reference models or fonts were downloaded or imported.",
+    "tooling": "Baku 0.7.5 / bundled Blender 5.3 is a build-time tool only and is not linked into the generated assets. Baku is GPL-3.0-or-later; Blender is a trademark of the Blender Foundation."
+  },
+  "conventions": {
+    "units": "metres",
+    "up": "+Y (glTF 2.0 convention; Blender source is +Z up, converted on export)",
+    "front": "All façades face +Z in glTF (Blender -Y): the farmhouse door and windows, barn double doors / hayloft, coop pop-hole / wire window / ramp, shipping-bin plaque and latch, windmill sails, and store awning / sign / door are on +Z.",
+    "origin": "Ground plane at y = 0; footprints are centred on x = 0 (±0.05 m) except the coop where the side nest box makes the bounds slightly asymmetric; the measured footprint is recorded per asset.",
+    "shading": "flat-shaded low-poly; named Principled BSDF base colours only (no textures, no UVs, no normal maps); windows use emission",
+    "materials": "named Principled materials, one per colour family; all export doubleSided=true (Blender back-face culling off); unused shared palette entries are not exported into a given GLB",
+    "gltfExtensions": "KHR_materials_emissive_strength (optional; warm windows), core emissiveFactor otherwise; a loader that ignores the extension still renders every asset",
+    "animations": "none — all six assets are static meshes without animations or skins",
+    "lod": "none — single LOD per asset",
+    "collision": "no collision meshes are included; each manifest entry records a suggested axis-aligned collision footprint (minX/maxX/minZ/maxZ, metres relative to the asset origin). For five assets it equals the measured XZ bounds; for the windmill it is the tower base only (sails overhang it at ~3–5.5 m height) and is labelled accordingly.",
+    "text": "The SHIP plaque on the shipping bin and the FRESH sign and hanging crate icon on the village store are built from original 3x5 pixel-block lettering and simple coloured prisms; no font files are used."
+  },
+  "palette": {
+    "plaster": [
+      "#F4E6C8",
+      "#EAD4AC",
+      "#FAF0DA"
+    ],
+    "timber": [
+      "#5A3B28",
+      "#7A5334",
+      "#A9794C"
+    ],
+    "oak": [
+      "#C08A55",
+      "#D5A26B",
+      "#98683D"
+    ],
+    "sage": [
+      "#72815A",
+      "#586647",
+      "#8E9D6E"
+    ],
+    "roofOrange": [
+      "#D2602F",
+      "#E0773F",
+      "#B24A25"
+    ],
+    "roofRed": [
+      "#B63A2E",
+      "#CC4B39",
+      "#8E2A23"
+    ],
+    "barnRed": [
+      "#B83A2E",
+      "#CC4A3B",
+      "#93291F"
+    ],
+    "stone": [
+      "#B5A68D",
+      "#968873",
+      "#CBBBA0"
+    ],
+    "trim": [
+      "#F6EDD8",
+      "#EADCB9"
+    ],
+    "door": [
+      "#3F7770",
+      "#2F5B56"
+    ],
+    "brass": "#D9A84E",
+    "iron": "#3F3A34",
+    "windowGlow": {
+      "base": "#FFD37F",
+      "emission": "#FFB347",
+      "strength": 0.7
+    },
+    "hay": [
+      "#E8BB54",
+      "#C99A3A"
+    ],
+    "foliage": [
+      "#5C8B42",
+      "#7FA84E",
+      "#47703A"
+    ],
+    "flowers": [
+      "#E07852",
+      "#EFBB45",
+      "#F6EBD2",
+      "#D57A92",
+      "#B58BC9"
+    ],
+    "produce": {
+      "turnip": "#F2E6D2",
+      "turnipPurple": "#9B5E9E",
+      "carrot": "#E9812E",
+      "cabbage": "#7FA84E"
+    },
+    "awning": [
+      "#F6E9CE",
+      "#D8623F"
+    ],
+    "previewOnly": {
+      "grass": "#8A9A5A",
+      "stone": [
+        "#C0B197",
+        "#B3A288",
+        "#9C8D76"
+      ],
+      "leaves": [
+        "#4F7C40",
+        "#6C9747"
+      ],
+      "trunk": "#5F4530",
+      "flowers": [
+        "#E07852",
+        "#EFBB45",
+        "#F6EBD2"
+      ]
+    }
+  },
+  "budgets": {
+    "maxTrianglesPerAsset": 12000,
+    "maxBytesPerAsset": 2097152,
+    "perAssetEnvelopes": {
+      "farmhouse": {
+        "width": [
+          5,
+          5.8
+        ],
+        "height": [
+          3,
+          3.6
+        ],
+        "depth": [
+          4.2,
+          4.8
+        ],
+        "triangles": 12000
+      },
+      "barn": {
+        "width": [
+          4.6,
+          5.4
+        ],
+        "height": [
+          3.4,
+          4.2
+        ],
+        "depth": [
+          4,
+          4.8
+        ],
+        "triangles": 12000
+      },
+      "chicken-coop": {
+        "width": [
+          2.2,
+          2.8
+        ],
+        "height": [
+          1.9,
+          2.4
+        ],
+        "depth": [
+          1.8,
+          2.3
+        ],
+        "triangles": 8000
+      },
+      "shipping-bin": {
+        "width": [
+          1.4,
+          1.8
+        ],
+        "height": [
+          0.9,
+          1.15
+        ],
+        "depth": [
+          0.7,
+          0.9
+        ],
+        "triangles": 6000
+      },
+      "windmill": {
+        "width": [
+          3,
+          4
+        ],
+        "height": [
+          5,
+          6.5
+        ],
+        "depth": [
+          2,
+          2.8
+        ],
+        "triangles": 10000
+      },
+      "village-store": {
+        "width": [
+          4.7,
+          5.7
+        ],
+        "height": [
+          3.4,
+          4.1
+        ],
+        "depth": [
+          4.2,
+          5.2
+        ],
+        "triangles": 12000
+      }
+    },
+    "groundOrigin": "minY of every GLB lies in [-0.002, 0.02] (pack geometry starts at y = 0)",
+    "noTextures": true,
+    "noAnimations": true,
+    "singleLod": true,
+    "singleMeshNodePerGlb": true
+  },
+  "assets": [
+    {
+      "id": "farmhouse",
+      "file": "farmhouse.glb",
+      "name": "Cozy Farmhouse",
+      "description": "One-storey cream-plaster cottage with dark timber framing, a warm terracotta front-gabled roof with shingle courses and ridge cap, a stone foundation and front step, a teal plank front door with a small glowing lite under a little pent porch, two flower-boxed glowing front windows with teal shutters, a round gable window, a stone chimney with a terracotta pot, side/back windows and a climbing ivy patch.",
+      "object": "Farmhouse",
+      "dimensions": {
+        "width": 5.655,
+        "height": 3.555,
+        "depth": 4.79
+      },
+      "footprint": {
+        "minX": -2.827,
+        "maxX": 2.827,
+        "minZ": -2.29,
+        "maxZ": 2.5
+      },
+      "footprintSource": "measured XZ bounds",
+      "bounds": {
+        "minX": -2.827,
+        "minY": 0,
+        "minZ": -2.29,
+        "maxX": 2.827,
+        "maxY": 3.555,
+        "maxZ": 2.5
+      },
+      "triangles": 6248,
+      "vertices": 15222,
+      "bytes": 431648,
+      "materialCount": 35,
+      "materials": [
+        {
+          "name": "HM_Brass",
+          "baseColor": "#D9A84E",
+          "metallic": 0.65,
+          "roughness": 0.35,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BrassDark",
+          "baseColor": "#B07F32",
+          "metallic": 0.6,
+          "roughness": 0.4,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Brick",
+          "baseColor": "#B5674B",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BrickDark",
+          "baseColor": "#96503A",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamShade",
+          "baseColor": "#EADCB9",
+          "metallic": 0,
+          "roughness": 0.85,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamTrim",
+          "baseColor": "#F6EDD8",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_DoorTeal",
+          "baseColor": "#3F7770",
+          "metallic": 0,
+          "roughness": 0.7,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_DoorTealDark",
+          "baseColor": "#2F5B56",
+          "metallic": 0,
+          "roughness": 0.74,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCentre",
+          "baseColor": "#F3C64E",
+          "metallic": 0,
+          "roughness": 0.7,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCoral",
+          "baseColor": "#E07852",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCream",
+          "baseColor": "#F6EBD2",
+          "metallic": 0,
+          "roughness": 0.78,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerLavender",
+          "baseColor": "#B58BC9",
+          "metallic": 0,
+          "roughness": 0.76,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerPink",
+          "baseColor": "#D57A92",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerYellow",
+          "baseColor": "#EFBB45",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Leaf",
+          "baseColor": "#5C8B42",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_LeafDeep",
+          "baseColor": "#47703A",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_LeafLight",
+          "baseColor": "#7FA84E",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Oak",
+          "baseColor": "#C08A55",
+          "metallic": 0,
+          "roughness": 0.72,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_OakDark",
+          "baseColor": "#98683D",
+          "metallic": 0,
+          "roughness": 0.76,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Plaster",
+          "baseColor": "#F4E6C8",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_PlasterShade",
+          "baseColor": "#E9D3AB",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrange",
+          "baseColor": "#D2602F",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrangeDark",
+          "baseColor": "#B24A25",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrangeLight",
+          "baseColor": "#E0773F",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Soil",
+          "baseColor": "#4E3624",
+          "metallic": 0,
+          "roughness": 0.97,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Stem",
+          "baseColor": "#6F8F45",
+          "metallic": 0,
+          "roughness": 0.85,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Stone",
+          "baseColor": "#B5A68D",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneDark",
+          "baseColor": "#968873",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneLight",
+          "baseColor": "#CBBBA0",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneWarm",
+          "baseColor": "#C2A98C",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Terracotta",
+          "baseColor": "#C06A45",
+          "metallic": 0,
+          "roughness": 0.88,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TerracottaDark",
+          "baseColor": "#A25538",
+          "metallic": 0,
+          "roughness": 0.88,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Timber",
+          "baseColor": "#7A5334",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TimberDark",
+          "baseColor": "#5A3B28",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_WindowGlow",
+          "baseColor": "#FFD37F",
+          "metallic": 0,
+          "roughness": 0.5,
+          "emissiveColor": "#DA983B",
+          "emissiveStrength": 1,
+          "doubleSided": true
+        }
+      ],
+      "emissiveMaterials": [
+        "HM_WindowGlow"
+      ],
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "preview": "previews/buildings/farmhouse.png",
+      "generator": "scripts/world-assets/hm-buildings/buildings.js (Baku 0.7.5 / Psychoscript)",
+      "original": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "features": [
+        "front-gabled terracotta roof with five shingle courses per slope and a raised ridge cap",
+        "cream plaster walls with dark timber corner posts, sill, top plate, gable collar beam, braces and king-style gable framing",
+        "offset teal front door with cream frame, brass knob, letter slot and glowing lite, under a small pent porch",
+        "two glowing front windows in cream frames with mullions, teal shutters, oak flower boxes with coral/yellow/cream flowers and leaves",
+        "round glowing bullseye gable window with cream ring and cross mullions",
+        "stone foundation with individually coloured ashlar blocks, front stone step, and a stone chimney with cap and terracotta pot",
+        "one glowing window on each side wall and one on the back wall; ivy climbing the front-left corner"
+      ],
+      "doorNote": "door centred at x = -0.45 m, visibly offset on the +Z front",
+      "prompt": "cream/timber cottage with warm orange/terracotta gable roof and chimney, stone foundation, door on +Z, glowing windows, flower boxes and ivy",
+      "budgets": {
+        "triangles": 12000,
+        "bytes": 2097152
+      },
+      "previewCamera": {
+        "location": [
+          5.6,
+          -11,
+          4.3
+        ],
+        "target": [
+          -0.05,
+          -0.15,
+          1.85
+        ],
+        "lens": 50
+      },
+      "previewNote": "three-quarter front-right view showing the door, both front windows, flower boxes, gable window, chimney and right-side window"
+    },
+    {
+      "id": "barn",
+      "file": "barn.glb",
+      "name": "Red Gambrel Barn",
+      "description": "Classic red timber barn with cream trim, a gambrel roof with four shingle-banded slopes, a stone plinth, cream-framed double doors with cream X-bracing, brass handles and iron strap hinges, a hayloft window with open shutters and a hay bale, a projecting hoist beam with pulley and rope hook, side stable windows, and cream corner boards and bargeboards.",
+      "object": "Barn",
+      "dimensions": {
+        "width": 5.381,
+        "height": 4.087,
+        "depth": 4.748
+      },
+      "footprint": {
+        "minX": -2.691,
+        "maxX": 2.691,
+        "minZ": -2.31,
+        "maxZ": 2.438
+      },
+      "footprintSource": "measured XZ bounds",
+      "bounds": {
+        "minX": -2.691,
+        "minY": 0,
+        "minZ": -2.31,
+        "maxX": 2.691,
+        "maxY": 4.087,
+        "maxZ": 2.438
+      },
+      "triangles": 3519,
+      "vertices": 7199,
+      "bytes": 213016,
+      "materialCount": 23,
+      "materials": [
+        {
+          "name": "HM_BarnRed",
+          "baseColor": "#B83A2E",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BarnRedDark",
+          "baseColor": "#93291F",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BarnRedLight",
+          "baseColor": "#CC4A3B",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Brass",
+          "baseColor": "#D9A84E",
+          "metallic": 0.65,
+          "roughness": 0.35,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BrassDark",
+          "baseColor": "#B07F32",
+          "metallic": 0.6,
+          "roughness": 0.4,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamShade",
+          "baseColor": "#EADCB9",
+          "metallic": 0,
+          "roughness": 0.85,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamTrim",
+          "baseColor": "#F6EDD8",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Hay",
+          "baseColor": "#E8BB54",
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_HayDark",
+          "baseColor": "#C99A3A",
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Iron",
+          "baseColor": "#3F3A34",
+          "metallic": 0.5,
+          "roughness": 0.48,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_IronDark",
+          "baseColor": "#2C2925",
+          "metallic": 0.45,
+          "roughness": 0.5,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofRed",
+          "baseColor": "#B63A2E",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofRedDark",
+          "baseColor": "#8E2A23",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofRedLight",
+          "baseColor": "#CC4B39",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Rope",
+          "baseColor": "#C9A56B",
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Stone",
+          "baseColor": "#B5A68D",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneDark",
+          "baseColor": "#968873",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneLight",
+          "baseColor": "#CBBBA0",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneWarm",
+          "baseColor": "#C2A98C",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Straw",
+          "baseColor": "#D8AE58",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TimberDark",
+          "baseColor": "#5A3B28",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_WindowDark",
+          "baseColor": "#3A2E26",
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_WindowWarm",
+          "baseColor": "#FFCB72",
+          "metallic": 0,
+          "roughness": 0.5,
+          "emissiveColor": "#C47E2C",
+          "emissiveStrength": 1,
+          "doubleSided": true
+        }
+      ],
+      "emissiveMaterials": [
+        "HM_WindowWarm"
+      ],
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "preview": "previews/buildings/barn.png",
+      "generator": "scripts/world-assets/hm-buildings/buildings.js (Baku 0.7.5 / Psychoscript)",
+      "original": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "features": [
+        "gambrel roof with steep lower and shallow upper slopes, shingle courses, a raised cream ridge cap and cream bargeboards on both gables",
+        "red board-and-batten walls with darker red battens, cream corner boards, base and top trim",
+        "big double front doors (2.2 m opening) with cream X-bracing on each leaf, vertical plank grooves, iron strap hinges and brass pull handles",
+        "hayloft window above the doors with a cream frame, open red shutters, dark interior and a golden hay bale; projecting hoist beam with iron pulley and rope hook",
+        "stone plinth with coloured ashlar blocks and a front stone threshold",
+        "small glowing stable windows on both side walls and a rear hay door"
+      ],
+      "doorNote": "double doors centred at x = 0 on the +Z front",
+      "prompt": "red barn with gambrel roof, cream trim, double doors on +Z, hayloft window, stone plinth",
+      "budgets": {
+        "triangles": 12000,
+        "bytes": 2097152
+      },
+      "previewCamera": {
+        "location": [
+          5.21,
+          -10.55,
+          4.31
+        ],
+        "target": [
+          -0.05,
+          -0.15,
+          2
+        ],
+        "lens": 50
+      },
+      "previewNote": "three-quarter front-right view showing the gambrel gable, double doors, hayloft, hoist beam and side window"
+    },
+    {
+      "id": "chicken-coop",
+      "file": "chicken-coop.glb",
+      "name": "Chicken Coop",
+      "description": "Small raised cream-and-red timber chicken coop on four short legs with stone footings. Steep red-orange gable roof with cream bargeboards and ridge cap, boarded red base skirt and corner posts, an arched pop-hole with a cleated wooden ramp, a cream-framed chicken-wire window with a dark straw-filled interior, a front perch, a side nesting box with a red hinged lid and brass latch, a gable vent, and a plump cream hen on the ground beside the ramp.",
+      "object": "ChickenCoop",
+      "dimensions": {
+        "width": 2.684,
+        "height": 2.284,
+        "depth": 2.241
+      },
+      "footprint": {
+        "minX": -1.277,
+        "maxX": 1.408,
+        "minZ": -0.856,
+        "maxZ": 1.385
+      },
+      "footprintSource": "measured XZ bounds",
+      "bounds": {
+        "minX": -1.277,
+        "minY": 0,
+        "minZ": -0.856,
+        "maxX": 1.408,
+        "maxY": 2.284,
+        "maxZ": 1.385
+      },
+      "triangles": 2908,
+      "vertices": 5931,
+      "bytes": 181352,
+      "materialCount": 26,
+      "materials": [
+        {
+          "name": "HM_BarnRed",
+          "baseColor": "#B83A2E",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BarnRedDark",
+          "baseColor": "#93291F",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BarnRedLight",
+          "baseColor": "#CC4A3B",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Beak",
+          "baseColor": "#EFAF3C",
+          "metallic": 0,
+          "roughness": 0.7,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Brass",
+          "baseColor": "#D9A84E",
+          "metallic": 0.65,
+          "roughness": 0.35,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BrassDark",
+          "baseColor": "#B07F32",
+          "metallic": 0.6,
+          "roughness": 0.4,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Comb",
+          "baseColor": "#D24A36",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamTrim",
+          "baseColor": "#F6EDD8",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Eye",
+          "baseColor": "#2B211B",
+          "metallic": 0,
+          "roughness": 0.5,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Hay",
+          "baseColor": "#E8BB54",
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_HenCream",
+          "baseColor": "#F3E7CE",
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_HenShade",
+          "baseColor": "#E3D2AE",
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Iron",
+          "baseColor": "#3F3A34",
+          "metallic": 0.5,
+          "roughness": 0.48,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Oak",
+          "baseColor": "#C08A55",
+          "metallic": 0,
+          "roughness": 0.72,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_OakDark",
+          "baseColor": "#98683D",
+          "metallic": 0,
+          "roughness": 0.76,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Plaster",
+          "baseColor": "#F4E6C8",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_PlasterShade",
+          "baseColor": "#E9D3AB",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrange",
+          "baseColor": "#D2602F",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrangeDark",
+          "baseColor": "#B24A25",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrangeLight",
+          "baseColor": "#E0773F",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofRed",
+          "baseColor": "#B63A2E",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Stone",
+          "baseColor": "#B5A68D",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneLight",
+          "baseColor": "#CBBBA0",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Timber",
+          "baseColor": "#7A5334",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TimberDark",
+          "baseColor": "#5A3B28",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_WindowDark",
+          "baseColor": "#3A2E26",
+          "metallic": 0,
+          "roughness": 0.9,
+          "doubleSided": true
+        }
+      ],
+      "emissiveMaterials": [],
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "preview": "previews/buildings/chicken-coop.png",
+      "generator": "scripts/world-assets/hm-buildings/buildings.js (Baku 0.7.5 / Psychoscript)",
+      "original": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "features": [
+        "raised timber floor on four legs with stone footings and a red skirt",
+        "steep terracotta-red gable roof with shingle courses, raised ridge cap and cream bargeboards",
+        "frosted cream plaster walls with red corner boards, top plate and base boards",
+        "arched pop-hole with a red-and-cream frame and a cleated oak ramp to the ground",
+        "cream-framed chicken-wire window with iron lattice bars, dark interior and a straw nest",
+        "front timber perch on brackets; side nesting box with a sloped red lid, brass latch and dark hatch",
+        "round slatted gable vent and a small original low-poly cream hen with a red comb beside the ramp"
+      ],
+      "doorNote": "pop-hole and ramp at x = -0.38 m on the +Z front; wire window at x = 0.52 m",
+      "prompt": "small cream/red timber coop with steep roof, chicken-wire/door front, ramp or perch",
+      "budgets": {
+        "triangles": 8000,
+        "bytes": 2097152
+      },
+      "previewCamera": {
+        "location": [
+          2.75,
+          -5.5,
+          2.25
+        ],
+        "target": [
+          0.03,
+          -0.18,
+          0.98
+        ],
+        "lens": 50
+      },
+      "previewNote": "three-quarter front-right view showing the ramp, pop-hole, wire window, perch, hen, gable vent and side nest box"
+    },
+    {
+      "id": "shipping-bin",
+      "file": "shipping-bin.glb",
+      "name": "Shipping Bin",
+      "description": "Chunky honey-oak shipping chest on four short feet, built from layered horizontal planks with dark seams, iron corner straps and rivets, and a gently arched plank lid hinged at the back and propped slightly ajar. Inside, a turnip, carrots and a cabbage peek out. Two iron straps cross the lid into the front, brass hinge barrels sit at the back, and a brass hasp with padlock sits at the front. A cream plaque with hand-built dark-red SHIP lettering and a small leaf marks the front.",
+      "object": "ShippingBin",
+      "dimensions": {
+        "width": 1.767,
+        "height": 1.105,
+        "depth": 0.882
+      },
+      "footprint": {
+        "minX": -0.884,
+        "maxX": 0.884,
+        "minZ": -0.437,
+        "maxZ": 0.444
+      },
+      "footprintSource": "measured XZ bounds",
+      "bounds": {
+        "minX": -0.884,
+        "minY": 0,
+        "minZ": -0.437,
+        "maxX": 0.884,
+        "maxY": 1.105,
+        "maxZ": 0.444
+      },
+      "triangles": 3160,
+      "vertices": 7547,
+      "bytes": 219512,
+      "materialCount": 22,
+      "materials": [
+        {
+          "name": "HM_Brass",
+          "baseColor": "#D9A84E",
+          "metallic": 0.65,
+          "roughness": 0.35,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BrassDark",
+          "baseColor": "#B07F32",
+          "metallic": 0.6,
+          "roughness": 0.4,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Cabbage",
+          "baseColor": "#7FA84E",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CabbageLight",
+          "baseColor": "#A3C26A",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Carrot",
+          "baseColor": "#E9812E",
+          "metallic": 0,
+          "roughness": 0.76,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CarrotDark",
+          "baseColor": "#C9651E",
+          "metallic": 0,
+          "roughness": 0.78,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamTrim",
+          "baseColor": "#F6EDD8",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCoral",
+          "baseColor": "#E07852",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_InteriorDark",
+          "baseColor": "#2E241D",
+          "metallic": 0,
+          "roughness": 0.95,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Iron",
+          "baseColor": "#3F3A34",
+          "metallic": 0.5,
+          "roughness": 0.48,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_IronDark",
+          "baseColor": "#2C2925",
+          "metallic": 0.45,
+          "roughness": 0.5,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Leaf",
+          "baseColor": "#5C8B42",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_LeafDeep",
+          "baseColor": "#47703A",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_LeafLight",
+          "baseColor": "#7FA84E",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Oak",
+          "baseColor": "#C08A55",
+          "metallic": 0,
+          "roughness": 0.72,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_OakDark",
+          "baseColor": "#98683D",
+          "metallic": 0,
+          "roughness": 0.76,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_OakLight",
+          "baseColor": "#D5A26B",
+          "metallic": 0,
+          "roughness": 0.72,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_SignCream",
+          "baseColor": "#F4E7CC",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_SignInk",
+          "baseColor": "#8E2A23",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TimberDark",
+          "baseColor": "#5A3B28",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TurnipPurple",
+          "baseColor": "#9B5E9E",
+          "metallic": 0,
+          "roughness": 0.72,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TurnipWhite",
+          "baseColor": "#F2E6D2",
+          "metallic": 0,
+          "roughness": 0.72,
+          "doubleSided": true
+        }
+      ],
+      "emissiveMaterials": [],
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "preview": "previews/buildings/shipping-bin.png",
+      "generator": "scripts/world-assets/hm-buildings/buildings.js (Baku 0.7.5 / Psychoscript)",
+      "original": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "features": [
+        "chunky oak chest with nine-plank body, varied honey-oak boards, dark seams and corner posts",
+        "four sturdy feet with iron shoes",
+        "gently arched multi-slat lid on two brass hinges, propped slightly open to reveal dark interior and produce",
+        "iron straps over the lid and down the front with brass rivets",
+        "cream SHIP plaque with original 3x5 pixel-block lettering and a leaf motif, brass rivets",
+        "brass hasp and padlock on the front, rope pull handles on both sides",
+        "produce inside: white/purple turnip, orange carrots with green tops and a green cabbage"
+      ],
+      "doorNote": "plaque and hasp on the +Z front",
+      "prompt": "chunky wooden shipping chest with hinged lid, metal straps/hinges and a small sign/plaque",
+      "budgets": {
+        "triangles": 6000,
+        "bytes": 2097152
+      },
+      "previewCamera": {
+        "location": [
+          1.84,
+          -3.12,
+          1.94
+        ],
+        "target": [
+          0,
+          -0.02,
+          0.58
+        ],
+        "lens": 50
+      },
+      "previewNote": "close three-quarter front-right view showing the SHIP plaque, brass hasp, iron straps, hinges, ajar lid and produce"
+    },
+    {
+      "id": "windmill",
+      "file": "windmill.glb",
+      "name": "Lattice-Sail Windmill",
+      "description": "Tapered octagonal cream-plaster windmill tower on a stone base, with sage and red timber framing, a small teal door and step, a round glowing window, a tiny side chimney pipe, a conical terracotta cap with brass finial, and four large lattice sails on a brass-and-iron hub facing +Z. An iron tail pole and wooden gallery ledge complete the silhouette.",
+      "object": "Windmill",
+      "dimensions": {
+        "width": 3.2,
+        "height": 5.92,
+        "depth": 2.721
+      },
+      "footprint": {
+        "minX": -1.2,
+        "maxX": 1.2,
+        "minZ": -1.2,
+        "maxZ": 1.45
+      },
+      "footprintSource": "declared collision footprint (tower base + stoop; sails overhang)",
+      "footprintNote": "suggested collision footprint is the octagonal tower base 2.4 m square plus the front stoop to z = 1.45 m (2.4 × 2.65 m, 2.0–2.8 m envelope); the sails span ~3.2 m wide and overhang the base at about 2.8–5.9 m height so they are excluded from ground collision",
+      "bounds": {
+        "minX": -1.6,
+        "minY": 0,
+        "minZ": -1.271,
+        "maxX": 1.6,
+        "maxY": 5.92,
+        "maxZ": 1.45
+      },
+      "triangles": 4192,
+      "vertices": 8940,
+      "bytes": 269228,
+      "materialCount": 34,
+      "materials": [
+        {
+          "name": "HM_BarnRed",
+          "baseColor": "#B83A2E",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BarnRedDark",
+          "baseColor": "#93291F",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Brass",
+          "baseColor": "#D9A84E",
+          "metallic": 0.65,
+          "roughness": 0.35,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BrassDark",
+          "baseColor": "#B07F32",
+          "metallic": 0.6,
+          "roughness": 0.4,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamShade",
+          "baseColor": "#EADCB9",
+          "metallic": 0,
+          "roughness": 0.85,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamTrim",
+          "baseColor": "#F6EDD8",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_DoorTeal",
+          "baseColor": "#3F7770",
+          "metallic": 0,
+          "roughness": 0.7,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_DoorTealDark",
+          "baseColor": "#2F5B56",
+          "metallic": 0,
+          "roughness": 0.74,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCentre",
+          "baseColor": "#F3C64E",
+          "metallic": 0,
+          "roughness": 0.7,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCoral",
+          "baseColor": "#E07852",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCream",
+          "baseColor": "#F6EBD2",
+          "metallic": 0,
+          "roughness": 0.78,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerLavender",
+          "baseColor": "#B58BC9",
+          "metallic": 0,
+          "roughness": 0.76,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerPink",
+          "baseColor": "#D57A92",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerYellow",
+          "baseColor": "#EFBB45",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Iron",
+          "baseColor": "#3F3A34",
+          "metallic": 0.5,
+          "roughness": 0.48,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_IronDark",
+          "baseColor": "#2C2925",
+          "metallic": 0.45,
+          "roughness": 0.5,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Leaf",
+          "baseColor": "#5C8B42",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_LeafLight",
+          "baseColor": "#7FA84E",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Plaster",
+          "baseColor": "#F4E6C8",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrange",
+          "baseColor": "#D2602F",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrangeDark",
+          "baseColor": "#B24A25",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrangeLight",
+          "baseColor": "#E0773F",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Sage",
+          "baseColor": "#72815A",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Soil",
+          "baseColor": "#4E3624",
+          "metallic": 0,
+          "roughness": 0.97,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Stem",
+          "baseColor": "#6F8F45",
+          "metallic": 0,
+          "roughness": 0.85,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Stone",
+          "baseColor": "#B5A68D",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneDark",
+          "baseColor": "#968873",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneLight",
+          "baseColor": "#CBBBA0",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneWarm",
+          "baseColor": "#C2A98C",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Terracotta",
+          "baseColor": "#C06A45",
+          "metallic": 0,
+          "roughness": 0.88,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TerracottaDark",
+          "baseColor": "#A25538",
+          "metallic": 0,
+          "roughness": 0.88,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Timber",
+          "baseColor": "#7A5334",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TimberDark",
+          "baseColor": "#5A3B28",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_WindowGlow",
+          "baseColor": "#FFD37F",
+          "metallic": 0,
+          "roughness": 0.5,
+          "emissiveColor": "#DA983B",
+          "emissiveStrength": 1,
+          "doubleSided": true
+        }
+      ],
+      "emissiveMaterials": [
+        "HM_WindowGlow"
+      ],
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "preview": "previews/buildings/windmill.png",
+      "generator": "scripts/world-assets/hm-buildings/buildings.js (Baku 0.7.5 / Psychoscript)",
+      "original": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "features": [
+        "octagonal tapered tower on a stone base with sage corner ribs, red belts and cream plaster panels",
+        "conical terracotta roof with shingle bands and a brass finial",
+        "four latticed sails (timber spar, crossbar and cream lattice slats) set at 45 degrees in the XZ plane facing +Z, mounted on a projecting axle and brass hub",
+        "small teal arched plank door with stone step on the +Z base and a round glowing tower window above",
+        "timber gallery ledge with iron brackets at the base of the cap",
+        "tail pole and a squat side chimney pipe"
+      ],
+      "doorNote": "door and sails face +Z; hub at y = -1.0 m in front of the tower",
+      "prompt": "2.0-2.8m footprint, 5-6.5m tall, lattice sails",
+      "budgets": {
+        "triangles": 10000,
+        "bytes": 2097152
+      },
+      "previewCamera": {
+        "location": [
+          4.95,
+          -12.2,
+          5.15
+        ],
+        "target": [
+          0,
+          -0.35,
+          2.9
+        ],
+        "lens": 50
+      },
+      "previewNote": "three-quarter front-right view showing the tower, sails, door, round window and cap against the sky"
+    },
+    {
+      "id": "village-store",
+      "file": "village-store.glb",
+      "name": "Village Store",
+      "description": "Charming village shop in the same cream-plaster, sage-timber and terracotta family as the farmhouse. A wide coral-and-cream striped scalloped awning shades a big glowing display window and a teal glazed shop door; a teal FRESH sign with cream pixel-block letters sits above the awning under the front-gable roof. A round cream clock, wall lantern, flower boxes, flower pots and stacked produce crates of turnips, carrots and cabbages dress the frontage; the roof has shingle courses, a ridge cap and a small brick chimney.",
+      "object": "VillageStore",
+      "dimensions": {
+        "width": 5.575,
+        "height": 3.78,
+        "depth": 5.057
+      },
+      "footprint": {
+        "minX": -2.787,
+        "maxX": 2.787,
+        "minZ": -2.29,
+        "maxZ": 2.767
+      },
+      "footprintSource": "measured XZ bounds",
+      "bounds": {
+        "minX": -2.787,
+        "minY": 0,
+        "minZ": -2.29,
+        "maxX": 2.787,
+        "maxY": 3.78,
+        "maxZ": 2.767
+      },
+      "triangles": 10924,
+      "vertices": 25832,
+      "bytes": 728568,
+      "materialCount": 52,
+      "materials": [
+        {
+          "name": "HM_AwningCoral",
+          "baseColor": "#D8623F",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_AwningCream",
+          "baseColor": "#F6E9CE",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BarnRedDark",
+          "baseColor": "#93291F",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Brass",
+          "baseColor": "#D9A84E",
+          "metallic": 0.65,
+          "roughness": 0.35,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BrassDark",
+          "baseColor": "#B07F32",
+          "metallic": 0.6,
+          "roughness": 0.4,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Brick",
+          "baseColor": "#B5674B",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_BrickDark",
+          "baseColor": "#96503A",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Cabbage",
+          "baseColor": "#7FA84E",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CabbageLight",
+          "baseColor": "#A3C26A",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Carrot",
+          "baseColor": "#E9812E",
+          "metallic": 0,
+          "roughness": 0.76,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_ClockFace",
+          "baseColor": "#F7EEDB",
+          "metallic": 0,
+          "roughness": 0.7,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamShade",
+          "baseColor": "#EADCB9",
+          "metallic": 0,
+          "roughness": 0.85,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_CreamTrim",
+          "baseColor": "#F6EDD8",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_DoorTeal",
+          "baseColor": "#3F7770",
+          "metallic": 0,
+          "roughness": 0.7,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_DoorTealDark",
+          "baseColor": "#2F5B56",
+          "metallic": 0,
+          "roughness": 0.74,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCentre",
+          "baseColor": "#F3C64E",
+          "metallic": 0,
+          "roughness": 0.7,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCoral",
+          "baseColor": "#E07852",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerCream",
+          "baseColor": "#F6EBD2",
+          "metallic": 0,
+          "roughness": 0.78,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerLavender",
+          "baseColor": "#B58BC9",
+          "metallic": 0,
+          "roughness": 0.76,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerPink",
+          "baseColor": "#D57A92",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_FlowerYellow",
+          "baseColor": "#EFBB45",
+          "metallic": 0,
+          "roughness": 0.75,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Iron",
+          "baseColor": "#3F3A34",
+          "metallic": 0.5,
+          "roughness": 0.48,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_IronDark",
+          "baseColor": "#2C2925",
+          "metallic": 0.45,
+          "roughness": 0.5,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Leaf",
+          "baseColor": "#5C8B42",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_LeafDeep",
+          "baseColor": "#47703A",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_LeafLight",
+          "baseColor": "#7FA84E",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Oak",
+          "baseColor": "#C08A55",
+          "metallic": 0,
+          "roughness": 0.72,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_OakDark",
+          "baseColor": "#98683D",
+          "metallic": 0,
+          "roughness": 0.76,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Plaster",
+          "baseColor": "#F4E6C8",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_PlasterShade",
+          "baseColor": "#E9D3AB",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrange",
+          "baseColor": "#D2602F",
+          "metallic": 0,
+          "roughness": 0.82,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrangeDark",
+          "baseColor": "#B24A25",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_RoofOrangeLight",
+          "baseColor": "#E0773F",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Sage",
+          "baseColor": "#72815A",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_SageDark",
+          "baseColor": "#586647",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_SageLight",
+          "baseColor": "#8E9D6E",
+          "metallic": 0,
+          "roughness": 0.84,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_SignCream",
+          "baseColor": "#F4E7CC",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_SignInk",
+          "baseColor": "#8E2A23",
+          "metallic": 0,
+          "roughness": 0.8,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_SignTeal",
+          "baseColor": "#376A63",
+          "metallic": 0,
+          "roughness": 0.78,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Soil",
+          "baseColor": "#4E3624",
+          "metallic": 0,
+          "roughness": 0.97,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Stem",
+          "baseColor": "#6F8F45",
+          "metallic": 0,
+          "roughness": 0.85,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Stone",
+          "baseColor": "#B5A68D",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneDark",
+          "baseColor": "#968873",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneLight",
+          "baseColor": "#CBBBA0",
+          "metallic": 0,
+          "roughness": 0.92,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_StoneWarm",
+          "baseColor": "#C2A98C",
+          "metallic": 0,
+          "roughness": 0.93,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_Terracotta",
+          "baseColor": "#C06A45",
+          "metallic": 0,
+          "roughness": 0.88,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TerracottaDark",
+          "baseColor": "#A25538",
+          "metallic": 0,
+          "roughness": 0.88,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TimberDark",
+          "baseColor": "#5A3B28",
+          "metallic": 0,
+          "roughness": 0.86,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TurnipPurple",
+          "baseColor": "#9B5E9E",
+          "metallic": 0,
+          "roughness": 0.72,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_TurnipWhite",
+          "baseColor": "#F2E6D2",
+          "metallic": 0,
+          "roughness": 0.72,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_WindowGlow",
+          "baseColor": "#FFD37F",
+          "metallic": 0,
+          "roughness": 0.5,
+          "emissiveColor": "#DA983B",
+          "emissiveStrength": 1,
+          "doubleSided": true
+        },
+        {
+          "name": "HM_WindowWarm",
+          "baseColor": "#FFCB72",
+          "metallic": 0,
+          "roughness": 0.5,
+          "emissiveColor": "#C47E2C",
+          "emissiveStrength": 1,
+          "doubleSided": true
+        }
+      ],
+      "emissiveMaterials": [
+        "HM_WindowGlow",
+        "HM_WindowWarm"
+      ],
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "preview": "previews/buildings/village-store.png",
+      "generator": "scripts/world-assets/hm-buildings/buildings.js (Baku 0.7.5 / Psychoscript)",
+      "original": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets.",
+      "features": [
+        "front-gabled terracotta shingle roof with ridge cap, cream bargeboards and a small stone chimney",
+        "cream plaster upper walls over sage-green board wainscot with sage corner posts, beams and cream trim",
+        "wide coral-and-cream striped awning with scalloped valance tabs and iron brackets",
+        "teal FRESH sign board with cream original 3x5 pixel-block lettering and brass corner rivets, plus a round cream clock with brass hub and twelve ticks in the gable",
+        "big glowing cream-framed display window with mullions and a flower box, plus a small side window",
+        "teal glazed front door with brass handle and stone step; a wall lantern beside the window",
+        "three produce crates (two stacked) and two terracotta flower pots on the +Z frontage, plus a striped awning valance with eighteen rounded scallop tabs"
+      ],
+      "doorNote": "shop door at x = -1.35 m and FRESH sign centred on the +Z front",
+      "prompt": "HM-style shop with striped awning and sign; ~4.8-5.6m wide",
+      "budgets": {
+        "triangles": 12000,
+        "bytes": 2097152
+      },
+      "previewCamera": {
+        "location": [
+          5.55,
+          -11.2,
+          4.25
+        ],
+        "target": [
+          -0.05,
+          -0.35,
+          1.8
+        ],
+        "lens": 50
+      },
+      "previewNote": "three-quarter front-right view showing the striped awning, FRESH sign, display window, door, clock, crates and flower pots"
+    }
+  ],
+  "previews": [
+    {
+      "asset": "farmhouse",
+      "file": "previews/buildings/farmhouse.png",
+      "width": 1024,
+      "height": 768,
+      "bytes": 814309
+    },
+    {
+      "asset": "barn",
+      "file": "previews/buildings/barn.png",
+      "width": 1024,
+      "height": 768,
+      "bytes": 785315
+    },
+    {
+      "asset": "chicken-coop",
+      "file": "previews/buildings/chicken-coop.png",
+      "width": 1024,
+      "height": 768,
+      "bytes": 799100
+    },
+    {
+      "asset": "shipping-bin",
+      "file": "previews/buildings/shipping-bin.png",
+      "width": 1024,
+      "height": 768,
+      "bytes": 817166
+    },
+    {
+      "asset": "windmill",
+      "file": "previews/buildings/windmill.png",
+      "width": 1024,
+      "height": 768,
+      "bytes": 813838
+    },
+    {
+      "asset": "village-store",
+      "file": "previews/buildings/village-store.png",
+      "width": 1024,
+      "height": 768,
+      "bytes": 841223
+    },
+    {
+      "asset": "all",
+      "file": "previews/buildings/contact-sheet.png",
+      "width": 2448,
+      "height": 1401,
+      "bytes": 2768899
+    }
+  ],
+  "validation": {
+    "status": "passed",
+    "manifestWrittenOnlyWhenAllChecksPass": true,
+    "glbParser": "scripts/world-assets/hm-buildings/validate.mjs: container + JSON + BIN accessors parsed by hand; POSITION/NORMAL and indices measured from bytes",
+    "checkGroups": [
+      "GLB container, glTF 2.0, single mesh node named per asset",
+      "no images / textures / samplers / UVs / skins / animations / cameras / lights",
+      "materials double-sided with valid base colours; only POSITION + NORMAL attributes; allowed extensions only",
+      "dimensions within per-asset envelopes; ground origin at y=0; centred on x; budgets <= 12k tris and <= 2 MB",
+      "front (+Z) feature reads from per-material bounds: doors, windows, plaques, signs, sails, ramp, nest box, hinges",
+      "collision footprint present for every asset; windmill footprint covers all geometry below 1.25 m and is 2.0-2.8 m",
+      "Baku build reports (when present) cross-checked for objects, triangles, vertices, bytes, bounds and non-blank / unclipped renders",
+      "preview PNGs parsed for signature + IHDR dimensions; expected/extra files audited; any hidden or temporary entry in the public asset/preview folders is a hard failure"
+    ],
+    "counts": {
+      "assets": 6,
+      "glbsParsed": 6,
+      "previews": 7,
+      "passedChecks": 8,
+      "warnings": 0
+    },
+    "notes": [
+      "No timestamps are written, so clean rebuilds leave manifest.json byte-stable.",
+      "The windmill footprint is deliberately the tower base plus front stoop (2.4 x 2.65 m); the ~3.2 m sail span overhangs it at ~3-5.9 m height, so it is excluded from ground collision.",
+      "The coop bounds are slightly asymmetric on x because of the side nest box (x -1.28..1.41 m); its footprint equals the measured bounds."
+    ]
+  }
+}

@@ -30,75 +30,87 @@ const DEMO_PILLAR_BOXES: DemoBox[] = [
 ];
 
 /**
- * Tree trunks/low branches and boulder footprints matching the decorative
- * Quaternius nature props in both demo worlds. The host enforces these circles;
- * the scene props themselves never add collision.
+ * Tree trunks and boulder footprints matching the decorative original HM-inspired
+ * nature props in both demo worlds. The host enforces these circles; the scene
+ * props themselves never add collision.
  */
 const DEMO_NATURE_CIRCLES: DemoCircle[] = [
-  { id: "tree-nw", x: -15, z: 6, radius: 0.8 },
-  { id: "tree-ne", x: 14, z: 7, radius: 1.2 },
-  { id: "tree-sw", x: -16.5, z: -9, radius: 0.8 },
-  { id: "tree-se", x: 16, z: -11, radius: 1.25 },
-  { id: "tree-far-nw", x: -15.5, z: 15, radius: 1.3 },
-  { id: "tree-far-ne", x: 15.5, z: 15.5, radius: 0.85 },
-  { id: "rock-west", x: -16.5, z: 2.5, radius: 1.6 },
-  { id: "rock-east", x: 16.5, z: 2, radius: 1.5 },
-  { id: "rock-south", x: 10, z: -13, radius: 1.8 },
+  { id: "hm-oak-west", x: -19, z: 8, radius: 0.7 },
+  { id: "hm-oak-east", x: 19, z: 9, radius: 0.7 },
+  { id: "hm-pine-west", x: -21, z: -6, radius: 0.55 },
+  { id: "hm-pine-east", x: 21, z: -6, radius: 0.55 },
+  { id: "hm-pine-south-west", x: -20, z: 19, radius: 0.55 },
+  { id: "hm-oak-south-east", x: 20, z: 20, radius: 0.7 },
+  { id: "hm-oak-north-west", x: -20, z: -20, radius: 0.7 },
+  { id: "hm-pine-north", x: 8, z: -22, radius: 0.55 },
+  { id: "hm-rock-west", x: -20, z: 2, radius: 0.95 },
+  { id: "hm-rock-east", x: 20, z: 1.5, radius: 0.95 },
+  { id: "hm-rock-north", x: -4, z: -22, radius: 0.85 },
+  { id: "hm-rock-north-east", x: 18.5, z: -21, radius: 0.95 },
 ];
 
 /**
- * Curated Quaternius Stylized Nature (CC0) props shared by the demo worlds:
- * oak/pine trees around the pillar ring, boulders, bushes, flowering bushes,
- * flower clumps, tall grass and mushrooms. They are visual only; collision is
- * declared separately in DEMO_PLAZA_COLLISION / DEMO_GARDEN_COLLISION.
+ * Original Harvest-Moon-inspired flat-shaded nature props shared by the demo
+ * worlds: rounded oaks and soft pines around the edges, chunky warm boulders,
+ * bushes, flowering shrubs, bright flower clumps, tall grass and mushrooms.
+ * They are visual only; collision is declared separately in
+ * DEMO_PLAZA_COLLISION / DEMO_GARDEN_COLLISION.
  */
 const DEMO_NATURE_PROPS: ScenePropDefinition[] = [
-  // Trees — oak-tree is CommonTree_1 (7.3 m native) and pine-tree is Pine_1 (7.3 m native).
-  { asset: "oak-tree", x: -15, z: 6, yaw: 0.4, scale: 1.15 },
-  { asset: "pine-tree", x: 14, z: 7, yaw: 1.2, scale: 1.1 },
-  { asset: "oak-tree", x: -16.5, z: -9, yaw: 2.1, scale: 1.1 },
-  { asset: "pine-tree", x: 16, z: -11, yaw: 0.7, scale: 1.15 },
-  { asset: "pine-tree", x: -15.5, z: 15, yaw: 3.4, scale: 1.2 },
-  { asset: "oak-tree", x: 15.5, z: 15.5, yaw: 5.2, scale: 1.25 },
-  // Boulders — Rock_Medium_1 (3.2 m wide native).
-  { asset: "rock", x: -16.5, z: 2.5, yaw: 0.5, scale: 0.9 },
-  { asset: "rock", x: 16.5, z: 2, yaw: 2.2, scale: 0.85 },
-  { asset: "rock", x: 10, z: -13, yaw: 4.1, scale: 1 },
+  // Trees — rounded oaks and soft pines frame the north farmstead and south lawn.
+  { asset: "hm-oak", x: -19, z: 8, yaw: 0.4, scale: 1.5 },
+  { asset: "hm-oak", x: 19, z: 9, yaw: 2.1, scale: 1.45 },
+  { asset: "hm-pine", x: -21, z: -6, yaw: 1.2, scale: 1.35 },
+  { asset: "hm-pine", x: 21, z: -6, yaw: 0.7, scale: 1.35 },
+  { asset: "hm-pine", x: -20, z: 19, yaw: 3.4, scale: 1.25 },
+  { asset: "hm-oak", x: 20, z: 20, yaw: 5.2, scale: 1.5 },
+  { asset: "hm-oak", x: -20, z: -20, yaw: 1.1, scale: 1.45 },
+  { asset: "hm-pine", x: 8, z: -22, yaw: 2.7, scale: 1.25 },
+  // Chunky warm boulders.
+  { asset: "hm-rock", x: -20, z: 2, yaw: 0.5, scale: 2.2 },
+  { asset: "hm-rock", x: 20, z: 1.5, yaw: 2.2, scale: 2.2 },
+  { asset: "hm-rock", x: -4, z: -22, yaw: 4.1, scale: 2 },
+  { asset: "hm-rock", x: 18.5, z: -21, yaw: 1.3, scale: 2.2 },
   // Bushes.
-  { asset: "bush", x: -13, z: 4.2, yaw: 0.4, scale: 1.15 },
-  { asset: "bush", x: -13.2, z: 8.4, yaw: 2.2, scale: 1 },
-  { asset: "bush", x: 13.2, z: -6.8, yaw: 1.4, scale: 1.2 },
-  { asset: "bush", x: 12.7, z: 9.2, yaw: 3.1, scale: 1.05 },
-  // Flowering bushes.
-  { asset: "flower-bush", x: -4.5, z: 10.8, yaw: 0.9, scale: 1 },
-  { asset: "flower-bush", x: 9.8, z: 11.2, yaw: 2.7, scale: 1 },
-  { asset: "flower-bush", x: 12.9, z: -2.2, yaw: 4, scale: 0.95 },
-  { asset: "flower-bush", x: -13, z: -3.2, yaw: 5.5, scale: 1 },
-  // Flower clumps.
-  { asset: "flowers", x: -10.6, z: 9.4, yaw: 0.3, scale: 1 },
-  { asset: "flowers", x: 11, z: 9.6, yaw: 1.7, scale: 1.05 },
-  { asset: "flowers", x: -11.6, z: -1.2, yaw: 2.9, scale: 0.95 },
-  { asset: "flowers", x: 11.5, z: -3.4, yaw: 4.4, scale: 1 },
-  { asset: "flowers", x: -9.4, z: -11.6, yaw: 5.8, scale: 1 },
-  // Tall grass clumps (cheap filler; demo scale 0.65-0.8).
-  { asset: "grass", x: -13.4, z: 2, yaw: 0.2, scale: 0.75 },
-  { asset: "grass", x: -14, z: 7.8, yaw: 1.1, scale: 0.8 },
-  { asset: "grass", x: -12.9, z: 10.4, yaw: 2, scale: 0.7 },
-  { asset: "grass", x: 13.4, z: 4.4, yaw: 2.6, scale: 0.7 },
-  { asset: "grass", x: 14.6, z: 8.6, yaw: 3.3, scale: 0.8 },
-  { asset: "grass", x: 13.4, z: 10.6, yaw: 4, scale: 0.7 },
-  { asset: "grass", x: -13.8, z: -5, yaw: 4.8, scale: 0.75 },
-  { asset: "grass", x: -14.2, z: -7.2, yaw: 5.4, scale: 0.8 },
-  { asset: "grass", x: 13, z: -8.6, yaw: 0.9, scale: 0.7 },
-  { asset: "grass", x: 11.6, z: 10.6, yaw: 1.6, scale: 0.65 },
-  { asset: "grass", x: -8.6, z: -9.6, yaw: 2.4, scale: 0.7 },
-  { asset: "grass", x: 7.8, z: -10.8, yaw: 3.7, scale: 0.75 },
-  // Mushrooms (tiny at native scale; demo scale 1.6-2.0).
-  { asset: "mushroom", x: -13.6, z: 6.8, yaw: 0.5, scale: 1.9 },
-  { asset: "mushroom", x: 12.9, z: 8.1, yaw: 1.9, scale: 1.8 },
-  { asset: "mushroom", x: -16.8, z: -7.4, yaw: 3, scale: 2 },
-  { asset: "mushroom", x: 15.2, z: -9.4, yaw: 4.2, scale: 1.9 },
-  { asset: "mushroom", x: 4.2, z: 10.6, yaw: 5.1, scale: 1.6 },
+  { asset: "hm-bush", x: -13, z: 5.2, yaw: 0.4, scale: 1.4 },
+  { asset: "hm-bush", x: -13.2, z: 9.4, yaw: 2.2, scale: 1.3 },
+  { asset: "hm-bush", x: 13.2, z: -6.8, yaw: 1.4, scale: 1.45 },
+  { asset: "hm-bush", x: 12.7, z: 9.2, yaw: 3.1, scale: 1.35 },
+  { asset: "hm-bush", x: 6.5, z: -11.2, yaw: 0.8, scale: 1.3 },
+  { asset: "hm-bush", x: -6.5, z: -11.2, yaw: 2.9, scale: 1.25 },
+  // Flowering shrubs.
+  { asset: "hm-flower-bush", x: -4.7, z: 10.8, yaw: 0.9, scale: 1.25 },
+  { asset: "hm-flower-bush", x: 9.8, z: 11.2, yaw: 2.7, scale: 1.25 },
+  { asset: "hm-flower-bush", x: 12.9, z: -2.2, yaw: 4, scale: 1.2 },
+  { asset: "hm-flower-bush", x: -13, z: -3.2, yaw: 5.5, scale: 1.2 },
+  { asset: "hm-flower-bush", x: -7, z: 13.2, yaw: 1.7, scale: 1.15 },
+  // Bright flower clumps (native 0.28 m wide; enlarged for readability).
+  { asset: "hm-flowers", x: -10.6, z: 9.4, yaw: 0.3, scale: 2.4 },
+  { asset: "hm-flowers", x: 11, z: 9.8, yaw: 1.7, scale: 2.4 },
+  { asset: "hm-flowers", x: -11.6, z: -1.2, yaw: 2.9, scale: 2.2 },
+  { asset: "hm-flowers", x: 11.5, z: -3.4, yaw: 4.4, scale: 2.4 },
+  { asset: "hm-flowers", x: -9.4, z: -11.6, yaw: 5.8, scale: 2.2 },
+  { asset: "hm-flowers", x: 4.2, z: -10.8, yaw: 2.5, scale: 2.6 },
+  { asset: "hm-flowers", x: -4.2, z: -10.8, yaw: 0.7, scale: 2.6 },
+  // Tall grass clumps (native ~0.87 m; slightly taller in the demo).
+  { asset: "hm-grass", x: -13.4, z: 2.2, yaw: 0.2, scale: 1 },
+  { asset: "hm-grass", x: -14, z: 7.8, yaw: 1.1, scale: 1.05 },
+  { asset: "hm-grass", x: -12.9, z: 10.6, yaw: 2, scale: 1 },
+  { asset: "hm-grass", x: 13.4, z: 4.4, yaw: 2.6, scale: 1 },
+  { asset: "hm-grass", x: 14.6, z: 8.6, yaw: 3.3, scale: 1.05 },
+  { asset: "hm-grass", x: 13.4, z: 10.6, yaw: 4, scale: 1 },
+  { asset: "hm-grass", x: -15.8, z: -5.2, yaw: 4.8, scale: 1 },
+  { asset: "hm-grass", x: -15.4, z: -8.6, yaw: 5.4, scale: 1.05 },
+  { asset: "hm-grass", x: 14.2, z: -7.8, yaw: 0.9, scale: 1 },
+  { asset: "hm-grass", x: 11.6, z: 10.6, yaw: 1.6, scale: 0.95 },
+  { asset: "hm-grass", x: -6.6, z: -10.6, yaw: 2.4, scale: 0.95 },
+  { asset: "hm-grass", x: 7.6, z: -10.6, yaw: 3.7, scale: 1 },
+  // Red mushroom clusters.
+  { asset: "hm-mushroom", x: -15.6, z: 6.8, yaw: 0.5, scale: 1.6 },
+  { asset: "hm-mushroom", x: 13.2, z: 8.1, yaw: 1.9, scale: 1.5 },
+  { asset: "hm-mushroom", x: -17.8, z: -8.2, yaw: 3, scale: 1.7 },
+  { asset: "hm-mushroom", x: 16.4, z: -9.8, yaw: 4.2, scale: 1.6 },
+  { asset: "hm-mushroom", x: 4.2, z: 10.6, yaw: 5.1, scale: 1.4 },
 ];
 
 /** Homestead-pack footprints from gameweb/public/world-assets/homestead/manifest.json. */
@@ -107,6 +119,22 @@ const DEMO_LANTERN_CIRCLE: DemoCircle = { id: "lantern", x: 1, z: 8.2, radius: 0
 const DEMO_BENCH_BOX: DemoBox = { id: "bench", minX: 2.28, maxX: 4.12, minZ: 3.61, maxZ: 4.39 };
 /** Three 2 m fence segments centred at x=3/5/7, z=8.6 (depth 0.24 including posts). */
 const DEMO_FENCE_BOX: DemoBox = { id: "fence-east", minX: 2, maxX: 8, minZ: 8.48, maxZ: 8.72 };
+/** Original HM-inspired farm buildings: bounding footprints from the GLB bounds plus a small clearance. */
+const DEMO_FARMHOUSE_BOX: DemoBox = { id: "farmhouse", minX: -2.9, maxX: 2.9, minZ: -16.4, maxZ: -11.4 };
+const DEMO_BARN_BOX: DemoBox = { id: "barn", minX: 11.8, maxX: 17.2, minZ: -17.55, maxZ: -12.75 };
+const DEMO_COOP_BOX: DemoBox = { id: "chicken-coop", minX: -15.9, maxX: -13.05, minZ: -15.45, maxZ: -13.05 };
+const DEMO_SHIPPING_BIN_BOX: DemoBox = { id: "shipping-bin", minX: 8.92, maxX: 10.68, minZ: -0.44, maxZ: 0.44 };
+const DEMO_WINDMILL_BOX: DemoBox = { id: "windmill", minX: -1.7, maxX: 1.7, minZ: -21.4, maxZ: -18.4 };
+const DEMO_VILLAGE_STORE_BOX: DemoBox = { id: "village-store", minX: 2.35, maxX: 8.05, minZ: -5.15, maxZ: 0.05 };
+
+/** Harvest-Moon-inspired farmstead (Garden only): farmhouse, barn, coop and shipping bin. */
+const DEMO_GARDEN_BUILDINGS: ScenePropDefinition[] = [
+  { asset: "hm-farmhouse", x: 0, z: -14, yaw: 0, scale: 1 },
+  { asset: "hm-barn", x: 14.5, z: -15.2, yaw: 0, scale: 1 },
+  { asset: "hm-chicken-coop", x: -14.5, z: -14.5, yaw: 0, scale: 1 },
+  { asset: "hm-shipping-bin", x: 9.8, z: 0, yaw: 0, scale: 1 },
+  { asset: "hm-windmill", x: 0, z: -20, yaw: 0, scale: 1 },
+];
 
 /** Decorative homestead props shared by both demo worlds; collision is declared separately below. */
 const DEMO_HOMESTEAD_PROPS: ScenePropDefinition[] = [
@@ -170,10 +198,13 @@ const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
 };
 
 /**
- * Day-based demo crops. Watered nights advance one day per stage; seasons
- * lock planting and growth (turnip in spring, carrot in spring and autumn,
- * tomato in summer; winter is fallow); carrots and turnips sell for 12/8
- * coins, while tomatoes regrow after two watered nights and sell for 20.
+ * Day-based demo crops: the full 15-crop Friends of Mineral Town-style field
+ * roster. Watered nights advance one day per stage; seasons lock planting and
+ * growth (winter is fallow). Spring has turnip, potato, cucumber, strawberry
+ * and cabbage; summer has tomato, corn, onion, pineapple and pumpkin; autumn
+ * has eggplant, carrot, sweet potato, spinach and green pepper. Regrowing
+ * crops return after the configured number of watered nights and sell for a
+ * little more than their seed price. Days fit inside the demo's 10-day season.
  */
 const DEMO_GARDEN_CROP_TABLE: NonNullable<GardenWorldOptions["cropTable"]> = {
   turnip: {
@@ -183,12 +214,35 @@ const DEMO_GARDEN_CROP_TABLE: NonNullable<GardenWorldOptions["cropTable"]> = {
     harvest: 1,
     sellPrice: 8,
   },
-  carrot: {
-    name: "Carrot",
-    seasons: ["spring", "autumn"],
-    days: [1, 1, 2],
+  potato: {
+    name: "Potato",
+    seasons: ["spring"],
+    days: [2, 2, 2],
     harvest: 1,
-    sellPrice: 12,
+    sellPrice: 14,
+  },
+  cucumber: {
+    name: "Cucumber",
+    seasons: ["spring"],
+    days: [2, 2, 2],
+    regrow: 2,
+    harvest: 1,
+    sellPrice: 16,
+  },
+  strawberry: {
+    name: "Strawberry",
+    seasons: ["spring"],
+    days: [2, 2, 3],
+    regrow: 2,
+    harvest: 1,
+    sellPrice: 24,
+  },
+  cabbage: {
+    name: "Cabbage",
+    seasons: ["spring"],
+    days: [2, 2, 3],
+    harvest: 1,
+    sellPrice: 30,
   },
   tomato: {
     name: "Tomato",
@@ -197,6 +251,74 @@ const DEMO_GARDEN_CROP_TABLE: NonNullable<GardenWorldOptions["cropTable"]> = {
     regrow: 2,
     harvest: 1,
     sellPrice: 20,
+  },
+  corn: {
+    name: "Corn",
+    seasons: ["summer"],
+    days: [2, 3, 2],
+    regrow: 3,
+    harvest: 1,
+    sellPrice: 28,
+  },
+  onion: {
+    name: "Onion",
+    seasons: ["summer"],
+    days: [2, 2, 2],
+    harvest: 1,
+    sellPrice: 16,
+  },
+  pineapple: {
+    name: "Pineapple",
+    seasons: ["summer"],
+    days: [3, 3, 3],
+    regrow: 3,
+    harvest: 1,
+    sellPrice: 60,
+  },
+  pumpkin: {
+    name: "Pumpkin",
+    seasons: ["summer"],
+    days: [2, 3, 2],
+    harvest: 1,
+    sellPrice: 40,
+  },
+  eggplant: {
+    name: "Eggplant",
+    seasons: ["autumn"],
+    days: [2, 2, 2],
+    regrow: 2,
+    harvest: 1,
+    sellPrice: 20,
+  },
+  carrot: {
+    name: "Carrot",
+    seasons: ["spring", "autumn"],
+    days: [1, 1, 2],
+    harvest: 1,
+    sellPrice: 12,
+  },
+  "sweet-potato": {
+    name: "Sweet Potato",
+    seasons: ["autumn"],
+    days: [2, 2, 2],
+    regrow: 2,
+    harvest: 1,
+    sellPrice: 22,
+  },
+  spinach: {
+    name: "Spinach",
+    seasons: ["autumn"],
+    days: [1, 1, 1],
+    harvest: 1,
+    sellPrice: 10,
+  },
+  "green-pepper": {
+    name: "Green Pepper",
+    seasons: ["autumn"],
+    days: [2, 2, 2],
+    regrow: 2,
+    harvest: 1,
+    sellPrice: 18,
   },
 };
 
@@ -284,7 +406,7 @@ const DEMO_GARDEN_TOOLS: ToolDefinition[] = [
 const DEMO_PLAZA_COLLISION: DemoCollision = {
   boxes: [
     ...DEMO_PILLAR_BOXES,
-    { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 },
+    DEMO_VILLAGE_STORE_BOX,
     DEMO_BENCH_BOX,
     DEMO_FENCE_BOX,
   ],
@@ -292,20 +414,29 @@ const DEMO_PLAZA_COLLISION: DemoCollision = {
 };
 
 const DEMO_GARDEN_COLLISION: DemoCollision = {
-  boxes: [...DEMO_PILLAR_BOXES, DEMO_BENCH_BOX, DEMO_FENCE_BOX],
+  boxes: [
+    ...DEMO_PILLAR_BOXES,
+    DEMO_BENCH_BOX,
+    DEMO_FENCE_BOX,
+    DEMO_FARMHOUSE_BOX,
+    DEMO_BARN_BOX,
+    DEMO_COOP_BOX,
+    DEMO_SHIPPING_BIN_BOX,
+    DEMO_WINDMILL_BOX,
+  ],
   circles: [...DEMO_NATURE_CIRCLES, DEMO_WELL_CIRCLE, DEMO_LANTERN_CIRCLE],
 };
 
 const DEMO_PLAZA_SCENE: NonNullable<WorldDefinition["scene"]> = {
   props: [
-    { asset: "cafe-set", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
+    { asset: "hm-village-store", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
     ...DEMO_NATURE_PROPS,
     ...DEMO_HOMESTEAD_PROPS,
   ],
 };
 
 const DEMO_GARDEN_SCENE: NonNullable<WorldDefinition["scene"]> = {
-  props: [...DEMO_NATURE_PROPS, ...DEMO_HOMESTEAD_PROPS],
+  props: [...DEMO_NATURE_PROPS, ...DEMO_HOMESTEAD_PROPS, ...DEMO_GARDEN_BUILDINGS],
 };
 
 /**
@@ -377,8 +508,9 @@ const DEMO_MOSS_NPC: NpcDefinition = {
  * and tomato seeds for coins; coins start at 30, shipped harvests pay out at
  * the next shared day, and the older barter/tool trades remain for players who
  * would rather deal in produce. Bram's errand still rewards two carrots plus
- * the Hoe. Tool trades are limited to one purchase per player, while the
- * repeatable turnip-for-carrot trade is limited to two completions.
+ * the Hoe. Seed trades cover all 15 crops (spring, then summer, then autumn),
+ * while tool trades are limited to one purchase per player and the repeatable
+ * turnip-for-carrot trade to two completions.
  */
 const DEMO_PIP_TRADES: NpcTradeDefinition[] = [
   {
@@ -388,16 +520,88 @@ const DEMO_PIP_TRADES: NpcTradeDefinition[] = [
     receive: { items: { "turnip-seed": 1 } },
   },
   {
-    id: "buy-carrot-seeds",
-    label: "Carrot seeds (6 coins)",
+    id: "buy-potato-seeds",
+    label: "Potato seeds (6 coins)",
     give: { coins: 6 },
-    receive: { items: { "carrot-seed": 1 } },
+    receive: { items: { "potato-seed": 1 } },
+  },
+  {
+    id: "buy-cucumber-seeds",
+    label: "Cucumber seeds (8 coins)",
+    give: { coins: 8 },
+    receive: { items: { "cucumber-seed": 1 } },
+  },
+  {
+    id: "buy-strawberry-seeds",
+    label: "Strawberry seeds (12 coins)",
+    give: { coins: 12 },
+    receive: { items: { "strawberry-seed": 1 } },
+  },
+  {
+    id: "buy-cabbage-seeds",
+    label: "Cabbage seeds (14 coins)",
+    give: { coins: 14 },
+    receive: { items: { "cabbage-seed": 1 } },
   },
   {
     id: "buy-tomato-seeds",
     label: "Tomato seeds (10 coins)",
     give: { coins: 10 },
     receive: { items: { "tomato-seed": 1 } },
+  },
+  {
+    id: "buy-corn-seeds",
+    label: "Corn seeds (14 coins)",
+    give: { coins: 14 },
+    receive: { items: { "corn-seed": 1 } },
+  },
+  {
+    id: "buy-onion-seeds",
+    label: "Onion seeds (8 coins)",
+    give: { coins: 8 },
+    receive: { items: { "onion-seed": 1 } },
+  },
+  {
+    id: "buy-pineapple-seeds",
+    label: "Pineapple seeds (30 coins)",
+    give: { coins: 30 },
+    receive: { items: { "pineapple-seed": 1 } },
+  },
+  {
+    id: "buy-pumpkin-seeds",
+    label: "Pumpkin seeds (18 coins)",
+    give: { coins: 18 },
+    receive: { items: { "pumpkin-seed": 1 } },
+  },
+  {
+    id: "buy-eggplant-seeds",
+    label: "Eggplant seeds (10 coins)",
+    give: { coins: 10 },
+    receive: { items: { "eggplant-seed": 1 } },
+  },
+  {
+    id: "buy-carrot-seeds",
+    label: "Carrot seeds (6 coins)",
+    give: { coins: 6 },
+    receive: { items: { "carrot-seed": 1 } },
+  },
+  {
+    id: "buy-sweet-potato-seeds",
+    label: "Sweet Potato seeds (10 coins)",
+    give: { coins: 10 },
+    receive: { items: { "sweet-potato-seed": 1 } },
+  },
+  {
+    id: "buy-spinach-seeds",
+    label: "Spinach seeds (5 coins)",
+    give: { coins: 5 },
+    receive: { items: { "spinach-seed": 1 } },
+  },
+  {
+    id: "buy-green-pepper-seeds",
+    label: "Green Pepper seeds (8 coins)",
+    give: { coins: 8 },
+    receive: { items: { "green-pepper-seed": 1 } },
   },
   {
     id: "watering-can-for-carrots",

@@ -33,7 +33,7 @@ screens of the old app are intentionally left out.
 - `@colyseus/sdk` for matchmaking/room joins
 - Existing Godot Web export in an iframe, unchanged
 - `src/ui`, `src/app`, `src/lib` and the selected feature screens are ported from `app/src` and keep the same Tailwind classes and design tokens (`src/styles/app.css` + `retro.css`). A small TanStack Router shim lives in `compat/tanstack-router.tsx`.
-- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join, shared-calendar/shipment/tool-upgrade parsing and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (24 components in 21 files); the container dropped from 4,132 to 2,403 lines after the HUD split, then grew to 2,611 with the shared-calendar, tilling, shipping, tool-upgrade and Cookbook wiring.
+- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join, shared-calendar/shipment/tool-upgrade parsing and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (24 components in 21 files); the container dropped from 4,132 to 2,403 lines after the HUD split, then grew to 2,611 with the shared-calendar, tilling, shipping, tool-upgrade and Cookbook wiring, and to 2,963 with the HM-inspired scene/avatar/crop-atlas and meadow wiring.
 
 ## Why some features were left out
 
@@ -182,8 +182,9 @@ The page:
   (`playerSessionProofTemplate`/`portalConsentTemplate`) with the active NIP-07/passkey/local signer, for joins, portal
   acceptance, exports, imports and the host-local social endpoints (purpose `social`); commands are built with the
   shared `buildCommandEnvelope`;
-- renders in-range players as the skinned five-clip sprout and Garden plots with `one/game`; claims/crops appear only
-  when the world sends them in `world:interest`. If the sprout asset fails to load it falls back to the original boxes;
+- renders in-range players as the skinned five-clip farmer (sprout fallback) and Garden plots with `one/game`, drawing
+  each crop from its five-stage HM atlas when available; claims/crops appear only when the world sends them in
+  `world:interest`. If the farmer and sprout both fail to load it falls back to the original boxes;
 - runs the shared `CharacterController` locally as prediction: camera-relative WASD/arrows, Shift run, Space jump,
   collision against the host's advertised boxes/circles, follow-orbit camera (drag to orbit, wheel to zoom). It sends
   host-simulated `walk` **input intents** (`moveX`, `moveZ`, `sprint`, `jump`) at 10 Hz while moving/decelerating
@@ -214,8 +215,10 @@ The page:
   Rain today · Clear tomorrow`) in place of the legacy season chip. The Garden prompt becomes `E — Till plot` before
   planting, and the host's `till` command charges the plant stamina cost (repeating it is free); the existing E loop
   then continues plant → water → harvest, with `world-lab-plot-<id>` rows showing `tilled` and `N/M days`. The seed
-  selector is built from `/worlds.cropTable` in `crops` order (`Turnip`, `Carrot`, `Tomato`), the pocket counts seed
-  items and harvested produce (`Pocket: Turnip 0 · Carrot 0 · Tomato 0 · Turnip ×1`), and energy reads `daily
+  selector is built from `/worlds.cropTable` in `crops` order; the demo ships the 15-crop roster (`Turnip`, `Potato`,
+  `Cucumber`, `Strawberry`, `Cabbage`, `Tomato`, `Corn`, `Onion`, `Pineapple`, `Pumpkin`, `Eggplant`, `Carrot`,
+  `Sweet Potato`, `Spinach`, `Green Pepper`), and Pip sells all 15 seed packets (4–30 coins each), the pocket counts
+  seed items and harvested produce, and energy reads `daily
   stamina` (the demo's `regenPerSecond` is 0 and each shared-day rollover restores the pool). Once produce is held or a
   payout is pending, the Pocket shows a **Shipping** card with `world-lab-shipping-value`, `world-lab-shipping-status`
   (open/closes at the host cutoff) and `world-lab-ship-<item>` buttons; shipping before the cutoff updates the pending
@@ -363,6 +366,22 @@ The page:
 
 Verified in Chromium with WebGPU:
 
+- **HM-inspired art pass (2026-12-29; desktop 1400×1000 + touch mobile 390×844, isolated host with a 12 s day):**
+  joined Garden as `avatar: "farmer"`, `npcAvatar: "hm-villagers"`, `npcAvatars: ["bram","pip","tilly","wren"]`;
+  all five NPCs reported `Idle` with their cast rigs (`guide`→wren, `moss`→tilly, `pip`→pip, `bram`→bram,
+  `tilly`→tilly). `scene: { props: 58, entities: 283, error: null }` loaded all 13 placed HM assets plus
+  well/bench/lantern/fence; the desktop meadow instanced 1,035 `grass-tuft` tufts in 4 batches at 1.3 m (533 at 1.85 m
+  on mobile low-power), and a 1400×1000 snapshot read 97 fps / 279 draws / 400 instances. Pip's 18 trade buttons showed
+  the 15 seed packets; buying turnip/carrot/strawberry seeds left 8 of 30 coins. After planting and watering all three
+  across watered nights (75 s), every crop displayed **all five atlas stages** (`cropVisuals` hostStage 0–3 → visual
+  stages 1–5, `mode: "atlas"`, 7–16 parts, 12–16 on maturity; `cropAssets: { loaded: [carrot, strawberry, turnip],
+  pending: [], errors: {} }`). Harvest yielded one of each; turnip/carrot plots cleared and strawberry regrew with
+  `harvests: 1`. Walking north stopped at `z ≈ -11.02` against the farmhouse box (11 boxes / 14 circles), and at
+  390×844 the mobile HUD mounted with no horizontal overflow (`scrollWidth 390`). No page error, console error or
+  failed asset request (only the pre-existing missing `/favicon.ico`). Screenshots:
+  [HM garden](../docs/game-framework/images/one-game-world-lab-hm-garden.png),
+  [five-stage crops](../docs/game-framework/images/one-game-world-lab-hm-crops.png),
+  [mobile](../docs/game-framework/images/one-game-world-lab-hm-mobile.png). Human visual sign-off is still pending.
 - **Game HUD audit (two desktop clients 1400×1050 and 1280×900, plus a 390×844 touch mobile):** opening `/lab/world`
   with **no query string** connected both players to `Claim Garden` at `http://127.0.0.1:4200` and remembered host/world.
   At 1400/1280/1024 the desktop HUD had no horizontal or vertical page scroll and no overlapping panels: chat
@@ -806,8 +825,53 @@ previewed in Baku; the pack has its own `run.sh`, validator and manifest. Khrono
 errors/warnings on all three, rebuilds are byte-identical, and the 8 previews are non-blank. Combined with the spike and
 homestead packs, the original procedural library is **16 GLBs / 27,542 tris / 23 previews**; the nature pack above
 adds the first third-party CC0 art (8 GLBs / 14,783 tris / 9 previews), for **24 GLBs / 42,325 tris / 32 previews** in
-the public asset folders. The world lab preloads all three rigs and uses each NPC's host `avatar` (fallback: requested → Wren → sprout →
-box) while players keep the sprout avatar. Rebuild with `bash scripts/world-assets/villager/run.sh`.
+the public asset folders. The older world-lab wiring preloaded all three rigs and used each NPC's host `avatar`
+(fallback: requested → Wren → sprout → box) while players kept the sprout avatar; the HM-inspired pack below now
+replaces those rigs in `/lab/world` (the files remain for reference and the sprout is the player fallback). Rebuild
+with `bash scripts/world-assets/villager/run.sh`.
+
+### Harvest Moon-inspired original packs (2026-12-29)
+
+Four original procedural packs move the reference world from generic villagers and a café plaza toward a bright, cozy
+farm village. Harvest Moon / Story of Seasons was used only as a mood and behaviour reference; **every vertex, material,
+palette and preview is original procedural work** and no third-party or extracted game assets were downloaded or
+converted. Each pack has a manifest, generator scripts under `scripts/world-assets/`, previews and a validator.
+Khronos glTF-Validator reports **0 errors / 0 warnings** on every GLB (crops, nature, buildings and characters), and
+rebuilds are byte-identical where checked. Combined they add **42 GLBs / 129,601 tris / 10.4 MB / 66 previews**:
+
+- **Crops — 19 GLBs** (`public/world-assets/hm/crops/crop-<id>.glb`): the 15-crop roster (`turnip`, `potato`,
+  `cucumber`, `strawberry`, `cabbage`, `tomato`, `corn`, `onion`, `pineapple`, `pumpkin`, `eggplant`, `carrot`,
+  `sweet-potato`, `spinach`, `green-pepper`) plus four optional flowers (`moondrop`, `toyflower`, `pinkcat`,
+  `magic-grass`). Each GLB holds five nodes `<Crop>_Stage_1..5` along +X at -1.6/-0.8/0/+0.8/+1.6, origin on the soil
+  line, stage 1 sprout → stage 5 harvest-ready; 51,705 tris / 3,825,288 bytes / 95 stage nodes (max stage 1,843 tris;
+  tallest corn 1.58 m). `manifest.json` records per-stage bounds/labels and the reference FoMT seasons/growth days, and
+  `previews/crops/` has 42 PNGs. Generator: `scripts/world-assets/hm-crops/`.
+- **Nature — 12 GLBs** (`hm/nature/`): `oak`, `pine`, `bush`, `flower-bush`, `flowers`, `grass-tall`, `rock`,
+  `mushroom`, `reeds`, `lilypad`, plus instancing-friendly `grass-tuft` (55 tris / 0.40 m) and `grass-tuft-b`
+  (50 tris); 8,663 tris / 429,328 bytes. Previews: `hm/previews/nature/{pack,meadow}.png`. Generator:
+  `scripts/world-assets/hm-nature/`.
+- **Buildings — 6 GLBs** (`hm/buildings/`): `farmhouse` (5.66×3.56×4.79 m, 6,248 tris), `barn` (5.38×4.09×4.75 m,
+  3,519), `chicken-coop` (2.68×2.28×2.24 m, 2,908), `shipping-bin` (1.77×1.11×0.88 m, 3,160), plus optional
+  `windmill` (3.2×5.92×2.72 m, 4,192) and `village-store` (5.58×3.78×5.06 m, 10,924); 30,951 tris / 2,043,324 bytes.
+  Manifests carry exact footprints used for collision; previews include a contact sheet. Generator:
+  `scripts/world-assets/hm-buildings/`.
+- **Characters — 5 skinned GLBs** (`hm/characters/`): `farmer` (Rowan, 1.345 m, 6,608 tris), `wren` (guide, 1.315 m,
+  8,334), `pip` (merchant, 1.291 m, 6,904), `bram` (elder/mayor, 1.370 m, 6,882) and `tilly` (gardener, 1.300 m,
+  9,554); 38,282 tris / 4,116,884 bytes. All share the 15-joint rig, face +Z with soles at y=0 and carry exactly five
+  clips (`Idle` 2.0 s, `Walk` 1.0 s, `Run` 0.7 s, `Jump` 0.5 s, `Use` 0.6 s); 15 previews. Generator:
+  `scripts/world-assets/hm-characters/`.
+- **Ground + meadow:** a tiled low-poly meadow texture (`hm/ground/meadow.png` + manifest) under a merged, four-batch
+  instanced grass layer built from `hm/nature/grass-tuft.glb` (desktop: 1,035 tufts at 1.3 m spacing; mobile low-power:
+  533 tufts at 1.85 m). The lawn is cut around the four Garden plots, collision and spawn.
+- **Scene integration:** `@creaton/game-play`'s `SCENE_ASSET_FILES` adds `hm-oak`, `hm-pine`, `hm-bush`,
+  `hm-flower-bush`, `hm-flowers`, `hm-grass`, `hm-rock`, `hm-mushroom`, `hm-reeds`, `hm-lilypad`, `hm-farmhouse`,
+  `hm-barn`, `hm-chicken-coop`, `hm-shipping-bin`, `hm-windmill` and `hm-village-store`; the older spike/homestead/
+  nature keys remain. The demo now places 47 HM nature props in each world (4 oaks, 4 pines, 4 rocks, 6 bushes,
+  5 flowering bushes, 7 flower clumps, 12 tall grass clumps, 5 mushroom clusters) plus the village store in the Plaza
+  (**54 props**) and the farmhouse, barn, chicken coop, shipping bin and windmill in the Garden (**58 props**), with
+  the existing well/bench/lantern/fences. Matching collision adds the store box and five Garden building boxes:
+  Garden **11 boxes / 14 circles**, Plaza **7 boxes / 14 circles** (12 HM tree/boulder circles + well + lantern).
+  Building footprints come from the manifest and are padded a few centimetres in `demo.ts`.
 
 ### Nature pack (Quaternius Stylized Nature MegaKit, CC0)
 
@@ -875,7 +939,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (118 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper and 8 camp-cooking helper tests), the portable `node scripts/test-unit.mjs` (same 118 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (125 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 125 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -883,16 +947,20 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
 The lab itself is solo and local (its `FarmModel` and NPC are not the host's). The shared collision/controller and
 animation modules are integrated into `/lab/world` for prediction, host-enforced obstacles, avatars, authoritative
 jump, interpolated remotes, `walk` input intents, generic `player:action` events, proximity E interaction and
-**host NPCs and dialogue**: `/lab/world` preloads the three skinned **villager** rigs (`villager.glb`,
-`villager-gardener.glb`, `villager-merchant.glb`; players keep `sprout.glb`) and renders each `world:interest.npcs` entry
-with the rig named by its `avatar` (`wren`/`gardener`/`merchant`; fallback requested → Wren → sprout → box). It animates
-from the host-reported speed and lists them with their current host schedule activity under **Host NPCs**
-(`world-lab-npcs`, `world-lab-npc-<id>`, e.g. `Guide guide · greeting`, `Moss gardener · tending`, `Pip merchant ·
-trading`). The HUD shows `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)` in `world-lab-npc-avatar`; the test hook
-reports `npcAvatar` / `npcAvatarFallback` / `npcAvatars` and per-NPC `avatar`. The demo has five villagers: Guide (Wren,
-greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant, trading near the café with three
-stock-limited barter trades: Watering Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1
-turnip (stock 2)), Bram (elder with the default Wren rig, standing at
+**host NPCs and dialogue**: `/lab/world` preloads the original HM-inspired rigs (`farmer.glb` for players with
+`sprout.glb` and box fallbacks; `wren.glb`, `pip.glb`, `bram.glb` and `tilly.glb` for NPCs) and draws each
+`world:interest.npcs` entry with its demo-cast rig when the id is known (`guide`→Wren, `pip`→Pip, `bram`→Bram,
+`moss`/`tilly`→Tilly) or otherwise the host `avatar` hint (`wren`/`gardener`/`merchant` → Wren/Tilly/Pip; fallback
+Wren → farmer → box). It animates from the host-reported speed and lists them with their current host schedule activity
+under **Host NPCs** (`world-lab-npcs`, `world-lab-npc-<id>`, e.g. `Guide guide · greeting`, `Moss gardener · tending`,
+`Pip merchant · trading`). The HUD shows `Host NPC avatars: Wren, Pip, Bram and Tilly rigs (Idle/Walk/Run/Jump/Use)` in
+`world-lab-npc-avatar`; the test hook reports `avatar` (`farmer`/`sprout`/`box`), `npcAvatar`
+(`hm-villagers`/`<rig>-fallback`/`box`), `npcAvatarFallback`, `npcAvatars` (`bram`, `pip`, `tilly`, `wren`), per-NPC
+`avatar` (the host hint) and `rig` (the rig actually drawn); the farmer-vs-sprout status is in `world-lab-avatar`. The
+demo has five villagers: Guide (Wren, greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant,
+trading at (11.5, 1.5) with 15 seed trades for the 15-crop roster plus three stock-limited barter trades: Watering Can
+for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)), Bram (elder, host hint
+`wren` but drawn with the Bram rig, standing at
 (3.5, 1.5) with a dialogue tree and the repeatable `Bram's Turnip Errand` fetch quest for 2 carrots and the Hoe tool) and Tilly
 (gardener with needs-driven utility AI: resting at (2.5, 6.5) 8 s → strolling a three-point route 12 s → tending at
 (-4.5, 1.5) 10 s → repeating in clear daytime; her rain/heat/night preferences bias her to rest in rain, heat and at
@@ -906,20 +974,32 @@ sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `worl
 (active activity, player inventory count, gardening energy) that pick the line pool for each talk; the demo Guide says
 different things when patrolling, when you carry turnips and when energy is low, while cycling base lines otherwise.
 **World scene:** `/lab/world` also renders
-host-local decorative `scene.props` from `/worlds` using the Baku `spike/tree.glb`/`spike/cafe-set.glb`, the
-homestead pack's `homestead/well.glb`/`bench.glb`/`lantern.glb`/`fence.glb` and the textured Quaternius nature pack's
-`nature/{oak-tree,pine-tree,bush,flower-bush,flowers,grass,rock,mushroom}.glb` (one shared `SCENE_ASSET_FILES` table
-in `@creaton/game-play`, cached by asset; each GLB part is composed under the prop's yaw/uniform scale by
-`scene-props.ts`). The demo plaza has 46 props: café at (5.2, -2.8), six oak/pine trees around the pillar ring, three
-boulders, four bushes, four flowering bushes, five flower clumps, twelve grass clumps, five mushroom clusters, a well
-at (9.5, 5), a bench at (3.2, 4), a lantern at (1, 8.2) and three fence segments at z 8.6; the garden has 45 props —
-the same 39 nature props and well/bench/lantern/fences without the café (plots stay clear). Props are visual only —
-collisions stay in the host's signed gameplay (the demo configs declare matching café/bench/fence boxes,
-well/lantern circles and nine tree/boulder circles; 11 circles per world) — and a missing asset reports `scene.error`
-without blocking the join; the test hook exposes `scene: { props, entities, loaded, error }`. Textured GLB import
-(embedded 512px base-colour JPEG/PNG, MASK alpha, samplers, `COLOR_0`) is exercised by the nature pack on desktop and
-mobile Chromium. It consumes verified
-signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. In the world lab, the Seed
+host-local decorative `scene.props` from `/worlds` using the HM-inspired packs (`hm/nature/*.glb`), the Garden
+farmstead and Plaza store (`hm/buildings/*.glb`) plus the older spike/homestead/nature assets kept in the catalogue
+(one shared `SCENE_ASSET_FILES` table in `@creaton/game-play`, cached by asset; each GLB part is composed under the
+prop's yaw/uniform scale by `scene-props.ts`). The demo plaza has **54 props**: 47 HM nature props (4 oaks, 4 pines,
+4 rocks, 6 bushes, 5 flowering bushes, 7 flower clumps, 12 tall grass clumps, 5 mushroom clusters), the village store
+at (5.2, -2.8), the well at (9.5, 5), a bench at (3.2, 4), a lantern at (1, 8.2) and three fence segments at z 8.6.
+The garden has **58 props**: the same 47 HM nature props, the farmhouse at (0, -14), barn at (14.5, -15.2), chicken
+coop at (-14.5, -14.5), shipping bin at (9.8, 0), windmill at (0, -20), well/bench/lantern and three fences (plots
+stay clear). Props are visual only — collisions stay in the host's signed gameplay (Garden 11 boxes / 14 circles,
+Plaza 7 boxes / 14 circles, including the manifest-derived building footprints and 12 HM tree/boulder circles) — and a
+missing asset reports `scene.error` without blocking the join; the test hook exposes `scene: { props, entities, loaded,
+error }`. A separate tiled **meadow** paints the ground (`hm/ground/meadow.png`, 8×8 tiles) and instances
+`hm/nature/grass-tuft.glb` in four merged batches (1,035 tufts desktop / 533 mobile, 1.3 m / 1.85 m spacing), cut
+around plots, collision and spawn; the hook exposes `meadow: { count, spacing, batches, source, geometries }`.
+Textured GLB import (embedded 512px base-colour JPEG/PNG, MASK alpha, samplers, `COLOR_0`) is still exercised by the
+older nature pack on desktop and mobile Chromium. It consumes verified
+signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback.
+
+**Crop visuals:** `/lab/world` loads `hm/crops/crop-<id>.glb` on demand for every crop that appears in
+`world:interest.plots`, splits its five `<Crop>_Stage_N` nodes and draws the selected stage's parts at the plot origin
+(1.35× for the 12 m camera). `world/crop-visuals.ts` maps host state to atlas stage: dry stage 0 → 1 (sprout), watered
+stage 0 → 2, stage 1 → 3, stage 2 → 4 and stage 3 → 5 (harvest-ready); watered/ready/day-progress changes re-render
+through the plot signature. A custom crop without an atlas, or a failed fetch, keeps the previous colored marker boxes
+and records the reason; the hook exposes `cropAssets: { loaded, pending, errors }` and
+`cropVisuals: [{ plotId, crop, hostStage, visualStage, mode, parts }]`. Three pure helper tests live in
+`tests/world-crop-visuals.one.test.ts`. In the world lab, the Seed
 selector (turnip/carrot/tomato in legacy modes, or the shared-calendar crop table), crop-aware E prompts, a **Pocket**
 inventory readout (`world-lab-inventory`) and the optional **Energy** readout (`world-lab-energy`) come from
 host-authoritative Garden state. Legacy-rest worlds still use simple bench refills with a per-session cooldown; the

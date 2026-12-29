@@ -254,27 +254,31 @@ const EXPECTED_PIP: ResolvedNpcDefinition = {
   ],
   dialogueRules: [{ hasItem: "tomato", minCount: 1, lines: ["Tomatoes! Fine stock—you grew those yourself?"] }],
   trades: [
-    {
-      id: "buy-turnip-seeds",
-      label: "Turnip seeds (4 coins)",
-      give: { items: {}, coins: 4 },
-      receive: { items: { "turnip-seed": 1 }, tools: [] },
+    ...(
+      [
+        ["turnip", "Turnip", 4],
+        ["potato", "Potato", 6],
+        ["cucumber", "Cucumber", 8],
+        ["strawberry", "Strawberry", 12],
+        ["cabbage", "Cabbage", 14],
+        ["tomato", "Tomato", 10],
+        ["corn", "Corn", 14],
+        ["onion", "Onion", 8],
+        ["pineapple", "Pineapple", 30],
+        ["pumpkin", "Pumpkin", 18],
+        ["eggplant", "Eggplant", 10],
+        ["carrot", "Carrot", 6],
+        ["sweet-potato", "Sweet Potato", 10],
+        ["spinach", "Spinach", 5],
+        ["green-pepper", "Green Pepper", 8],
+      ] as const
+    ).map(([id, name, price]) => ({
+      id: `buy-${id}-seeds`,
+      label: `${name} seeds (${price} coins)`,
+      give: { items: {}, coins: price },
+      receive: { items: { [`${id}-seed`]: 1 }, tools: [] },
       stock: null,
-    },
-    {
-      id: "buy-carrot-seeds",
-      label: "Carrot seeds (6 coins)",
-      give: { items: {}, coins: 6 },
-      receive: { items: { "carrot-seed": 1 }, tools: [] },
-      stock: null,
-    },
-    {
-      id: "buy-tomato-seeds",
-      label: "Tomato seeds (10 coins)",
-      give: { items: {}, coins: 10 },
-      receive: { items: { "tomato-seed": 1 }, tools: [] },
-      stock: null,
-    },
+    })),
     {
       id: "watering-can-for-carrots",
       label: "Watering Can (2 carrots)",

@@ -41,17 +41,20 @@ const PILLAR_BOXES = [
   { id: "pillar-sw", minX: -12.25, maxX: -11.75, minZ: 11.75, maxZ: 12.25 },
   { id: "pillar-se", minX: 11.75, maxX: 12.25, minZ: 11.75, maxZ: 12.25 },
 ];
-// Tree trunks/low branches and boulders for the Quaternius nature props.
+// Tree trunks and boulders for the original HM-inspired nature props.
 const NATURE_CIRCLES = [
-  { id: "tree-nw", x: -15, z: 6, radius: 0.8 },
-  { id: "tree-ne", x: 14, z: 7, radius: 1.2 },
-  { id: "tree-sw", x: -16.5, z: -9, radius: 0.8 },
-  { id: "tree-se", x: 16, z: -11, radius: 1.25 },
-  { id: "tree-far-nw", x: -15.5, z: 15, radius: 1.3 },
-  { id: "tree-far-ne", x: 15.5, z: 15.5, radius: 0.85 },
-  { id: "rock-west", x: -16.5, z: 2.5, radius: 1.6 },
-  { id: "rock-east", x: 16.5, z: 2, radius: 1.5 },
-  { id: "rock-south", x: 10, z: -13, radius: 1.8 },
+  { id: "hm-oak-west", x: -19, z: 8, radius: 0.7 },
+  { id: "hm-oak-east", x: 19, z: 9, radius: 0.7 },
+  { id: "hm-pine-west", x: -21, z: -6, radius: 0.55 },
+  { id: "hm-pine-east", x: 21, z: -6, radius: 0.55 },
+  { id: "hm-pine-south-west", x: -20, z: 19, radius: 0.55 },
+  { id: "hm-oak-south-east", x: 20, z: 20, radius: 0.7 },
+  { id: "hm-oak-north-west", x: -20, z: -20, radius: 0.7 },
+  { id: "hm-pine-north", x: 8, z: -22, radius: 0.55 },
+  { id: "hm-rock-west", x: -20, z: 2, radius: 0.95 },
+  { id: "hm-rock-east", x: 20, z: 1.5, radius: 0.95 },
+  { id: "hm-rock-north", x: -4, z: -22, radius: 0.85 },
+  { id: "hm-rock-north-east", x: 18.5, z: -21, radius: 0.95 },
 ];
 const HOMESTEAD_CIRCLES = [
   { id: "well", x: 9.5, z: 5, radius: 1.1 },
@@ -59,6 +62,13 @@ const HOMESTEAD_CIRCLES = [
 ];
 const BENCH_BOX = { id: "bench", minX: 2.28, maxX: 4.12, minZ: 3.61, maxZ: 4.39 };
 const FENCE_BOX = { id: "fence-east", minX: 2, maxX: 8, minZ: 8.48, maxZ: 8.72 };
+const FARMHOUSE_BOX = { id: "farmhouse", minX: -2.9, maxX: 2.9, minZ: -16.4, maxZ: -11.4 };
+const BARN_BOX = { id: "barn", minX: 11.8, maxX: 17.2, minZ: -17.55, maxZ: -12.75 };
+const COOP_BOX = { id: "chicken-coop", minX: -15.9, maxX: -13.05, minZ: -15.45, maxZ: -13.05 };
+const SHIPPING_BIN_BOX = { id: "shipping-bin", minX: 8.92, maxX: 10.68, minZ: -0.44, maxZ: 0.44 };
+const WINDMILL_BOX = { id: "windmill", minX: -1.7, maxX: 1.7, minZ: -21.4, maxZ: -18.4 };
+const VILLAGE_STORE_BOX = { id: "village-store", minX: 2.35, maxX: 8.05, minZ: -5.15, maxZ: 0.05 };
+const GARDEN_BUILDING_BOXES = [FARMHOUSE_BOX, BARN_BOX, COOP_BOX, SHIPPING_BIN_BOX, WINDMILL_BOX];
 const HOMESTEAD_PROPS: ScenePropDefinition[] = [
   { asset: "well", x: 9.5, z: 5, scale: 1 },
   { asset: "bench", x: 3.2, z: 4, scale: 1 },
@@ -67,56 +77,73 @@ const HOMESTEAD_PROPS: ScenePropDefinition[] = [
   { asset: "fence", x: 5, z: 8.6, scale: 1 },
   { asset: "fence", x: 7, z: 8.6, scale: 1 },
 ];
-// Curated Quaternius Stylized Nature props (CC0) shared by both demo worlds.
+// Original HM-inspired farmstead buildings (Garden only).
+const GARDEN_BUILDING_PROPS: ScenePropDefinition[] = [
+  { asset: "hm-farmhouse", x: 0, z: -14, yaw: 0, scale: 1 },
+  { asset: "hm-barn", x: 14.5, z: -15.2, yaw: 0, scale: 1 },
+  { asset: "hm-chicken-coop", x: -14.5, z: -14.5, yaw: 0, scale: 1 },
+  { asset: "hm-shipping-bin", x: 9.8, z: 0, yaw: 0, scale: 1 },
+  { asset: "hm-windmill", x: 0, z: -20, yaw: 0, scale: 1 },
+];
+// Original HM-inspired nature props shared by both demo worlds.
 const NATURE_PROPS: ScenePropDefinition[] = [
-  { asset: "oak-tree", x: -15, z: 6, yaw: 0.4, scale: 1.15 },
-  { asset: "pine-tree", x: 14, z: 7, yaw: 1.2, scale: 1.1 },
-  { asset: "oak-tree", x: -16.5, z: -9, yaw: 2.1, scale: 1.1 },
-  { asset: "pine-tree", x: 16, z: -11, yaw: 0.7, scale: 1.15 },
-  { asset: "pine-tree", x: -15.5, z: 15, yaw: 3.4, scale: 1.2 },
-  { asset: "oak-tree", x: 15.5, z: 15.5, yaw: 5.2, scale: 1.25 },
-  { asset: "rock", x: -16.5, z: 2.5, yaw: 0.5, scale: 0.9 },
-  { asset: "rock", x: 16.5, z: 2, yaw: 2.2, scale: 0.85 },
-  { asset: "rock", x: 10, z: -13, yaw: 4.1, scale: 1 },
-  { asset: "bush", x: -13, z: 4.2, yaw: 0.4, scale: 1.15 },
-  { asset: "bush", x: -13.2, z: 8.4, yaw: 2.2, scale: 1 },
-  { asset: "bush", x: 13.2, z: -6.8, yaw: 1.4, scale: 1.2 },
-  { asset: "bush", x: 12.7, z: 9.2, yaw: 3.1, scale: 1.05 },
-  { asset: "flower-bush", x: -4.5, z: 10.8, yaw: 0.9, scale: 1 },
-  { asset: "flower-bush", x: 9.8, z: 11.2, yaw: 2.7, scale: 1 },
-  { asset: "flower-bush", x: 12.9, z: -2.2, yaw: 4, scale: 0.95 },
-  { asset: "flower-bush", x: -13, z: -3.2, yaw: 5.5, scale: 1 },
-  { asset: "flowers", x: -10.6, z: 9.4, yaw: 0.3, scale: 1 },
-  { asset: "flowers", x: 11, z: 9.6, yaw: 1.7, scale: 1.05 },
-  { asset: "flowers", x: -11.6, z: -1.2, yaw: 2.9, scale: 0.95 },
-  { asset: "flowers", x: 11.5, z: -3.4, yaw: 4.4, scale: 1 },
-  { asset: "flowers", x: -9.4, z: -11.6, yaw: 5.8, scale: 1 },
-  { asset: "grass", x: -13.4, z: 2, yaw: 0.2, scale: 0.75 },
-  { asset: "grass", x: -14, z: 7.8, yaw: 1.1, scale: 0.8 },
-  { asset: "grass", x: -12.9, z: 10.4, yaw: 2, scale: 0.7 },
-  { asset: "grass", x: 13.4, z: 4.4, yaw: 2.6, scale: 0.7 },
-  { asset: "grass", x: 14.6, z: 8.6, yaw: 3.3, scale: 0.8 },
-  { asset: "grass", x: 13.4, z: 10.6, yaw: 4, scale: 0.7 },
-  { asset: "grass", x: -13.8, z: -5, yaw: 4.8, scale: 0.75 },
-  { asset: "grass", x: -14.2, z: -7.2, yaw: 5.4, scale: 0.8 },
-  { asset: "grass", x: 13, z: -8.6, yaw: 0.9, scale: 0.7 },
-  { asset: "grass", x: 11.6, z: 10.6, yaw: 1.6, scale: 0.65 },
-  { asset: "grass", x: -8.6, z: -9.6, yaw: 2.4, scale: 0.7 },
-  { asset: "grass", x: 7.8, z: -10.8, yaw: 3.7, scale: 0.75 },
-  { asset: "mushroom", x: -13.6, z: 6.8, yaw: 0.5, scale: 1.9 },
-  { asset: "mushroom", x: 12.9, z: 8.1, yaw: 1.9, scale: 1.8 },
-  { asset: "mushroom", x: -16.8, z: -7.4, yaw: 3, scale: 2 },
-  { asset: "mushroom", x: 15.2, z: -9.4, yaw: 4.2, scale: 1.9 },
-  { asset: "mushroom", x: 4.2, z: 10.6, yaw: 5.1, scale: 1.6 },
+  { asset: "hm-oak", x: -19, z: 8, yaw: 0.4, scale: 1.5 },
+  { asset: "hm-oak", x: 19, z: 9, yaw: 2.1, scale: 1.45 },
+  { asset: "hm-pine", x: -21, z: -6, yaw: 1.2, scale: 1.35 },
+  { asset: "hm-pine", x: 21, z: -6, yaw: 0.7, scale: 1.35 },
+  { asset: "hm-pine", x: -20, z: 19, yaw: 3.4, scale: 1.25 },
+  { asset: "hm-oak", x: 20, z: 20, yaw: 5.2, scale: 1.5 },
+  { asset: "hm-oak", x: -20, z: -20, yaw: 1.1, scale: 1.45 },
+  { asset: "hm-pine", x: 8, z: -22, yaw: 2.7, scale: 1.25 },
+  { asset: "hm-rock", x: -20, z: 2, yaw: 0.5, scale: 2.2 },
+  { asset: "hm-rock", x: 20, z: 1.5, yaw: 2.2, scale: 2.2 },
+  { asset: "hm-rock", x: -4, z: -22, yaw: 4.1, scale: 2 },
+  { asset: "hm-rock", x: 18.5, z: -21, yaw: 1.3, scale: 2.2 },
+  { asset: "hm-bush", x: -13, z: 5.2, yaw: 0.4, scale: 1.4 },
+  { asset: "hm-bush", x: -13.2, z: 9.4, yaw: 2.2, scale: 1.3 },
+  { asset: "hm-bush", x: 13.2, z: -6.8, yaw: 1.4, scale: 1.45 },
+  { asset: "hm-bush", x: 12.7, z: 9.2, yaw: 3.1, scale: 1.35 },
+  { asset: "hm-bush", x: 6.5, z: -11.2, yaw: 0.8, scale: 1.3 },
+  { asset: "hm-bush", x: -6.5, z: -11.2, yaw: 2.9, scale: 1.25 },
+  { asset: "hm-flower-bush", x: -4.7, z: 10.8, yaw: 0.9, scale: 1.25 },
+  { asset: "hm-flower-bush", x: 9.8, z: 11.2, yaw: 2.7, scale: 1.25 },
+  { asset: "hm-flower-bush", x: 12.9, z: -2.2, yaw: 4, scale: 1.2 },
+  { asset: "hm-flower-bush", x: -13, z: -3.2, yaw: 5.5, scale: 1.2 },
+  { asset: "hm-flower-bush", x: -7, z: 13.2, yaw: 1.7, scale: 1.15 },
+  { asset: "hm-flowers", x: -10.6, z: 9.4, yaw: 0.3, scale: 2.4 },
+  { asset: "hm-flowers", x: 11, z: 9.8, yaw: 1.7, scale: 2.4 },
+  { asset: "hm-flowers", x: -11.6, z: -1.2, yaw: 2.9, scale: 2.2 },
+  { asset: "hm-flowers", x: 11.5, z: -3.4, yaw: 4.4, scale: 2.4 },
+  { asset: "hm-flowers", x: -9.4, z: -11.6, yaw: 5.8, scale: 2.2 },
+  { asset: "hm-flowers", x: 4.2, z: -10.8, yaw: 2.5, scale: 2.6 },
+  { asset: "hm-flowers", x: -4.2, z: -10.8, yaw: 0.7, scale: 2.6 },
+  { asset: "hm-grass", x: -13.4, z: 2.2, yaw: 0.2, scale: 1 },
+  { asset: "hm-grass", x: -14, z: 7.8, yaw: 1.1, scale: 1.05 },
+  { asset: "hm-grass", x: -12.9, z: 10.6, yaw: 2, scale: 1 },
+  { asset: "hm-grass", x: 13.4, z: 4.4, yaw: 2.6, scale: 1 },
+  { asset: "hm-grass", x: 14.6, z: 8.6, yaw: 3.3, scale: 1.05 },
+  { asset: "hm-grass", x: 13.4, z: 10.6, yaw: 4, scale: 1 },
+  { asset: "hm-grass", x: -15.8, z: -5.2, yaw: 4.8, scale: 1 },
+  { asset: "hm-grass", x: -15.4, z: -8.6, yaw: 5.4, scale: 1.05 },
+  { asset: "hm-grass", x: 14.2, z: -7.8, yaw: 0.9, scale: 1 },
+  { asset: "hm-grass", x: 11.6, z: 10.6, yaw: 1.6, scale: 0.95 },
+  { asset: "hm-grass", x: -6.6, z: -10.6, yaw: 2.4, scale: 0.95 },
+  { asset: "hm-grass", x: 7.6, z: -10.6, yaw: 3.7, scale: 1 },
+  { asset: "hm-mushroom", x: -15.6, z: 6.8, yaw: 0.5, scale: 1.6 },
+  { asset: "hm-mushroom", x: 13.2, z: 8.1, yaw: 1.9, scale: 1.5 },
+  { asset: "hm-mushroom", x: -17.8, z: -8.2, yaw: 3, scale: 1.7 },
+  { asset: "hm-mushroom", x: 16.4, z: -9.8, yaw: 4.2, scale: 1.6 },
+  { asset: "hm-mushroom", x: 4.2, z: 10.6, yaw: 5.1, scale: 1.4 },
 ];
 const PLAZA_SCENE_PROPS: ScenePropDefinition[] = [
-  { asset: "cafe-set", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
+  { asset: "hm-village-store", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
   ...NATURE_PROPS,
   ...HOMESTEAD_PROPS,
 ];
 const GARDEN_SCENE_PROPS: ScenePropDefinition[] = [
   ...NATURE_PROPS,
   ...HOMESTEAD_PROPS,
+  ...GARDEN_BUILDING_PROPS,
 ];
 
 function withSceneDefaults(props: ScenePropDefinition[]) {
@@ -186,6 +213,22 @@ test("scene config exposes the supported assets/limits and defaults omitted scen
     "grass",
     "rock",
     "mushroom",
+    "hm-oak",
+    "hm-pine",
+    "hm-bush",
+    "hm-flower-bush",
+    "hm-flowers",
+    "hm-grass",
+    "hm-rock",
+    "hm-mushroom",
+    "hm-reeds",
+    "hm-lilypad",
+    "hm-farmhouse",
+    "hm-barn",
+    "hm-chicken-coop",
+    "hm-shipping-bin",
+    "hm-windmill",
+    "hm-village-store",
   ]);
   assert.equal(MAX_SCENE_PROPS, 64);
   assert.equal(MIN_SCENE_PROP_SCALE, 0.25);
@@ -218,6 +261,9 @@ test("every supported scene asset maps to a shipped GLB through the shared catal
   const served = new Set<string>(Object.values(SCENE_ASSET_FILES));
   for (const asset of ["oak-tree", "pine-tree", "bush", "flower-bush", "flowers", "grass", "rock", "mushroom"]) {
     assert.ok(served.has(`nature/${asset}.glb`), `${asset} should use the nature pack`);
+  }
+  for (const asset of ["oak", "pine", "bush", "flower-bush", "flowers", "grass-tall", "rock", "mushroom", "reeds", "lilypad"]) {
+    assert.ok(served.has(`hm/nature/${asset}.glb`), `hm nature ${asset} should be reachable`);
   }
 });
 
@@ -510,11 +556,11 @@ test("CLI default demo worlds carry the specified props and matching collision",
   assert.deepEqual(worlds[0]!.scene.props, PLAZA_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[1]!.scene.props, GARDEN_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[0]!.collision, {
-    boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }, BENCH_BOX, FENCE_BOX],
+    boxes: [...PILLAR_BOXES, VILLAGE_STORE_BOX, BENCH_BOX, FENCE_BOX],
     circles: [...NATURE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
   assert.deepEqual(worlds[1]!.collision, {
-    boxes: [...PILLAR_BOXES, BENCH_BOX, FENCE_BOX],
+    boxes: [...PILLAR_BOXES, BENCH_BOX, FENCE_BOX, ...GARDEN_BUILDING_BOXES],
     circles: [...NATURE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
 });
@@ -525,11 +571,11 @@ test("examples/local.json demo worlds carry the specified props and matching col
   assert.deepEqual(worlds[0]!.scene.props, PLAZA_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[1]!.scene.props, GARDEN_RESOLVED_SCENE_PROPS);
   assert.deepEqual(worlds[0]!.collision, {
-    boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }, BENCH_BOX, FENCE_BOX],
+    boxes: [...PILLAR_BOXES, VILLAGE_STORE_BOX, BENCH_BOX, FENCE_BOX],
     circles: [...NATURE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
   assert.deepEqual(worlds[1]!.collision, {
-    boxes: [...PILLAR_BOXES, BENCH_BOX, FENCE_BOX],
+    boxes: [...PILLAR_BOXES, BENCH_BOX, FENCE_BOX, ...GARDEN_BUILDING_BOXES],
     circles: [...NATURE_CIRCLES, ...HOMESTEAD_CIRCLES],
   });
 });

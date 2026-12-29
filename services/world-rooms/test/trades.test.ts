@@ -409,7 +409,7 @@ function plain<T>(value: T): T {
 // ---------------------------------------------------------------------------
 
 test("trades config is optional, resolves item-for-item, item-for-tool and combined trades, trims fields and drops unknown fields", () => {
-  assert.equal(MAX_NPC_TRADES, 8);
+  assert.equal(MAX_NPC_TRADES, 32);
   assert.equal(MAX_TRADE_ID_LENGTH, 32);
   assert.equal(MAX_TRADE_LABEL_LENGTH, 60);
   assert.equal(MAX_TRADE_ITEM_LENGTH, 32);
@@ -1408,26 +1408,31 @@ test("interest npcs[].trades lists trimmed {id,label} in config order only for c
   }
 });
 
-test("both demo configs give Pip three seed trades and three stock-limited barter trades, keep the rest of Pip and other NPCs intact, and complete Bram's reward into Pip's Watering Can in both worlds", async () => {
+test("both demo configs give Pip fifteen seed trades and three stock-limited barter trades, keep the rest of Pip and other NPCs intact, and complete Bram's reward into Pip's Watering Can in both worlds", async () => {
+  const seedSpecs = [
+    { id: "turnip", name: "Turnip", price: 4 },
+    { id: "potato", name: "Potato", price: 6 },
+    { id: "cucumber", name: "Cucumber", price: 8 },
+    { id: "strawberry", name: "Strawberry", price: 12 },
+    { id: "cabbage", name: "Cabbage", price: 14 },
+    { id: "tomato", name: "Tomato", price: 10 },
+    { id: "corn", name: "Corn", price: 14 },
+    { id: "onion", name: "Onion", price: 8 },
+    { id: "pineapple", name: "Pineapple", price: 30 },
+    { id: "pumpkin", name: "Pumpkin", price: 18 },
+    { id: "eggplant", name: "Eggplant", price: 10 },
+    { id: "carrot", name: "Carrot", price: 6 },
+    { id: "sweet-potato", name: "Sweet Potato", price: 10 },
+    { id: "spinach", name: "Spinach", price: 5 },
+    { id: "green-pepper", name: "Green Pepper", price: 8 },
+  ] as const;
   const rawTrades: NpcTradeDefinition[] = [
-    {
-      id: "buy-turnip-seeds",
-      label: "Turnip seeds (4 coins)",
-      give: { coins: 4 },
-      receive: { items: { "turnip-seed": 1 } },
-    },
-    {
-      id: "buy-carrot-seeds",
-      label: "Carrot seeds (6 coins)",
-      give: { coins: 6 },
-      receive: { items: { "carrot-seed": 1 } },
-    },
-    {
-      id: "buy-tomato-seeds",
-      label: "Tomato seeds (10 coins)",
-      give: { coins: 10 },
-      receive: { items: { "tomato-seed": 1 } },
-    },
+    ...seedSpecs.map(({ id, name, price }) => ({
+      id: `buy-${id}-seeds`,
+      label: `${name} seeds (${price} coins)`,
+      give: { coins: price },
+      receive: { items: { [`${id}-seed`]: 1 } },
+    })),
     {
       id: "watering-can-for-carrots",
       label: "Watering Can (2 carrots)",
@@ -1451,27 +1456,13 @@ test("both demo configs give Pip three seed trades and three stock-limited barte
     },
   ];
   const resolvedTrades: ResolvedNpcTrade[] = [
-    {
-      id: "buy-turnip-seeds",
-      label: "Turnip seeds (4 coins)",
-      give: { items: {}, coins: 4 },
-      receive: { items: { "turnip-seed": 1 }, tools: [] },
+    ...seedSpecs.map(({ id, name, price }) => ({
+      id: `buy-${id}-seeds`,
+      label: `${name} seeds (${price} coins)`,
+      give: { items: {}, coins: price },
+      receive: { items: { [`${id}-seed`]: 1 }, tools: [] },
       stock: null,
-    },
-    {
-      id: "buy-carrot-seeds",
-      label: "Carrot seeds (6 coins)",
-      give: { items: {}, coins: 6 },
-      receive: { items: { "carrot-seed": 1 }, tools: [] },
-      stock: null,
-    },
-    {
-      id: "buy-tomato-seeds",
-      label: "Tomato seeds (10 coins)",
-      give: { items: {}, coins: 10 },
-      receive: { items: { "tomato-seed": 1 }, tools: [] },
-      stock: null,
-    },
+    })),
     {
       id: "watering-can-for-carrots",
       label: "Watering Can (2 carrots)",
@@ -1619,14 +1610,16 @@ test("both demo configs give Pip three seed trades and three stock-limited barte
         runtime.tick(100);
         assert.deepEqual(
           a.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades,
-          [
-            { id: "buy-turnip-seeds", label: "Turnip seeds (4 coins)" },
-            { id: "buy-carrot-seeds", label: "Carrot seeds (6 coins)" },
-            { id: "buy-tomato-seeds", label: "Tomato seeds (10 coins)" },
-            { id: "watering-can-for-carrots", label: "Watering Can (2 carrots)", remaining: 0 },
-            { id: "sickle-for-turnips", label: "Sickle (2 turnips)", remaining: 1 },
-            { id: "carrot-for-turnip", label: "Carrot (1 turnip)", remaining: 0 },
-          ],
+          rawTrades.map(({ id, label: tradeLabel, stock }) => ({
+            id,
+            label: tradeLabel,
+            ...(stock === undefined
+              ? {}
+              : {
+                  remaining:
+                    id === "watering-can-for-carrots" || id === "carrot-for-turnip" ? 0 : stock,
+                }),
+          })),
           `${label}/${world.worldId}: interest remaining reflects the demo stock`,
         );
         assert.equal(

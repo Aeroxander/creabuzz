@@ -1666,7 +1666,8 @@ export const MAX_TOOL_USES = 10000;
 /** Upper bound on tool ids granted by one NPC quest reward. */
 export const MAX_QUEST_REWARD_TOOLS = 8;
 /** Upper bound on barter trades configured on one NPC. */
-export const MAX_NPC_TRADES = 8;
+/** Generous per-NPC trade cap; the demo seed shop alone offers 15 seed trades. */
+export const MAX_NPC_TRADES = 32;
 /** Upper bound on a barter trade id, in characters after trimming. */
 export const MAX_TRADE_ID_LENGTH = 32;
 /** Upper bound on a barter trade label, in characters after trimming. */

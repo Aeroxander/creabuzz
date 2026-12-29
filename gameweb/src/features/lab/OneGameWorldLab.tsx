@@ -1,5 +1,5 @@
 import { Client, type Room as ColyseusRoom } from "@colyseus/sdk";
-import { Animation, Scene, World, type ModelViewerPart } from "one/game";
+import { Animation, Scene, World, type Geometry, type ModelViewerPart } from "one/game";
 import { useEffect, useRef, useState } from "react";
 import {
   AnimationStateMachine,
@@ -14,6 +14,13 @@ import { buildPlayerSessionProof, buildPortalConsentEvent, ensureLabPubkey, rand
 import { useFriends } from "./use-friends";
 import { defaultLowPower, LOW_POWER_STORAGE_KEY } from "./world-performance";
 import { checkWorldManifest } from "./world-manifest";
+import {
+  CROP_STAGE_SCALE,
+  cropAssetStageForPart,
+  cropStageLocalPosition,
+  cropVisualStage,
+} from "./world/crop-visuals";
+import { MEADOW_SHADES, meadowPlotSignature, meadowTufts } from "./world/meadow";
 import { composeScenePart } from "./scene-props";
 import {
   deriveEnvironmentLighting,
@@ -90,12 +97,33 @@ import type {
  * action-card UI lives in `./world/*`; it receives state and callbacks as props and keeps its own markup.
  */
 
-const AVATAR_GLB = "/world-assets/spike/sprout.glb";
-/** Villager rigs available to host NPCs, keyed by the host's `avatar` value. Keep in sync with host config. */
-const NPC_AVATAR_GLBS: Record<string, string> = {
-  wren: "/world-assets/villager/villager.glb",
-  gardener: "/world-assets/villager/villager-gardener.glb",
-  merchant: "/world-assets/villager/villager-merchant.glb",
+/** Player rigs in preference order: the original HM-inspired farmer, then the previous sprout fallback. */
+const AVATAR_GLBS = [
+  { label: "farmer", url: "/world-assets/hm/characters/farmer.glb" },
+  { label: "sprout", url: "/world-assets/spike/sprout.glb" },
+] as const;
+/** HM-inspired villager rigs, keyed by the rig name used by the demo cast and host `avatar` hints. */
+const NPC_RIG_GLBS: Record<string, string> = {
+  wren: "/world-assets/hm/characters/wren.glb",
+  bram: "/world-assets/hm/characters/bram.glb",
+  tilly: "/world-assets/hm/characters/tilly.glb",
+  pip: "/world-assets/hm/characters/pip.glb",
+};
+/**
+ * Rigs for the five demo cast members, keyed by NPC id. The host advertises three avatar hints
+ * (`wren`, `gardener`, `merchant`) for the whole cast; custom worlds without a known id use the hint.
+ */
+const NPC_CAST_RIGS: Record<string, string> = {
+  guide: "wren",
+  moss: "tilly",
+  pip: "pip",
+  bram: "bram",
+  tilly: "tilly",
+};
+const NPC_AVATAR_RIGS: Record<string, string> = {
+  wren: "wren",
+  gardener: "tilly",
+  merchant: "pip",
 };
 const DEFAULT_NPC_AVATAR = "wren";
 const INITIAL_CAMERA_ORBIT = { yaw: 0, pitch: 0.58, radius: 12 };
@@ -104,6 +132,130 @@ const MAX_CAMERA_PITCH = 1.28;
 const MIN_CAMERA_RADIUS = 5;
 const MAX_CAMERA_RADIUS = 20;
 const sceneAssetCache = new Map<string, Promise<ModelViewerPart[]>>();
+const MEADOW_GROUND_TEXTURE = "/world-assets/hm/ground/meadow.png";
+const MEADOW_TILE_METRES = 8;
+const MEADOW_TILES_PER_SIDE = 8;
+const MEADOW_GRASS_URLS = [
+  { url: "/world-assets/hm/nature/grass-tuft.glb", scale: 1 },
+  // Fallback to the taller stylized Quaternius clump while the HM pack is unavailable; shrink it to meadow height.
+  { url: "/world-assets/nature/grass.glb", scale: 0.18 },
+] as const;
+let grassTuftCache: Promise<{ geometries: Geometry[]; source: string; scale: number }> | null = null;
+
+/**
+ * Load a low-poly grass tuft once and read its CPU geometry so the renderer can merge one draw-call meadow.
+ * Reading happens immediately after the GLB import, before the asset is uploaded and its CPU copy can be dropped.
+ */
+function loadGrassTuftGeometries(): Promise<{ geometries: Geometry[]; source: string; scale: number }> {
+  if (!grassTuftCache) {
+    grassTuftCache = (async () => {
+      const errors: string[] = [];
+      for (const candidate of MEADOW_GRASS_URLS) {
+        try {
+          const response = await fetch(candidate.url, { cache: "no-store" });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const parts = Scene.glb(await response.arrayBuffer());
+          const geometries = parts
+            .map((part) => Scene.geometry.read(part.mesh))
+            .filter((geometry): geometry is Geometry => geometry !== undefined);
+          if (geometries.length === 0) throw new Error("no readable mesh geometry");
+          return { geometries, source: candidate.url, scale: candidate.scale };
+        } catch (error) {
+          errors.push(`${candidate.url}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      throw new Error(errors.join("; "));
+    })();
+    void grassTuftCache.catch(() => {
+      grassTuftCache = null;
+    });
+  }
+  return grassTuftCache;
+}
+
+/** Merged 8×8 tiled lawn geometry, one box per 8 m ground patch so the meadow texture repeats without seams. */
+function createMeadowGroundGeometry(): Geometry {
+  const tile = Scene.geometry.box({ size: [MEADOW_TILE_METRES, 0.2, MEADOW_TILE_METRES] });
+  const tiles: Geometry[] = [];
+  const half = (MEADOW_TILES_PER_SIDE * MEADOW_TILE_METRES) / 2;
+  for (let iz = 0; iz < MEADOW_TILES_PER_SIDE; iz += 1) {
+    for (let ix = 0; ix < MEADOW_TILES_PER_SIDE; ix += 1) {
+      const x = -half + MEADOW_TILE_METRES * (ix + 0.5);
+      const z = -half + MEADOW_TILE_METRES * (iz + 0.5);
+      tiles.push(Scene.geometry.place(tile, { position: [x, -0.1, z] }));
+    }
+  }
+  return Scene.geometry.merge(...tiles);
+}
+
+function createMeadowGroundMaterial(): number {
+  const texture = Scene.texture(MEADOW_GROUND_TEXTURE, {
+    colorSpace: "srgb",
+    sampler: { addressModeU: "repeat", addressModeV: "repeat", magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" },
+  });
+  return Scene.material({
+    color: Scene.color("#ffffff"),
+    colorTexture: texture,
+    roughness: 0.96,
+    metalness: 0,
+  });
+}
+
+/** One renderable part of a five-stage crop atlas, recentered on its plot. */
+interface CropStagePart {
+  mesh: number;
+  material: ModelViewerPart["material"];
+  color: ModelViewerPart["color"];
+  position: [number, number, number];
+  rotation: ModelViewerPart["rotation"];
+  scale: ModelViewerPart["scale"];
+}
+
+/** Five stage groups (1..5) loaded from `/world-assets/hm/crops/crop-<id>.glb`. */
+type CropAsset = Map<number, CropStagePart[]>;
+const cropAssetCache = new Map<string, Promise<CropAsset>>();
+
+/**
+ * Load one original crop atlas, split its five stage nodes and translate each part into stage-local space.
+ * Failures are surfaced so the plot renderer can keep the old marker-box fallback until the asset exists.
+ */
+function loadCropAsset(cropId: string): Promise<CropAsset> {
+  const cached = cropAssetCache.get(cropId);
+  if (cached) return cached;
+  const pending = (async () => {
+    const response = await fetch(`/world-assets/hm/crops/crop-${encodeURIComponent(cropId)}.glb`, {
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const parts = Scene.glb(await response.arrayBuffer(), { nodes: true });
+    const stages: CropAsset = new Map();
+    for (const part of parts) {
+      const position = part.position ?? ([0, 0, 0] as const);
+      const stage = cropAssetStageForPart(
+        (part.nodes ?? []).map((node) => node.name),
+        position[0],
+      );
+      const [x, y, z] = cropStageLocalPosition(stage, position);
+      const group = stages.get(stage) ?? [];
+      group.push({
+        mesh: part.mesh,
+        material: part.material,
+        color: part.color,
+        position: [x, y, z],
+        rotation: part.rotation,
+        scale: part.scale,
+      });
+      stages.set(stage, group);
+    }
+    if (stages.size === 0) throw new Error("no crop stages found");
+    return stages;
+  })();
+  cropAssetCache.set(cropId, pending);
+  void pending.catch(() => {
+    if (cropAssetCache.get(cropId) === pending) cropAssetCache.delete(cropId);
+  });
+  return pending;
+}
 
 function loadSceneAsset(asset: string): Promise<ModelViewerPart[]> {
   // Host ids and client GLB paths share one catalogue in @creaton/game-play.
@@ -242,7 +394,7 @@ function parseToolUpgrades(value: unknown): ToolUpgradeView[] {
 
 interface RemoteAvatar {
   entity: number;
-  /** True for host NPCs (villager avatar), false for remote players (sprout avatar). */
+  /** True for host NPCs (villager rig), false for remote players (farmer rig). */
   npc: boolean;
   /** Rig used to animate this avatar; null when it fell back to the box. */
   playback: AvatarAssets | null;
@@ -398,6 +550,8 @@ export function OneGameWorldLab() {
     backingHeight: number;
   } | null>(null);
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
+  /** Which player rig actually loaded: `farmer`, its `sprout` fallback, or `box` when both failed. */
+  const [avatarRig, setAvatarRig] = useState("farmer");
   const [npcAssets, setNpcAssets] = useState<Record<string, AvatarAssets> | "loading">("loading");
   /** Game menu (world travel, help, settings, lab tools). */
   const [menuOpen, setMenuOpen] = useState(false);
@@ -493,10 +647,11 @@ export function OneGameWorldLab() {
       skyGround: [sky.ground.x, sky.ground.y, sky.ground.z],
       clouds: sky.clouds,
     };
-    const ground = Scene.mesh(Scene.geometry.box({ size: [50, 0.3, 50] }));
+    // Tiled, seamless original meadow ground replaces the old dark slab.
+    const ground = Scene.mesh(createMeadowGroundGeometry());
     world.spawn(
-      Scene.Transform({ position: [0, -0.15, 0] }),
-      Scene.Model({ mesh: ground, material: Scene.standard, color: Scene.color("#15212b") }),
+      Scene.Transform({ position: [0, 0, 0] }),
+      Scene.Model({ mesh: ground, material: createMeadowGroundMaterial() }),
     );
     const pillar = Scene.mesh(Scene.geometry.box({ size: [0.5, 3, 0.5] }));
     for (const [x, z] of [
@@ -611,16 +766,29 @@ export function OneGameWorldLab() {
     if (node) node.scrollTop = node.scrollHeight;
   }, [chatLog, social.mutes.muted, wideLayout, chatCollapsed, chatOpen]);
 
-  // Load both skinned five-clip avatars once: sprout for players, villager for host NPCs. Joining waits for both so
-  // spawns never race the assets; if sprout fails the lab uses boxes, if villager fails NPCs fall back to sprout.
+  // Load both skinned five-clip rig sets once: the farmer (sprout fallback) for players and the HM-inspired villagers
+  // for host NPCs. Joining waits for both so spawns never race the assets; if the farmer and sprout both fail the lab
+  // uses boxes, and if every villager fails NPCs fall back to the player rig.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const assets = await fetchAvatarAssets(AVATAR_GLB);
-        if (!cancelled) setAvatarAssets(assets);
+        try {
+          const assets = await fetchAvatarAssets(AVATAR_GLBS[0].url);
+          if (!cancelled) {
+            setAvatarRig(AVATAR_GLBS[0].label);
+            setAvatarAssets(assets);
+          }
+        } catch (error) {
+          console.warn("world lab: farmer avatar unavailable; falling back to sprout", error);
+          const assets = await fetchAvatarAssets(AVATAR_GLBS[1].url);
+          if (!cancelled) {
+            setAvatarRig(AVATAR_GLBS[1].label);
+            setAvatarAssets(assets);
+          }
+        }
       } catch (error) {
-        console.warn("world lab: sprout avatar unavailable; falling back to box avatars", error);
+        console.warn("world lab: sprout fallback avatar unavailable; falling back to box avatars", error);
         if (!cancelled) setAvatarAssets("failed");
       }
     })();
@@ -632,7 +800,7 @@ export function OneGameWorldLab() {
     let cancelled = false;
     void (async () => {
       const settled = await Promise.all(
-        Object.entries(NPC_AVATAR_GLBS).map(async ([key, url]) => {
+        Object.entries(NPC_RIG_GLBS).map(async ([key, url]) => {
           try {
             return [key, await fetchAvatarAssets(url)] as const;
           } catch (error) {
@@ -884,18 +1052,32 @@ export function OneGameWorldLab() {
     let cancelled = false;
     let room: ColyseusRoom | null = null;
     const avatarSet = avatarAssets === "failed" ? null : avatarAssets;
-    // Host NPCs use the villager rig named by interest (`avatar`), falling back to Wren, then sprout, then box.
+    // Host NPCs use their demo-cast rig when the id is known, then the advertised `avatar` hint, then Wren, then the
+    // player rig, then box.
     const npcRigs = npcAssets;
-    const npcRigFor = (avatar: string | undefined): AvatarAssets | null =>
-      npcRigs[avatar ?? DEFAULT_NPC_AVATAR] ?? npcRigs[DEFAULT_NPC_AVATAR] ?? null;
-    const loadedNpcAvatars = Object.keys(npcRigs);
+    const npcRigFor = (npc: { id: string; avatar?: string }): { key: string; assets: AvatarAssets } | null => {
+      const cast = NPC_CAST_RIGS[npc.id];
+      const hint = NPC_AVATAR_RIGS[npc.avatar ?? DEFAULT_NPC_AVATAR] ?? DEFAULT_NPC_AVATAR;
+      for (const key of [cast, hint, DEFAULT_NPC_AVATAR]) {
+        if (key !== undefined && npcRigs[key] !== undefined) return { key, assets: npcRigs[key]! };
+      }
+      return null;
+    };
+    const loadedNpcAvatars = Object.keys(npcRigs).sort();
     const collisionWorld = collisionWorldFor(activeWorld);
     const worldGameplay = gameplayFor(activeWorld);
     const interactionRange =
       typeof worldGameplay?.interactionRange === "number" ? worldGameplay.interactionRange : activeWorld.interactionRange ?? 2;
     const playerEntities = new Map<string, RemoteAvatar>();
     const npcEntities = new Map<string, RemoteAvatar>();
+    /** Rig name each live NPC is actually drawn with (cast override or advertised avatar hint). */
+    const npcRigKeys = new Map<string, string>();
     const plotEntities = new Map<string, { signature: string; ids: number[] }>();
+    /** What the plot renderer actually drew for each crop: host stage, chosen atlas stage and part count. */
+    const cropVisuals = new Map<
+      string,
+      { crop: string; hostStage: number; visualStage: number; mode: "atlas" | "marker"; parts: number }
+    >();
     let lastPlots: PlotView[] = [];
     let lastNpcs: NpcView[] = [];
     const sceneProps = activeWorld.scene?.props ?? [];
@@ -928,6 +1110,18 @@ export function OneGameWorldLab() {
     let lastTools: ToolView[] = [];
     let lastToolUpgrades: ToolUpgradeView[] = [];
     let lastEquippedTool: string | null = null;
+    let meadowEntityIds: number[] = [];
+    let meadowSignature = "";
+    let meadowHasLayout = false;
+    let meadowGeometry: Geometry[] | null = null;
+    let meadowSource = "";
+    let meadowScale = 1;
+    let meadowStats = { count: 0, spacing: 0, batches: 0, source: "loading" };
+    const cropAssets = new Map<string, CropAsset>();
+    const cropAssetPending = new Set<string>();
+    const cropAssetFailed = new Set<string>();
+    const cropAssetErrors: Record<string, string> = {};
+    let cropAssetEpoch = 0;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
 
@@ -1024,14 +1218,89 @@ export function OneGameWorldLab() {
       for (const plot of plotEntities.values()) for (const id of plot.ids) world.despawn(id);
       for (const id of scenePropIds) world.despawn(id);
       for (const id of lanternIds) world.despawn(id);
+      for (const id of meadowEntityIds) world.despawn(id);
       if (selfEntity !== null) world.despawn(selfEntity);
       playerEntities.clear();
       npcEntities.clear();
       plotEntities.clear();
       scenePropIds = [];
       lanternIds = [];
+      meadowEntityIds = [];
       selfEntity = null;
     };
+
+    // Client-side meadow cover: presentation only. It is sampled from the same plot rectangles and collision
+    // footprints the host uses, merged into four low-cost meshes, and rebuilt only when the plot layout changes.
+    const meadowHalfExtent =
+      typeof worldGameplay?.boundsHalfExtent === "number" && Number.isFinite(worldGameplay.boundsHalfExtent)
+        ? worldGameplay.boundsHalfExtent
+        : typeof activeWorld.boundsHalfExtent === "number" && Number.isFinite(activeWorld.boundsHalfExtent)
+          ? activeWorld.boundsHalfExtent
+          : 24;
+    const meadowSpawn = worldGameplay?.spawn ?? activeWorld.spawn ?? null;
+    const buildMeadow = () => {
+      if (cancelled || !meadowGeometry || !meadowHasLayout) return;
+      const spacing = lowPowerRef.current ? 1.85 : 1.3;
+      const tufts = meadowTufts({
+        halfExtent: meadowHalfExtent,
+        plots: lastPlots,
+        boxes: collisionWorld.boxes,
+        circles: collisionWorld.circles,
+        spawn: meadowSpawn,
+        spacing,
+        seed: 0x51ed270b,
+      });
+      for (const id of meadowEntityIds) world.despawn(id);
+      meadowEntityIds = [];
+      const buckets: Geometry[][] = MEADOW_SHADES.map(() => []);
+      for (const tuft of tufts) {
+        const variant = meadowGeometry[tuft.variant % meadowGeometry.length];
+        if (!variant) continue;
+        const placed = Scene.geometry.place(variant, {
+          position: [tuft.x, 0.015, tuft.z],
+          rotation: [0, tuft.yaw, 0],
+          scale: tuft.scale * meadowScale,
+        });
+        buckets[tuft.shade].push(placed);
+      }
+      let count = 0;
+      let batches = 0;
+      buckets.forEach((parts, shade) => {
+        if (parts.length === 0) return;
+        const merged = Scene.geometry.merge(...parts);
+        const mesh = Scene.mesh(merged);
+        meadowEntityIds.push(
+          world.spawn(
+            Scene.Transform({ position: [0, 0, 0] }),
+            Scene.Model({ mesh, material: Scene.standard, color: Scene.color(MEADOW_SHADES[shade]) }),
+            Scene.NoShadowCast(),
+          ),
+        );
+        count += parts.length;
+        batches += 1;
+      });
+      meadowStats = { count, spacing, batches, source: meadowSource };
+    };
+    const syncMeadow = () => {
+      const signature = meadowPlotSignature(lastPlots);
+      if (signature === meadowSignature) return;
+      meadowSignature = signature;
+      if (meadowHasLayout) buildMeadow();
+    };
+    void loadGrassTuftGeometries()
+      .then((loaded) => {
+        if (cancelled) return;
+        meadowGeometry = loaded.geometries;
+        meadowSource = loaded.source;
+        meadowScale = loaded.scale;
+        if (meadowHasLayout) buildMeadow();
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        meadowSource = `unavailable: ${error instanceof Error ? error.message : String(error)}`;
+        meadowStats = { ...meadowStats, source: meadowSource };
+        console.warn("world lab: meadow grass unavailable; meadow ground texture only", error);
+      });
 
     // Decorative Baku GLBs advertised by this host in `/worlds`. They are visual only: collisions are separate host
     // config, and a missing/unknown asset degrades to no scenery without blocking the join.
@@ -1075,13 +1344,37 @@ export function OneGameWorldLab() {
     };
     void loadSceneProps();
 
+    const ensureCropAsset = (cropId: string) => {
+      if (cropAssets.has(cropId) || cropAssetPending.has(cropId) || cropAssetFailed.has(cropId)) return;
+      cropAssetPending.add(cropId);
+      loadCropAsset(cropId)
+        .then((asset) => {
+          if (cancelled) return;
+          cropAssets.set(cropId, asset);
+          cropAssetEpoch += 1;
+        })
+        .catch((error) => {
+          if (cancelled) return;
+          cropAssetFailed.add(cropId);
+          cropAssetErrors[cropId] = error instanceof Error ? error.message : String(error);
+          cropAssetEpoch += 1;
+          console.warn(`world lab: crop asset ${cropId} unavailable; using plot markers`, error);
+        })
+        .finally(() => {
+          cropAssetPending.delete(cropId);
+        });
+    };
+
     const applyInterest = (payload: InterestPayload) => {
       if (cancelled) return;
+      for (const plot of payload.plots ?? []) if (plot.crop) ensureCropAsset(plot.crop.crop);
       setPlayers(payload.players ?? []);
       setPlots(payload.plots ?? []);
       setNpcs(payload.npcs ?? []);
       lastPlots = payload.plots ?? [];
       lastNpcs = payload.npcs ?? [];
+      meadowHasLayout = true;
+      syncMeadow();
       const tradeMap: Record<string, Array<{ id: string; label: string; remaining?: number }>> = {};
       for (const npc of payload.npcs ?? []) {
         if (!Array.isArray(npc.trades)) continue;
@@ -1274,12 +1567,14 @@ export function OneGameWorldLab() {
         const npcYaw = typeof npc.yaw === "number" && Number.isFinite(npc.yaw) ? npc.yaw : 0;
         let avatar = npcEntities.get(npc.id);
         if (avatar === undefined) {
-          // Use the NPC's requested villager rig; fall back to Wren, then the player rig, then a box.
-          const rig = npcRigFor(npc.avatar) ?? avatarSet;
+          // Use the NPC's cast/advertised villager rig; fall back to Wren, then the player rig, then a box.
+          const rig = npcRigFor(npc);
+          const playback = rig?.assets ?? avatarSet;
+          npcRigKeys.set(npc.id, rig?.key ?? (avatarSet ? avatarRig : "box"));
           avatar = {
-            entity: rig ? spawnRig(rig, npc.x, npc.z, npcYaw) : spawnAvatar(npc.x, npc.z, npcYaw, false),
+            entity: playback ? spawnRig(playback, npc.x, npc.z, npcYaw) : spawnAvatar(npc.x, npc.z, npcYaw, false),
             npc: true,
-            playback: rig,
+            playback,
             animation: new AnimationStateMachine(),
             clip: "Idle",
             speed: 0,
@@ -1320,6 +1615,7 @@ export function OneGameWorldLab() {
         if (seenNpcs.has(id)) continue;
         world.despawn(avatar.entity);
         npcEntities.delete(id);
+        npcRigKeys.delete(id);
       }
 
       const seenPlots = new Set<string>();
@@ -1327,7 +1623,7 @@ export function OneGameWorldLab() {
         seenPlots.add(plot.plotId);
         // Include tilled soil and daily crop progress so a calendar Garden respawns the plot visuals when
         // either changes, even if the derived stage stays the same between watered nights.
-        const signature = `${plot.owner ?? ""}|${plot.tilled === true ? "tilled" : plot.tilled === false ? "untilled" : ""}|${
+        const signature = `a${cropAssetEpoch}|${plot.owner ?? ""}|${plot.tilled === true ? "tilled" : plot.tilled === false ? "untilled" : ""}|${
           plot.crop
             ? `${plot.crop.crop}:${plot.crop.watered}:${plot.crop.stage}:${plot.crop.daysGrown ?? ""}:${plot.crop.daysToReady ?? ""}:${plot.crop.harvests ?? ""}`
             : ""
@@ -1369,15 +1665,62 @@ export function OneGameWorldLab() {
           );
         }
         if (plot.crop) {
-          const stage = Math.max(0, Math.min(3, plot.crop.stage));
-          const height = 0.3 + stage * 0.24;
-          const crop = Scene.mesh(Scene.geometry.box({ size: [0.4, height, 0.4] }));
-          ids.push(
-            world.spawn(
-              Scene.Transform({ position: [plot.x, 0.18 + height / 2, plot.z] }),
-              Scene.Model({ mesh: crop, material: Scene.standard, color: Scene.color(stage >= 3 ? "#f4d35e" : "#68c27c") }),
-            ),
-          );
+          const stage = cropVisualStage(plot.crop.stage, plot.crop.watered);
+          const parts = cropAssets.get(plot.crop.crop)?.get(stage);
+          if (parts && parts.length > 0) {
+            cropVisuals.set(plot.plotId, {
+              crop: plot.crop.crop,
+              hostStage: plot.crop.stage,
+              visualStage: stage,
+              mode: "atlas",
+              parts: parts.length,
+            });
+            for (const part of parts) {
+              const scale = part.scale ?? ([1, 1, 1] as const);
+              ids.push(
+                world.spawn(
+                  Scene.Transform({
+                    position: [
+                      plot.x + part.position[0],
+                      0.18 + part.position[1],
+                      plot.z + part.position[2],
+                    ],
+                    rotation: part.rotation,
+                    scale: [
+                      scale[0] * CROP_STAGE_SCALE,
+                      scale[1] * CROP_STAGE_SCALE,
+                      scale[2] * CROP_STAGE_SCALE,
+                    ],
+                  }),
+                  Scene.Model({ mesh: part.mesh, material: part.material, color: part.color }),
+                ),
+              );
+            }
+          } else {
+            // Marker fallback for a custom crop with no HM atlas (or a failed atlas fetch).
+            const fallbackStage = Math.max(0, Math.min(3, plot.crop.stage));
+            const height = 0.3 + fallbackStage * 0.24;
+            const crop = Scene.mesh(Scene.geometry.box({ size: [0.4, height, 0.4] }));
+            cropVisuals.set(plot.plotId, {
+              crop: plot.crop.crop,
+              hostStage: plot.crop.stage,
+              visualStage: stage,
+              mode: "marker",
+              parts: 1,
+            });
+            ids.push(
+              world.spawn(
+                Scene.Transform({ position: [plot.x, 0.18 + height / 2, plot.z] }),
+                Scene.Model({
+                  mesh: crop,
+                  material: Scene.standard,
+                  color: Scene.color(fallbackStage >= 3 ? "#f4d35e" : "#68c27c"),
+                }),
+              ),
+            );
+          }
+        } else {
+          cropVisuals.delete(plot.plotId);
         }
         plotEntities.set(plot.plotId, { signature, ids });
       }
@@ -1385,6 +1728,7 @@ export function OneGameWorldLab() {
         if (seenPlots.has(plotId)) continue;
         for (const id of plot.ids) world.despawn(id);
         plotEntities.delete(plotId);
+        cropVisuals.delete(plotId);
       }
     };
 
@@ -1631,8 +1975,8 @@ export function OneGameWorldLab() {
     debugRef.current = () => ({
       joined: roomRef.current !== null,
       worldId: activeWorld.worldId,
-      avatar: avatarSet ? "sprout" : "box",
-      npcAvatar: loadedNpcAvatars.length > 0 ? "villager" : avatarSet ? "sprout-fallback" : "box",
+      avatar: avatarSet ? avatarRig : "box",
+      npcAvatar: loadedNpcAvatars.length > 0 ? "hm-villagers" : avatarSet ? `${avatarRig}-fallback` : "box",
       npcAvatarFallback: loadedNpcAvatars.length === 0,
       npcAvatars: loadedNpcAvatars,
       self: controller
@@ -1698,6 +2042,7 @@ export function OneGameWorldLab() {
         talkable: lastNpcs.find((npc) => npc.id === id)?.talkable !== false,
         activity: lastNpcs.find((npc) => npc.id === id)?.activity ?? null,
         avatar: lastNpcs.find((npc) => npc.id === id)?.avatar ?? DEFAULT_NPC_AVATAR,
+        rig: npcRigKeys.get(id) ?? null,
         needs: lastNpcs.find((npc) => npc.id === id)?.needs ?? null,
       })),
       dialogue: dialogueRef.current,
@@ -1709,6 +2054,13 @@ export function OneGameWorldLab() {
         loaded: [...sceneLoadedAssets],
         error: sceneError,
       },
+      meadow: { ...meadowStats, signature: meadowSignature, geometries: meadowGeometry?.length ?? 0 },
+      cropAssets: {
+        loaded: [...cropAssets.keys()].sort(),
+        pending: [...cropAssetPending].sort(),
+        errors: { ...cropAssetErrors },
+      },
+      cropVisuals: [...cropVisuals.entries()].map(([plotId, view]) => ({ plotId, ...view })),
       collision: {
         boxes: collisionWorld.boxes.length,
         circles: collisionWorld.circles.length,

@@ -20,8 +20,8 @@ The generic v0 plan below is implemented on `gameframework`:
 - **First genre package:** `packages/game-mmorpg` — the persistent-world MMORPG/farm layer extracted from the reference
   host: world config + authoritative runtime, optional claims/garden (plots, crops, energy, seasons, pests, tools),
   NPCs (A*, schedules, utility AI, dialogue trees, quests, trades, host-local coins), day/night + weather environment,
-  and the Plaza/Garden demo worlds. The Garden demo now includes an opt-in Harvest-Moon-style shared calendar, crop
-  table, tilled daily crops, daily stamina, seed shop, next-day shipping payout, coin tool upgrades and camp cooking. **112 package
+  and the Plaza/Garden demo worlds. The Garden demo now includes an opt-in Harvest-Moon-style shared calendar, a
+  15-crop table and 15-seed shop, tilled daily crops, daily stamina, next-day shipping payout, coin tool upgrades and camp cooking, with HM-inspired farmstead/store/nature scenes and five-stage crop atlases. **112 package
   tests.** It consumes the generic SDK; it is not a second framework.
 - **Reference host service:** `services/world-rooms` — Colyseus/HTTP transport composing `@creaton/game-mmorpg` for
   the demo, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports, relay offer
@@ -55,21 +55,26 @@ The generic v0 plan below is implemented on `gameframework`:
   with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower and a local farm loop.
   The host enforces per-world collision; collision/bounds/radius/interaction range/default spawn are signed into each
   manifest's `gameplay` descriptor and mirrored in `/worlds`; `/lab/world` prefers the signed descriptor and predicts
-  with the same rules, rendering the five-clip `sprout.glb` avatar with prediction/reconciliation, follow camera and
+  with the same rules, rendering the five-clip `farmer.glb` avatar (sprout fallback) with prediction/reconciliation, follow camera and
   `Use` on garden actions. `/lab/play` remains the solo Sprout Hollow farm/A* NPC lab. `/lab/world` sends `walk` input
   intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
-  118 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app + 6 shared-calendar helpers + 4 tool-upgrade helpers + 8 camp-cooking helpers); 4 package smoke tests; framework 45; SDK 15; 544 new host tests
+  125 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
+  protocol-template + 14 existing app + 6 shared-calendar helpers + 4 tool-upgrade helpers + 8 camp-cooking helpers + 3
+  crop-visual helpers + 4 meadow helpers); 4 package smoke tests; framework 45; SDK 15; 544 new host tests
   (610 combined: 112 in `game-mmorpg`, 498 host integration in `world-rooms`); browser evidence.
-  The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
-  `lantern`/`fence`/`oak-tree`/`pine-tree`/`bush`/`flower-bush`/`flowers`/`grass`/`rock`/`mushroom` assets ≤64 props with
-  x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision derived; one shared `SCENE_ASSET_FILES` table
-  in `@creaton/game-play` keeps host and client in sync); `/lab/world` loads the Baku and nature GLBs, composes each part
-  under prop yaw/uniform scale, and renders the demo plaza (café + 39 nature props + well/bench/lantern/three fences = 46
-  props) and garden (39 nature props + well/bench/lantern/fences = 45 props, no café) with separately declared host
-  collision (11 circles per world, including nine tree/boulder circles). The **homestead pack** adds 4 Baku-generated
+  The host exposes host-local decorative `scene.props` in `/worlds` (validated HM-inspired `hm-*` assets plus the older
+  `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence`/`oak-tree`/`pine-tree`/`bush`/`flower-bush`/`flowers`/`grass`/
+  `rock`/`mushroom` assets, ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
+  derived; one shared `SCENE_ASSET_FILES` table in `@creaton/game-play` keeps host and client in sync); `/lab/world`
+  loads the HM farmstead/store/nature GLBs, composes each part under prop yaw/uniform scale, and renders the demo plaza
+  (47 HM nature props + village store + well/bench/lantern/three fences = **54 props**) and garden (47 HM nature props +
+  farmhouse/barn/coop/shipping bin/windmill + well/bench/lantern/fences = **58 props**) over a four-batch instanced
+  grass meadow, with separately declared host collision (**11 Garden / 7 Plaza boxes, 14 circles per world**). The
+  **HM-inspired original packs** add 19 five-stage crop GLBs, 12 nature GLBs, 6 building GLBs and 5 rigged character
+  GLBs (42 GLBs / 129,601 tris / 10.4 MB / 66 previews; Khronos 0/0), rendered as five-stage crop atlases, a
+  farmer player avatar and Wren/Pip/Bram/Tilly villager rigs. The **homestead pack** adds 4 Baku-generated
   GLBs (well, bench, lantern, fence; 2,274 tris, 149.6 KB, 5 previews) with its own validator/manifest (Khronos
   glTF-Validator 0 errors/warnings); the **villager pack** adds three palette variants on one 15-joint/5-clip rig —
   **Wren** guide, **Moss** gardener, **Pip** merchant (3 GLBs; 3,054 tris, 18 material slots each; 9,162 tris,
@@ -459,7 +464,9 @@ The generic v0 plan below is implemented on `gameframework`:
 - **Recent pre-game additions:** event-based portal consent, NIP-07 extension sign-in, mutual-follow friends/private
   mutes in the client, host-wide admin ban/mute/kick plus host-local private friends/blocks/groups/reports and the
   moderation lab, relay offer publish/query, Garden-integrated claims, a 3D asset pipeline (Baku spike/homestead/
-  villager plus the textured Quaternius nature pack) loaded into One Game, the One Game capability spike lab, and the reusable gameplay layer + `/lab/play` with a five-clip sprout avatar.
+  villager, the textured Quaternius nature pack and the original HM-inspired crop/nature/building/character packs)
+  loaded into One Game, the One Game capability spike lab, and the reusable gameplay layer + `/lab/play` with a
+  five-clip sprout avatar.
   The gameplay layer is now a shared `@creaton/game-play` package: the host enforces per-world collision, `/lab/world`
   predicts with it and renders animated sprout avatars with follow camera/reconciliation, authoritative jump and
   interpolated remotes; remote `Use` replays from host Garden events. `/lab/world` now uses `walk` input intents,

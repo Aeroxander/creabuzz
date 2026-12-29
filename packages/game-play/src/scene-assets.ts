@@ -24,6 +24,23 @@ export const SCENE_ASSET_FILES = {
   grass: "nature/grass.glb",
   rock: "nature/rock.glb",
   mushroom: "nature/mushroom.glb",
+  // Original Harvest Moon-inspired procedural pack (untextured, flat-shaded).
+  "hm-oak": "hm/nature/oak.glb",
+  "hm-pine": "hm/nature/pine.glb",
+  "hm-bush": "hm/nature/bush.glb",
+  "hm-flower-bush": "hm/nature/flower-bush.glb",
+  "hm-flowers": "hm/nature/flowers.glb",
+  "hm-grass": "hm/nature/grass-tall.glb",
+  "hm-rock": "hm/nature/rock.glb",
+  "hm-mushroom": "hm/nature/mushroom.glb",
+  "hm-reeds": "hm/nature/reeds.glb",
+  "hm-lilypad": "hm/nature/lilypad.glb",
+  "hm-farmhouse": "hm/buildings/farmhouse.glb",
+  "hm-barn": "hm/buildings/barn.glb",
+  "hm-chicken-coop": "hm/buildings/chicken-coop.glb",
+  "hm-shipping-bin": "hm/buildings/shipping-bin.glb",
+  "hm-windmill": "hm/buildings/windmill.glb",
+  "hm-village-store": "hm/buildings/village-store.glb",
 } as const satisfies Record<string, string>;
 
 /** Valid `scene.props[].asset` ids, in the order the host reports them. */
