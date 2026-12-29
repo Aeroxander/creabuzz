@@ -431,6 +431,22 @@ The page:
 
 Verified in Chromium with WebGPU:
 
+- **Original farm animals (2026-12-29 follow-up; desktop 1400×1000 + touch mobile 390×844, isolated hosts and the live
+  demo):** all four animal GLBs returned HTTP 200 `model/gltf-binary`; the client loaded all eight NPC rigs
+  (`bram`, `cow`, `dog`, `hen`, `pip`, `sheep`, `tilly`, `wren`) with no fallback, and the Garden showed nine
+  neighbours with their own rigs. Each animal entered `walk`/`Walk` and moved 3.2–5.8 m during the sample at its
+  configured 0.7–1.2 m/s. The Journal showed five villager cards plus the new **Companions** Biscuit card and its
+  host-sent heart row (`Biscuit: 0 of 5 hearts` at zero); nearby rows included all three silent animals and their
+  empty rows. No new commands or client-side points were added. On the isolated standard host, walking to Biscuit
+  produced `E — Talk to Biscuit`, one accepted talk and +2 host friendship points (still 0/5 hearts at max 100);
+  on an isolated `friendship.max = 10` host the same talk produced `points: 2, hearts: 1` and both Nearby and Journal
+  changed from `0 of 5` to `1 of 5`. The first run caught a real interaction bug — the old front-yard loop let plot
+  focus show `E — Claim plot` beside Biscuit — so his loop moved to the clear side yard
+  `(-11,-16)/(-6,-16)/(-6,-12)/(-11,-12)` and a host geometry assertion now prevents overlap with plot interaction
+  range. Both the rerun and the final live-host audit had 0 page errors, 0 horizontal overflow at 1400 and 390 px,
+  the 3D canvas at centre, and the companion card intact; the live host was restarted on the merged config/data and
+  `Traveler ee4734`'s saved record was byte-identical (SHA-256) before and after. Asset previews:
+  [original farm-animal sheet](../docs/game-framework/images/one-game-world-lab-farm-animals.jpg).
 - **HM-inspired art pass (2026-12-29; desktop 1400×1000 + touch mobile 390×844, isolated host with a 12 s day):**
   joined Garden as `avatar: "farmer"`, `npcAvatar: "hm-villagers"`, `npcAvatars: ["bram","pip","tilly","wren"]`;
   all five NPCs reported `Idle` with their cast rigs (`guide`→wren, `moss`→tilly, `pip`→pip, `bram`→bram,
@@ -897,12 +913,12 @@ with `bash scripts/world-assets/villager/run.sh`.
 
 ### Harvest Moon-inspired original packs (2026-12-29)
 
-Four original procedural packs move the reference world from generic villagers and a café plaza toward a bright, cozy
+Five original procedural packs move the reference world from generic villagers and a café plaza toward a bright, cozy
 farm village. Harvest Moon / Story of Seasons was used only as a mood and behaviour reference; **every vertex, material,
 palette and preview is original procedural work** and no third-party or extracted game assets were downloaded or
 converted. Each pack has a manifest, generator scripts under `scripts/world-assets/`, previews and a validator.
-Khronos glTF-Validator reports **0 errors / 0 warnings** on every GLB (crops, nature, buildings and characters), and
-rebuilds are byte-identical where checked. Combined they add **42 GLBs / 129,601 tris / 10.4 MB / 66 previews**:
+Khronos glTF-Validator reports **0 errors / 0 warnings** on every GLB (crops, nature, buildings, characters and
+animals), and rebuilds are byte-identical where checked. Combined they add **46 GLBs / 153,257 tris / 12.9 MB / 74 previews**:
 
 - **Crops — 19 GLBs** (`public/world-assets/hm/crops/crop-<id>.glb`): the 15-crop roster (`turnip`, `potato`,
   `cucumber`, `strawberry`, `cabbage`, `tomato`, `corn`, `onion`, `pineapple`, `pumpkin`, `eggplant`, `carrot`,
@@ -929,6 +945,20 @@ rebuilds are byte-identical where checked. Combined they add **42 GLBs / 129,601
   taking the bare head sphere to ~35–36% of height (Head-weighted geometry including hair and hats is 51–67%, up
   from 41–55%) with much shorter limbs while keeping the same joints and clips; previews and manifest were
   regenerated.
+- **Farm animals — 4 skinned GLBs** (`hm/animals/`): **Biscuit** the dog (0.740 m, 5,688 tris, 17 joints, Idle 2.4 s /
+  Walk 1.0 s / Run 0.8 s), **Nutmeg** the hen (0.480 m, 5,696 tris, 14 joints, Idle/Walk), **Clover** the cow
+  (1.325 m, 5,992 tris, 18 joints, Idle/Walk) and **Poppy** the sheep (0.925 m, 6,280 tris, 19 joints, Idle/Walk);
+  23,656 tris / 2,539,840 bytes, no textures or external files, face +Z with feet at y=0, all loops in place. Their
+  designs are original: honey/cream floppy-eared dog with red collar and leaf tag, buff speckled hen with red comb,
+  cream-and-chocolate cow with brass bell, and a cream wool cloud over a mocha face and legs. 8 Baku previews:
+  `hm/previews/animals/{dog,hen,cow,sheep}.png` plus `-turnaround.png`. Khronos glTF-Validator reports 0 errors /
+  0 warnings / 0 infos; rebuilds are byte-identical. Generator, validator and provenance:
+  [`scripts/world-assets/hm-animals/`](../scripts/world-assets/hm-animals/README.md). Preview sheet:
+  [original farm animals](../docs/game-framework/images/one-game-world-lab-farm-animals.jpg). **Reference note:** the
+  follow-up animal pass studied the Back to Nature decomp and the user-supplied `HM_BTN_HD_PACK.zip` as reference only.
+  The pack is 2.5D textures and sprites (no meshes, rigs or animations) and has no licence, as is the decomp; nothing
+  from either was imported, traced or sampled. See
+  [BTN_REFERENCE.md](../docs/game-framework/BTN_REFERENCE.md) for the evidence and reuse boundaries.
 - **Ground + meadow:** a tiled low-poly meadow texture (`hm/ground/meadow.png` + manifest) under a merged, four-batch
   instanced grass layer built from `hm/nature/grass-tuft.glb` (desktop: 1,035 tufts at 1.3 m spacing; mobile low-power:
   533 tufts at 1.85 m). The lawn is cut around the four Garden plots, collision and spawn.

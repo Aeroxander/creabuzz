@@ -200,12 +200,14 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `PathFollower` once (loop-back/stop consumes the tick; residual time is not carried) independently of player presence.
   A route with `loop:false` stops at its last point with `speed: 0`; a one-point route stands still. Every observer's
   `world:interest.npcs` carries all of the world's NPCs (`id`, `name`, `kind`, `avatar`, `x`, `z`, `yaw`, current
-  `speed`, `talkable`, `activity`, plus optional `needs` for utility NPCs), with no distance filtering. `avatar` selects the reference client's skinned villager
-  rig: `wren` (default), `gardener`, or `merchant`; any other value fails startup (`world-host: npc "<id>" avatar must be
-  one of wren, gardener, merchant`). Avatar choice is client presentation only: it is not persisted, not in signed
+  `speed`, `talkable`, `activity`, plus optional `needs` for utility NPCs), with no distance filtering. `avatar` selects the reference client's skinned
+  rig: `wren` (default), `gardener`, `merchant`, `dog`, `hen`, `cow` or `sheep`; any other value fails startup
+  (`world-host: npc "<id>" avatar must be one of wren, gardener, merchant, dog, hen, cow, sheep`). Avatar choice is client presentation only: it is not persisted, not in signed
   gameplay, and a client that lacks the named rig falls back to Wren, then sprout, then boxes. The reference client
-  additionally maps the five demo cast ids to HM-inspired rigs (guide→Wren, pip→Pip, bram→Bram, moss/tilly→Tilly) and
-  draws players with `farmer.glb` (sprout/box fallbacks); the host `avatar` values stay wren/gardener/merchant. They
+  additionally maps the demo ids to original rigs (guide→Wren, pip→Pip, bram→Bram, moss/tilly→Tilly, biscuit→dog,
+  nutmeg→hen, clover→cow, poppy→sheep) and draws players with `farmer.glb` (sprout/box fallbacks); the host
+  `avatar` values stay wren/gardener/merchant/dog/hen/cow/sheep. Animal rigs load only the guaranteed Idle/Walk clips
+  and fall back from a missing Run to Walk, or another missing state to Idle, rather than rejecting the rig. They
   never block players or
   write player state, are not part of the signed manifest `gameplay` descriptor and are not exported across portals;
   clients render and animate them from interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines,
@@ -213,7 +215,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `quests` add fetch quests accepted/completed through those choices and optional `trades` add barter offers; optional
   `needs` + `activities` replace fixed routes/schedules with needs-driven utility activity selection; see "Talking to
   NPCs", "Trading with NPCs" and "Needs-driven NPCs" below. The CLI defaults and
-  `examples/local.json` include five NPCs in plaza and garden: **Wren** (id `guide`, avatar `wren`; 90 s greeting/patrolling
+  `examples/local.json` include five villager NPCs in the Plaza and Garden, plus four animals in the Garden only:
+  **Wren** (id `guide`, avatar `wren`; 90 s greeting/patrolling
   schedule, three base lines and low-energy/turnip/patrolling rules), **Moss** (avatar `gardener`; stationary at
   `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
   `(11.5, 1.5)` with activity `trading`, base lines, turnip and tomato rules, 15 seed trades for the 15-crop roster (4–30 coins
@@ -225,7 +228,15 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   worlds) and **Tilly** (kind
   `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI: rests at `(2.5, 6.5)` for 8 s, strolls a three-point
   route for 12 s and tends at `(-4.5, 1.5)` for 10 s, repeating as needs change; one base talk line plus tending, resting
-  and strolling lines via `dialogueRules`).
+  and strolling lines via `dialogueRules`). The Garden then appends the original animals **Biscuit** (id `biscuit`,
+  kind `animal`, avatar `dog`, speed 1.2, talkable loop in the clear side yard west of the farmhouse at
+  `(-11,-16)/(-6,-16)/(-6,-12)/(-11,-12)`, six original action lines), **Nutmeg** (hen, speed 0.7, silent loop in front
+  of the coop), **Clover** (cow, speed 0.9, silent loop in front of the barn) and **Poppy** (sheep, speed 0.8, silent
+  loop in the east meadow). The silent three reject `talk` with `npc_no_dialogue` and gain no friendship points;
+  Biscuit uses only the existing NPC talk + friendship paths (no trades, quests, schedules or needs). The Plaza stays
+  human-only. `npc-avatars.test.ts` guards demo/example parity and checks that Biscuit's loop is more than
+  `NPC_TALK_RANGE` plus the plots' interaction range away from every crop plot, so pressing E near him cannot be
+  captured by plot focus.
 - `scene.props` are **decorative only**, rendered by the reference client from the original **HM-inspired packs**
   (`/world-assets/hm/{nature,buildings}/*.glb`: oak, pine, bush, flower-bush, flowers, grass-tall, rock, mushroom,
   reeds, lilypad, farmhouse, barn, chicken-coop, shipping-bin, windmill, village-store) plus the older Baku
@@ -788,8 +799,8 @@ the source manifest from trust, verifies the export
   `line` ≤280 chars; player `questSteps` counters validated integers 0..7, host-local, never exported), optional
   `requires { npcId, questId }` each ≤32 chars naming a quest on an NPC in the same world, acyclic dependency graph, each quest referenced
   by accept and complete choices, choice effects
-  mutually exclusive and naming an existing quest on that NPC); `avatar` must be `wren`, `gardener` or `merchant`
-  (default `wren`); all active routes are path-found and validated when the runtime is created.
+  mutually exclusive and naming an existing quest on that NPC); `avatar` must be `wren`, `gardener`, `merchant`,
+  `dog`, `hen`, `cow` or `sheep` (default `wren`); all active routes are path-found and validated when the runtime is created.
 - Scene props: at most 64 per world, supported assets `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence`, x/z within
   bounds, yaw finite radians, scale in `[0.25, 4]`. Scene is host-local `/worlds` data and never signed.
 - Garden energy: optional; `max`/`starting`/costs/regen finite within `[0, 10000]` and costs/starting/regen `≤ max`;
@@ -1457,8 +1468,8 @@ travel** panel set the target host to `http://127.0.0.1:4211`, choose **Find wor
 click **Travel**. The lab signs the auth proofs, export, consent and ticket flow for you.
 
 The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
-`test/federation.test.ts`; the host suite is 516 tests (507 protocol/host integration + 9 deterministic simulation), plus 112 genre tests in
-`pnpm --filter @creaton/game-mmorpg test`, 628 combined). It starts two CLI processes with temporary data dirs and verifies:
+`test/federation.test.ts`; the host suite is 518 tests (509 protocol/host integration + 9 deterministic simulation), plus 112 genre tests in
+`pnpm --filter @creaton/game-mmorpg test`, 630 combined). It starts two CLI processes with temporary data dirs and verifies:
 
 1. both hosts sign different manifests with the same ruleset hash;
 2. a player joins A's Plaza with a signed join proof, and A exports signed soft state with an export proof;
@@ -1507,7 +1518,7 @@ the real runtime with a seeded state-aware policy, real signed joins, network dr
 graceful and crash restarts, rejected saves and snapshot-corruption checks. It records an exact event log; replaying
 it reproduces the event order, command counters and canonical state hash. `test/sim.test.ts` covers determinism,
 replay, every season/crop/quest/cooking/shipping/tool path, fault recovery, corrupt snapshots, restart equivalence
-and concurrent duplicate delivery. Current counts: **516 host tests** (507 protocol/host integration + 9 simulation),
+and concurrent duplicate delivery. Current counts: **518 host tests** (509 protocol/host integration + 9 simulation),
 **112 genre tests**, **19 SDK tests**.
 
 ## Rotating manifests and keys (current v0 reality)

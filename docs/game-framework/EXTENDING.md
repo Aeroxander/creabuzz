@@ -177,8 +177,8 @@ console, mute/ban persistence or appeals workflow; those are product surfaces to
 ## 6. NPCs: scripts, Jev and LLMs
 
 The reference host now has a **route + schedule + contextual scripted-dialogue** NPC layer: each world's `npcs` config
-supplies an `avatar` rig hint (`wren`, `gardener`, `merchant`; the reference client maps its demo cast ids to the
-HM-inspired rigs guide→Wren, pip→Pip, bram→Bram, moss/tilly→Tilly and draws players with `farmer.glb`, falling back
+supplies an `avatar` rig hint (`wren`, `gardener`, `merchant`, `dog`, `hen`, `cow`, `sheep`; the reference client maps its demo cast ids to the
+original rigs guide→Wren, pip→Pip, bram→Bram, moss/tilly→Tilly, biscuit→dog, nutmeg→hen, clover→cow, poppy→sheep and draws players with `farmer.glb`, falling back
 to the hint for other NPCs), waypoints, speed, `loop`, optional `dialogue` lines,
 optional `dialogueRules` (activity/inventory/energy conditions selecting a line pool, first match else base), an
 optional `dialogueTree` (branching nodes/text/choices, not combined with line rules) and an optional contiguous

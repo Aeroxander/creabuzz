@@ -23,8 +23,8 @@ runtime/tick model (deterministic rollback for racing, high-rate simulated input
 | [`src/garden.ts`](src/garden.ts) | Optional garden `WorldFeatureModule` (claims, plots, crops, tilling, energy, seasons, calendar growth, shipping, cooking, pests, tools, weather watering) |
 | [`src/calendar.ts`](src/calendar.ts) | Pure shared-calendar helpers: date/weekday/year math, per-day deterministic weather, crop stage progress, calendar and environment views, shipping cutoff |
 | [`src/environment.ts`](src/environment.ts) | Day/night and weather clock helpers |
-| [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five NPCs, 15 seed trades, 15-crop daily farm calendar, HM-inspired farmstead/store/nature scenes, meadow-ready collision, environment) |
-| `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 516 integration tests live in `services/world-rooms/test` |
+| [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five villagers in both, plus four original farm animals in the Garden; 15 seed trades, 15-crop daily farm calendar, HM-inspired farmstead/store/nature scenes, meadow-ready collision, environment) |
+| `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 518 integration tests live in `services/world-rooms/test` |
 
 Two small worlds share the same protocol/client:
 
@@ -45,10 +45,12 @@ Worlds can also configure deterministic **host NPCs** (`npcs`: id/name/kind/rout
 cycle ≤86400 s and activity ≤64 chars). The runtime builds a 1 m A* grid over the collision layout, path-finds every
 active route/schedule leg at creation (any unreachable route rejects runtime creation), advances followers once per
 tick and sends every NPC in `world:interest.npcs` (`avatar`, `talkable`, `activity` included) to all observers. `avatar`
-selects the reference client's skinned villager rig (`wren` default, `gardener`, `merchant`; any other value fails
-startup); it is presentation only, never persisted or in signed gameplay. The client draws the demo cast with the
-HM-inspired character rigs (guide→Wren, pip→Pip, bram→Bram, moss/tilly→Tilly) and players with `farmer.glb`
-(sprout fallback), falling back to the host `avatar` hint for unknown NPC ids. Schedules are
+selects the reference client's skinned rig (`wren` default, `gardener`, `merchant`, `dog`, `hen`, `cow`, `sheep`; any
+other value fails startup); it is presentation only, never persisted or in signed gameplay. The client draws the demo cast
+with the original rigs (guide→Wren, pip→Pip, bram→Bram, moss/tilly→Tilly, biscuit→dog, nutmeg→hen, clover→cow,
+poppy→sheep) and players with `farmer.glb` (sprout fallback), falling back to the host `avatar` hint for unknown NPC
+ids. Animal rigs load only their guaranteed Idle/Walk clips and map a missing Run to Walk and other missing states to
+Idle. Schedules are
 fixed cycles keyed by the persisted world clock: the host selects the `[from,to)` segment for
 `elapsedSeconds % cycleSeconds`, resets to the segment's route start on a change (`nearestWalkable`), and reports the
 segment's `activity` (null when unscheduled); a one-point segment stands still. Base NPC, schedule and dialogue state is
@@ -715,9 +717,10 @@ energy (the restored crop then grew and harvested). Successful actions emit a ge
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol uses the
 reference client's `walk` intents (legacy absolute `move` is opt-in); host NPCs walk A* routes and can speak scripted
 lines through `talk`, while the client's solo farm/A* lab remains separate. New players start at the configured spawn (existing saved positions are
-kept). The CLI default demo worlds and `examples/local.json` include the four decorative pillars as boxes, five NPCs
-(`guide`, `moss`, `pip`, `bram`) including a looping `Guide` and quest-giver Bram, the day/night-weather environment and
-the hoe/watering-can/sickle tools (Bram's errand grants the Hoe).
+kept). The CLI default demo worlds and `examples/local.json` include the four decorative pillars as boxes, five villagers
+(`guide`, `moss`, `pip`, `bram`, `tilly`) including a looping `Guide` and quest-giver Bram, and four Garden-only animals
+(`biscuit` the talkable dog, plus silent `nutmeg` the hen, `clover` the cow and `poppy` the sheep); the day/night-weather
+environment and the hoe/watering-can/sickle tools (Bram's errand grants the Hoe).
 
 ## Run the composed demo host
 
@@ -782,16 +785,18 @@ equivalence and concurrent duplicate delivery. See
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test
 
-# host transport + genre integration (516 tests; 628 total with the genre layer)
+# host transport + genre integration (518 tests; 630 total with the genre layer)
 pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 ```
 
 The pure package test files moved here (`garden`, `calendar-farm`, `calendar-runtime`, `tool-upgrades`, `cooking`, `npc-dialogue-trees`,
-`npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 507 tests stay with the
+`npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 509 tests stay with the
 host because they drive a real in-process/Colyseus host or the example config. The 112 package tests are the original
 90 plus 12 shared-calendar, 3 tool-upgrade and 7 camp-cooking tests; the 9 friendship tests stay host-local too, so the
-combined suite is now 628.
+combined suite is now 630. The two animal tests cover avatar names/error text, demo/example value parity, Biscuit's
+talkable action lines and +2 friendship gain, the three silent loops, route starts/speeds and Biscuit's side-yard loop
+clearance from crop-plot interaction focus.
 
 Tests: 11 calendar-farm tests (dates/weekdays/weather/clock views, config and demo resolution, till/seed/stamina costs,
 watered-night growth, rain watering, season/winter clearing, regrow harvests, shipping cutoff and next-day payout,
@@ -938,4 +943,4 @@ baseline equality; connected-player detours with per-tick radius clearance and t
 non-avoidance; target/start-cell holds with speed 0 and recovery; inclusive radius boundary and radius changes; multiple
 players; connected-only rules (offline/record-less ignored, disconnect resumes); base/schedule/utility routes with timers
 and resets during holds; loop/multi-tick/large-dt resume; determinism; separation combination; interest shape/speed,
-no events, unchanged player state; 628 tests total across this package and the host integration suite).
+no events, unchanged player state; 630 tests total across this package and the host integration suite).

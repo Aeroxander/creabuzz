@@ -44,7 +44,7 @@ pnpm --filter @creaton/game-mmorpg check   # genre layer
 pnpm --filter @creaton/game-mmorpg test    # 112 tests
 pnpm --filter @creaton/game-world-sdk check && pnpm --filter @creaton/game-world-sdk test   # 19 SDK tests
 pnpm --filter @creaton/world-rooms check   # host transports
-pnpm --filter @creaton/world-rooms test    # 516 tests (507 host integration + 9 deterministic simulation)
+pnpm --filter @creaton/world-rooms test    # 518 tests (509 host integration + 9 deterministic simulation)
 pnpm --filter @creaton/world-rooms sim -- --seed 12 --out /tmp/world-sim.json
 pnpm --filter @creaton/world-rooms sim -- --replay /tmp/world-sim.json
 ```
@@ -52,8 +52,12 @@ pnpm --filter @creaton/world-rooms sim -- --replay /tmp/world-sim.json
 The previous 586-test `world-rooms` suite was split without losing coverage: the original 90 pure package tests moved
 to `packages/game-mmorpg/test`, while the 496 integration tests that need the host, example config, moderation or
 social code stay here. The shared-calendar slice adds 12 package tests, the tool-upgrade slice 3 more and the
-camp-cooking slice 7 more, the HM-inspired art/crop-roster slice a few more, the deterministic-simulation slice 9 and
-the friendship-hearts slice 9 more, so the current total is **628** (112 + 516; the 19 SDK tests are separate).
+camp-cooking slice 7 more, the HM-inspired art/crop-roster slice a few more, the deterministic-simulation slice 9,
+the friendship-hearts slice 9 more and the farm-animal slice 2 more, so the current total is **630** (112 + 518; the
+19 SDK tests are separate). The animal tests cover supported avatar names/error text, demo/example value parity, Biscuit's
+talkable action lines and +2 friendship gain, the three silent loop NPCs (`npc_no_dialogue`, no points), route starts/speeds
+and Biscuit's clear side-yard loop (guarded against plot-focus capture); the GLBs and live browser checks live in the
+root animal pass docs.
 
 ## Deterministic simulation (DST)
 

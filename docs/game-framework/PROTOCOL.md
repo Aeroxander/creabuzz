@@ -677,9 +677,10 @@ interface InterestPayload {
 ```
 
 `npcs` is a host-local extension for the reference world rooms (the kernel does not define NPCs); `speed` is the
-current follower speed and `0` when the actor is stopped. `avatar` is a host-config presentation hint (`wren`, `gardener` or `merchant` in the reference host) naming which
-villager rig the client should use; it is not gameplay state and clients fall back to Wren/sprout/boxes if that rig is
-unavailable. `talkable` is true when the NPC has base scripted dialogue, at least one contextual dialogue rule or a
+current follower speed and `0` when the actor is stopped. `avatar` is a host-config presentation hint (`wren`,
+`gardener`, `merchant`, `dog`, `hen`, `cow` or `sheep` in the reference host) naming which rig the client should use;
+it is not gameplay state and clients fall back to Wren/sprout/boxes if that rig is unavailable. Animal rigs load only
+Idle/Walk and map a missing Run to Walk. `talkable` is true when the NPC has base scripted dialogue, at least one contextual dialogue rule or a
 dialogue tree; clients should prompt only those actors, while the host re-checks dialogue, range and session state on the
 command. `activity`
 is the active schedule segment's label, the current utility-AI activity label, or `null` when the NPC has neither; a host

@@ -14,7 +14,7 @@ glassmorphism / retro arcade UI.
 | --- | --- | --- |
 | Cast | **Ultra-chibi pass** on all five original HM-inspired characters: body 0.84×, head/hair/headwear 1.2× about the neck; rig offsets, clips and validator recomputed. Heights 1.258–1.326 m; head-weighted geometry 51–67% of height. | [`scripts/world-assets/hm-characters/README.md`](../../scripts/world-assets/hm-characters/README.md), 15 regenerated previews and manifest; Khronos 0 errors/warnings; independent validator PASS. |
 | HUD | **“Parchment & Wood Storybook”** — cream parchment cards in chestnut frames, stitched borders, carved wooden almanac plaque, serif headings, honey/leaf/wood buttons, paper ledger rows, wooden touch controls. | `gameweb/src/features/lab/world/hm-theme.css`, 9 restyled components, `top`/`WorldHud` class hooks; 50 desktop / 44 mobile test ids, none missing; 0 console/page errors; mobile HUD 0 sub-44 px targets. |
-| Atmosphere + rain | **Hand-painted storybook atmosphere** — authored cumulus banks, sun/moon glow, light shafts, pollen/fireflies/stars, meadow-frond frame, paper grain; three-layer canvas rain with batched streaks, rain curtains, ground splashes/ripples and mist. Engine `Scene.ColorGrade`/`Bloom` sit underneath. | `world/painted-atmosphere.ts`, `world/rain-field.ts`, `world/atmosphere-palette.ts`, `world/AtmosphereOverlay.tsx`; 8 new unit tests; 149 tests total after the inventory/journal pass. |
+| Atmosphere + rain | **Hand-painted storybook atmosphere** — authored cumulus banks, sun/moon glow, light shafts, pollen/fireflies/stars, meadow-frond frame, paper grain; three-layer canvas rain with batched streaks, rain curtains, ground splashes/ripples and mist. Engine `Scene.ColorGrade`/`Bloom` sit underneath. | `world/painted-atmosphere.ts`, `world/rain-field.ts`, `world/atmosphere-palette.ts`, `world/AtmosphereOverlay.tsx`; 8 new unit tests; 150 tests total after the inventory/Journal/friendship/animal passes. |
 | Verdicts | Two independent pairwise judges (HUD A vs B, atmosphere A vs B), then the lead reviewed, merged and re-verified the winners. | `hud-verdict.md` and `atmos-verdict.md` (tournament artifacts under `/tmp/ghibli-tournament/judging/` at the time of writing). |
 
 Screenshots from the merged build (daytime, 1400×1000 and 390×844):
@@ -91,7 +91,7 @@ issues that only showed up in the real runtime.
 
 | Option | What it is | Decision |
 | --- | --- | --- |
-| **GhibliGenerator** | GPL-3.0 Blender addon (“Procedural Anime Assets”): grass/water/sand/ice/rock/road planes, rain plane, smoke/fire/flash, painted sky backgrounds. Its “emissive” props receive coloured scene light via a Translucent shader with an inverted-Z normal; the README notes it does not give banded/toon light. | **Reference only — do not vendor.** GPL-3.0 code/assets and a Blender addon do not fit an MIT-style web stack, and our rendering is One Game/WebGPU. The useful ideas were re-implemented originally: layered rain planes/canvas, painted sky bank, ground/meadow framing and a paper finish. |
+| **GhibliGenerator** | GPL-3.0 Blender addon (“Procedural Anime Assets”): grass/water/sand/ice/rock/road planes, rain plane, smoke/fire/flash, painted sky backgrounds. Its “emissive” props receive coloured scene light via a Translucent shader with an inverted-Z normal; the README notes it does not give banded/toon light. | **Reference only — do not vendor.** GPL-3.0 code/assets and a Blender addon do not fit an Apache-2.0 web stack, and our rendering is One Game/WebGPU. The useful ideas were re-implemented originally: layered rain planes/canvas, painted sky bank, ground/meadow framing and a paper finish. |
 | **TypeGPU / typegpu-kit** | MIT GPU toolkit on TypeGPU: lit scenes, Gaussian splats, post-processing, particles, text, glTF. It expects to own the WebGPU loop/canvas/targets. | **No new dependency.** `typegpu` is already a gameweb dependency and One Game exposes TypeGPU-native `Scene.ColorGrade`, `Bloom`, `Sky`, `Effect`, `Particles`, `material({ light })`, `sampleSceneColor`, etc. `typegpu-kit` would duplicate the loop. Use the engine hooks directly; keep a custom `Scene.effect` as a follow-up only if the native hooks become limiting. |
 | **Open-license asset packs** | Existing original HM packs + the integrated **Quaternius Stylized Nature MegaKit (CC0)**. Other CC0 sources: Quaternius, KayKit, Kenney, Poly Haven and ambientCG (textures). | **No blanket pack swap.** Keep the original chibi cast, crops and buildings. If more art is imported, use one consistent CC0 family with a manifest and credits; Poly Haven/ambientCG textures and hand-painted cards are the best next investment for the painted look. Avoid GPL, NC, mixed Sketchfab licenses and AI “Ghibli-style” assets. |
 
@@ -111,15 +111,31 @@ code, and none replaces the current Baku/One Game pipeline this pass; they are r
 `ChrisNonyminus/hmawl` is a *decompilation* of the GameCube game, not a 3D asset or tool library: no
 art/audio, no licence file, assembly and build tooling only. It informed the systems study in
 [HM_DIRECTION.md](HM_DIRECTION.md), but no code or assets from it (or from the Windows game) may be
-copied into this MIT-style project. If the goal is to match the original's Pocket/friend/animal
+copied into this Apache-2.0 project. If the goal is to match the original's Pocket/friend/animal
 layout, screenshots from a legitimately owned copy are the useful reference; extracted models,
 textures and story text are not.
+
+**Back to Nature decomp + HD pack (reference only).** The user then supplied a matching decompilation
+of *Harvest Moon: Back to Nature* (PSX, SLUS-01115) at
+[`dpchamps-vibe-city/back-to-nature-decomp`](https://github.com/dpchamps-vibe-city/back-to-nature-decomp)
+and a 19 MB DuckStation HD texture/sprite replacement pack for that release. The decomp has **no
+licence**; its 473 C files give useful animal-record and calendar patterns (affection, grazing,
+sickness, growth, product readiness; separate friendship and closeness counters), but no art, maps,
+message text or reusable code/data. The HD pack is equally reference-only and contains **no 3D
+geometry**: 272 upscaled texture pages, 102 named item icons, 107 hash-named menu glyphs, 338 player
+and 103 dog sprite frames, plus a DuckStation config. No meshes, skeletons, skins or animation clips
+exist in it, so "2.5D → 3D" means re-authoring original models, not converting or tracing the pack.
+The full findings — including item taxonomy, pose/state coverage, animal fields and a prioritised
+livestock/produce proposal — are in [BTN_REFERENCE.md](BTN_REFERENCE.md), with the delivered status
+in [HM_DIRECTION.md](HM_DIRECTION.md). Neither source may be imported, traced, sampled or shipped;
+the new animal cast was authored from scratch with a new palette and original names.
 
 ## Verification (merged build)
 
 - `one check`: 0 errors, 0 warnings.
-- `one test`: **149 pass, 0 fail**; `node scripts/test-unit.mjs`: 149 pass, 0 fail (125 existing + 8
-  atmosphere palette + 5 Pocket-inventory + 11 Journal tests). `one build`: success.
+- `one test`: **150 pass, 0 fail**; `node scripts/test-unit.mjs`: 150 pass, 0 fail (125 existing + 8
+  atmosphere palette + 5 Pocket-inventory + 12 Journal tests, after the animal pass; current gates are in
+  [HM_DIRECTION.md](HM_DIRECTION.md)). `one build`: success.
 - Live on an isolated host at afternoon (`hour ≈ 14.9`) in rain and clear:
   - desktop 1400×1000: **60.3 fps** rain / **60.2 fps** clear, 337 draws, 456 instances;
   - mobile 390×844: **31.1 fps** rain / **30.2 fps** clear (low-power tier);

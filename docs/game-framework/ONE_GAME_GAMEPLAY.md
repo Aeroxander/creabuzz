@@ -530,15 +530,20 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   persisted world clock, and sends every observer `world:interest.npcs` (`id`, `name`, `kind`, `avatar`, `x`, `z`, `yaw`,
   current `speed`, `talkable`, `activity`). On a segment change the host resets the NPC to that segment's start; an
   active one-point segment stands still. `/lab/world` preloads the five original HM-inspired character GLBs
-  (`farmer.glb`, `wren.glb`, `pip.glb`, `bram.glb`, `tilly.glb`) and renders each host NPC with its demo-cast rig
-  when the id is known (`guide`→Wren, `pip`→Pip, `bram`→Bram, `moss`/`tilly`→Tilly), otherwise the host `avatar` hint
-  (`wren` default, `gardener`→Tilly, `merchant`→Pip; fallback chain: cast rig → hinted rig → Wren → farmer → box).
+  (`farmer.glb`, `wren.glb`, `pip.glb`, `bram.glb`, `tilly.glb`) and the four original animal GLBs
+  (`animals/dog.glb`, `hen.glb`, `cow.glb`, `sheep.glb`), and renders each host NPC with its demo-cast rig when the
+  id is known (`guide`→Wren, `pip`→Pip, `bram`→Bram, `moss`/`tilly`→Tilly, `biscuit`→dog, `nutmeg`→hen,
+  `clover`→cow, `poppy`→sheep), otherwise the host `avatar` hint (`wren` default, `gardener`→Tilly,
+  `merchant`→Pip, `dog`/`hen`/`cow`/`sheep`→their own rig; fallback chain: cast rig → hinted rig → Wren → farmer → box).
+  Animal rigs request only the guaranteed `Idle`/`Walk` clips; a missing `Run` plays `Walk` and any other missing
+  state plays `Idle`, so they never fail the whole avatar load and fall back to a villager.
   Players use `farmer.glb` with `sprout.glb` and box fallbacks. The debug hook reports `npcAvatars`
-  (`bram`, `pip`, `tilly`, `wren`), each NPC's host `avatar` and the `rig` actually drawn. The client interpolates
+  (`bram`, `cow`, `dog`, `hen`, `pip`, `sheep`, `tilly`, `wren`), each NPC's host `avatar` and the `rig` actually drawn. The client interpolates
   their transforms, animates from the host-reported speed (`Walk` when moving, `Idle`
   when stopped) and lists them with their
   current `activity` under **Host NPCs** in the Players panel (`world-lab-npcs`, e.g. `Guide guide · greeting`). A
-  Garden plot in range keeps priority; otherwise the client
+  Garden plot in range keeps priority (Biscuit's side-yard loop is kept clear of plot focus, guarded by the host
+  tests); otherwise the client
   uses the shared `findNearestTalkableNpc`/`NPC_TALK_RANGE` (2.5 m) helper to prompt `E — Talk to <name>` for the
   nearest talkable NPC, skipping silent walkers. Pressing E sends host-local `talk { npcId }`; the host re-checks the
   actor's authoritative distance, dialogue presence, mute state and a 250 ms per-session cooldown. Success returns the
@@ -651,7 +656,11 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   rain/heat/night via weather/time modifiers, liking an audience within 4 m of the tend patch and being shy about
   resting within 5 m of the rest spot via player-presence modifiers, one talk line). Routes, collision, schedules and
   dialogue are host config; NPCs do not block players, only utility need values are persisted (`WorldSave.npcNeeds`) and
-  none of them are in the signed manifest.
+  none of them are in the signed manifest. The Garden additionally has four original animals made with the same
+  NPC mechanics: **Biscuit** the dog (talkable; six action lines; his first talk per host day adds real friendship
+  points; side-yard loop clear of crop plots), and silent ambient **Nutmeg** (hen, coop), **Clover** (cow, barn) and
+  **Poppy** (sheep, meadow). They have no trades, quests or utility needs; the three silent animals reject talk with
+  `npc_no_dialogue` and stay at 0/5 hearts. The Plaza stays human-only.
 - **Scene composition:** host `/worlds` may advertise decorative `scene.props` (validated assets in the shared
   `SCENE_ASSET_FILES` table in `@creaton/game-play`: the original HM-inspired keys `hm-oak`, `hm-pine`, `hm-bush`,
   `hm-flower-bush`, `hm-flowers`, `hm-grass`, `hm-rock`, `hm-mushroom`, `hm-reeds`, `hm-lilypad`, `hm-farmhouse`,
@@ -1149,6 +1158,19 @@ points from the first talk per NPC per host day, trades and real quest completio
 demo finds Wren (id `guide`), and the live demo host was restarted with the new config while preserving the
 `Traveler ee4734` save. Full reference study, status and roadmap: [HM_DIRECTION.md](HM_DIRECTION.md).
 
+**Round-three original 3D farm animals (2026-12-29 follow-up).** The user supplied the Back to Nature decomp and
+`HM_BTN_HD_PACK.zip` as references; both are reference-only (the HD pack is 2.5D textures/sprites with no meshes or
+licence, and the decomp has no licence or art data). Four **original** skinned 3D animals were authored from scratch:
+**Biscuit** the honey/cream dog (Idle/Walk/Run), **Nutmeg** the buff speckled hen, **Clover** the cream-and-chocolate
+cow and **Poppy** the fluffy cream sheep (Idle/Walk). They are 0.48–1.33 m tall, 5.7–6.3k tris, 2.54 MB total, and
+pass Khronos glTF-Validator with 0 errors/warnings/infos; 8 previews are under
+`gameweb/public/world-assets/hm/previews/animals/`. Garden gains them as host NPCs (Biscuit talkable, the other three
+silent); Nearby lists nine neighbours and the Journal adds a **Companions** card for Biscuit with host-sent hearts.
+The real-browser pass caught the old front-yard loop competing with plot focus; Biscuit moved to the clear side yard
+and a host-test geometry guard now prevents regression. No livestock care/collect mechanic was added this pass.
+The reference brief is [BTN_REFERENCE.md](BTN_REFERENCE.md); the pass status and next livestock loop are in
+[HM_DIRECTION.md](HM_DIRECTION.md).
+
 ## Verified evidence
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
@@ -1284,13 +1306,14 @@ Idle).
   eight curated Quaternius Stylized Nature MegaKit models (oak-tree, pine-tree, bush, flower-bush, flowers, grass, rock,
   mushroom; 8 GLBs / 14,783 tris / 20,809 verts / 1,500,392 bytes / 12 embedded 512px base-colour textures / 9
   previews; gltf-transform 4.5.1 + Baku previews; own validator/manifest; Khronos glTF-Validator 0 errors/warnings,
-  2 non-power-of-two texture infos). The **HM-inspired original packs** add 42 GLBs / 129,601 tris / 10.4 MB / 66
+  2 non-power-of-two texture infos). The **HM-inspired original packs** add 46 GLBs / 153,257 tris / 12.9 MB / 74
   previews: 19 five-stage crop atlases (15 crops + 4 flowers), 12 nature props (incl. instanced grass tufts), 6
   buildings (farmhouse, barn, coop, shipping bin, windmill, village store), 5 rigged characters (farmer, Wren, Pip,
-  Bram, Tilly) and the meadow ground texture. Combined with the earlier packs: **66 GLBs / 171,926 tris / 98
-  previews**. `/lab/world` now preloads the farmer and four villager rigs, renders crops from the HM stage atlases,
+  Bram, Tilly), 4 rigged farm animals (Biscuit the dog, Nutmeg the hen, Clover the cow, Poppy the sheep) and the
+  meadow ground texture. Combined with the earlier packs: **70 GLBs / 195,582 tris / 106 previews**. `/lab/world` now
+  preloads the farmer, four villager rigs and four animal rigs, renders crops from the HM stage atlases,
   and composes the HM farmstead/store + nature props via host `scene` props (58 Garden / 54 Plaza props; 11/7 boxes
-  and 14 circles per demo world) over a four-batch instanced meadow. Still missing: animals, interior/food packs, more
+  and 14 circles per demo world) over a four-batch instanced meadow. Still missing: interior/food packs, more
   villager expressions/tool clips, LODs, KTX2/normal-map pipeline, asset-derived colliders, asset-size/LOD budgets
   and physical-device coverage; visual sign-off is a human task.
 
@@ -1315,8 +1338,9 @@ Idle).
    persistence is browser-verified with auto-reconnect, and seasonal growth/yield rules, a day/night-weather cycle with
    energy-regen, planting-time growth and rain auto-watering effects plus a forecast, and quest-unlocked stat tools are
    in place.
-6. **Content pipeline.** Extend the asset pipelines: more villager outfits/clips, animals and interior/food sets; the
-   Quaternius nature pack is converted and the original HM-inspired crop, nature, building and character packs are in
+6. **Content pipeline.** Extend the asset pipelines: more villager outfits/clips, animal care/tool clips and interior/food
+   sets; the Quaternius nature pack is converted and the original HM-inspired crop, nature, building, character and
+   farm-animal packs are in
    place; add LODs, KTX2/normal-map and asset-derived collider tooling, asset budgets and physical-device coverage;
    visual approval needs a human.
 
@@ -1332,13 +1356,13 @@ pnpm --filter @creaton/game-world-sdk test     # 19 tests (SDK units incl. cache
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test        # 112 genre tests (config/runtime/garden/calendar/tool upgrades/camp cooking/NPC rules)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 516 host tests (507 integration + 9 deterministic simulation; 628 combined with game-mmorpg)
+pnpm --filter @creaton/world-rooms test        # 518 host tests (509 integration + 9 deterministic simulation; 630 combined with game-mmorpg)
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 149 tests, including 55 gameplay + 12 world-lighting + 8 atmosphere palette + 5 Pocket-inventory + 11 Journal + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper + 3 crop-visual helper + 4 meadow helper tests
-node scripts/test-unit.mjs     # the same 149 pure tests without the One binary (Node 24 + tsx + test-support shims)
+~/.local/bin/one test          # 150 tests, including 55 gameplay + 12 world-lighting + 8 atmosphere palette + 5 Pocket-inventory + 12 Journal + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper + 3 crop-visual helper + 4 meadow helper tests
+node scripts/test-unit.mjs     # the same 150 pure tests without the One binary (Node 24 + tsx + test-support shims)
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser
