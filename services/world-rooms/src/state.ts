@@ -1,7 +1,7 @@
 import type { JsonValue } from "@creaton/game-framework";
 import type { ClaimStore } from "@creaton/game-claims";
 import type { SoftState, TransferLedgerSnapshot } from "@creaton/game-world-sdk";
-import { MAX_PLAYER_TOOLS, MAX_TOOL_ID_LENGTH, type WorldKind } from "./config.js";
+import { MAX_NPC_NEED_VALUE, MAX_PLAYER_TOOLS, MAX_TOOL_ID_LENGTH, type WorldKind } from "./config.js";
 
 /**
  * Snapshot format. Version 2 stores Garden claims as a `ClaimStore` from
@@ -84,6 +84,15 @@ export interface WorldSave {
   claims: ClaimStore;
   crops: Record<string, CropRecord>;
   ledger: TransferLedgerSnapshot;
+  /**
+   * Current utility-AI need values, keyed by NPC id then need id, as raw
+   * (unrounded) numbers. Host-local simulation state; absent on old saves and
+   * on worlds without utility NPCs so their save shape stays unchanged. Never
+   * part of portable soft state, exports/imports, manifests, `/worlds` or
+   * portal payloads. Active activity, remaining timer and pose are deliberately
+   * not persisted; a restart re-derives them from these values.
+   */
+  npcNeeds?: Record<string, Record<string, number>>;
 }
 
 export function emptyWorldSave(worldId: string, shardId: string, kind: WorldKind, rulesetHash: string, seed: string, tickRateHz: number): WorldSave {
@@ -218,6 +227,27 @@ export function validateWorldSave(value: unknown): value is WorldSave {
     (!Array.isArray(value.ledger.usedAuthProofs) || value.ledger.usedAuthProofs.some((id) => typeof id !== "string"))
   ) {
     return false;
+  }
+  // Utility-AI need values are host-local and optional so old saves and worlds
+  // without utility NPCs keep their exact shape. When present, the map must be
+  // a plain npcId -> needId -> finite value map bounded by the configured need
+  // maximum; empty maps are valid.
+  if (value.npcNeeds !== undefined) {
+    if (!isPlainObject(value.npcNeeds)) return false;
+    for (const [npcId, npcNeeds] of Object.entries(value.npcNeeds)) {
+      if (!isNonEmptyString(npcId) || !isPlainObject(npcNeeds)) return false;
+      for (const [needId, needValue] of Object.entries(npcNeeds)) {
+        if (!isNonEmptyString(needId)) return false;
+        if (
+          typeof needValue !== "number" ||
+          !Number.isFinite(needValue) ||
+          needValue < 0 ||
+          needValue > MAX_NPC_NEED_VALUE
+        ) {
+          return false;
+        }
+      }
+    }
   }
   for (const player of Object.values(value.players)) {
     if (!isRecord(player)) return false;

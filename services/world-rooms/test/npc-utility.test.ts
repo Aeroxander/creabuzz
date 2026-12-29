@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
   createPlayerSessionProofEvent,
+  createPortalTicket,
   serverKeypairFromHex,
   type CommandEnvelope,
   type JsonValue,
@@ -57,6 +58,7 @@ import {
   type SessionTransport,
 } from "../src/runtime.js";
 import { createWorldHost } from "../src/server.js";
+import { emptyWorldSave, validateWorldSave } from "../src/state.js";
 
 const HOST_KEYS = serverKeypairFromHex("44".repeat(32));
 const PLAYER_A_KEYS = serverKeypairFromHex("11".repeat(32));
@@ -1513,7 +1515,7 @@ test("two observers receive identical utility activity labels and poses on every
   }
 });
 
-test("restart resets needs and re-picks the initial activity while persisted world state and save stay unchanged", async () => {
+test("restart restores persisted need values and re-picks the initial activity from them while pose and timers stay ephemeral", async () => {
   const world = utilityWorld({}, {
     needs: [
       { id: "rest", start: 30, max: 100, growthPerSecond: 0, weight: 1 },
@@ -1521,7 +1523,17 @@ test("restart resets needs and re-picks the initial activity while persisted wor
     ],
     activities: [
       { id: "rest", activity: "resting", route: [{ x: 0.5, z: 0.5 }], utility: 0, satisfies: "rest", relief: 30, durationSeconds: 2 },
-      { id: "work", activity: "working", route: [{ x: 4.5, z: 0.5 }], utility: 20, satisfies: "work", durationSeconds: 5 },
+      {
+        id: "work",
+        activity: "working",
+        route: [
+          { x: 4.5, z: 0.5 },
+          { x: 8.5, z: 0.5 },
+        ],
+        utility: 20,
+        satisfies: "work",
+        durationSeconds: 5,
+      },
     ],
   });
   const { runtime, dataDir, clock } = await makeRuntime("restart", world);
@@ -1530,19 +1542,30 @@ test("restart resets needs and re-picks the initial activity while persisted wor
     const a = new MockTransport();
     await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
     assert.equal(a.latestInterest().npcs[0]!.activity, "resting", "initial rest 30 beats work 20");
+    assert.deepEqual(runtime.state.npcNeeds, { guide: { rest: 30, work: 0 } }, "creation syncs configured starts");
+    assert.deepEqual(
+      a.latestInterest().npcs[0]!.needs,
+      [
+        { id: "rest", value: 30, max: 100 },
+        { id: "work", value: 0, max: 100 },
+      ],
+      "initial interest exposes current needs in config order",
+    );
 
     // At 2s the rest relief drops rest to 0, so the next choice is working.
     runtime.tick(1000);
     runtime.tick(1000);
     assert.equal(a.latestInterest().npcs[0]!.activity, "working");
+    assert.deepEqual(runtime.state.npcNeeds, { guide: { rest: 0, work: 0 } }, "relief is mirrored into the save");
     runtime.tick(1000);
     assert.equal(a.latestInterest().npcs[0]!.activity, "working");
+    assert.ok(closeTo(a.latestInterest().npcs[0]!.x, 6.5), "the pre-restart pose is not the route start");
 
     const persistedPlayers = JSON.parse(JSON.stringify(runtime.state.players));
     savedPlayers = persistedPlayers;
     await runtime.flush();
     const savedRaw = await readFile(path.join(dataDir, "worlds", "plaza.json"), "utf8");
-    assert.equal(savedRaw.includes('"needs"'), false, "needs are never persisted");
+    assert.deepEqual(JSON.parse(savedRaw).npcNeeds, { guide: { rest: 0, work: 0 } }, "save carries only the need values");
     assert.equal(savedRaw.includes('"activities"'), false, "activities are never persisted");
     assert.equal(savedRaw.includes("resting"), false, "activity labels are never persisted");
     assert.equal(savedRaw.includes("working"), false, "activity labels are never persisted");
@@ -1551,8 +1574,10 @@ test("restart resets needs and re-picks the initial activity while persisted wor
     await runtime.dispose();
   }
 
-  // A new runtime (restart) is a fresh ephemeral simulation: start values are
-  // restored and the initial choice is resting again, not the pre-restart work.
+  // A new runtime (restart) restores rest 0 and work 0. A fresh run would use
+  // the configured starts (rest 30 > work 20) and pick resting, but the restored
+  // values pick working (20 > 0). The active activity, its remaining timer and
+  // the NPC's pose are re-derived, not persisted.
   const restarted = await openRuntime(dataDir, world, clock);
   try {
     assert.deepEqual(
@@ -1560,14 +1585,509 @@ test("restart resets needs and re-picks the initial activity while persisted wor
       savedPlayers,
       "persisted player state is unchanged by reopening",
     );
+    assert.deepEqual(restarted.state.npcNeeds, { guide: { rest: 0, work: 0 } }, "reopening syncs restored values");
     const b = new MockTransport();
     await join(restarted, "sA-restarted", b, PLAYER_A_KEYS, clock, "Ada");
-    const view = b.latestInterest().npcs[0]!;
-    assert.equal(view.activity, "resting", "needs reset to start on restart");
-    assert.deepEqual({ x: view.x, z: view.z, speed: view.speed }, { x: 0.5, z: 0.5, speed: 0 });
+    const view = () => b.latestInterest().npcs[0]!;
+    assert.equal(view().activity, "working", "restored needs select working although fresh starts would rest");
+    assert.deepEqual(
+      view().needs,
+      [
+        { id: "rest", value: 0, max: 100 },
+        { id: "work", value: 0, max: 100 },
+      ],
+      "interest exposes the restored values",
+    );
+    assert.deepEqual(
+      { x: view().x, z: view().z, speed: view().speed },
+      { x: 4.5, z: 0.5, speed: 2 },
+      "the re-chosen activity starts at its route start, not the saved pose",
+    );
+
+    // Full duration: the route is 4 units long at speed 2, so it reaches the end
+    // at 2s and waits there through 4s. A leftover timer would have re-entered
+    // the route earlier. At 5s the boundary re-picks working and resets the route.
+    for (let tick = 0; tick < 3; tick += 1) restarted.tick(1000);
+    assert.deepEqual(
+      { x: view().x, z: view().z, speed: view().speed, activity: view().activity },
+      { x: 8.5, z: 0.5, speed: 0, activity: "working" },
+      "the restored activity gets a full duration and no leftover timer time",
+    );
+    restarted.tick(1000);
+    assert.deepEqual(
+      { x: view().x, z: view().z, speed: view().speed, activity: view().activity },
+      { x: 8.5, z: 0.5, speed: 0, activity: "working" },
+      "still inside the full 5s duration at 4s",
+    );
+    restarted.tick(1000);
+    assert.deepEqual(
+      { x: view().x, z: view().z, speed: view().speed, activity: view().activity },
+      { x: 4.5, z: 0.5, speed: 2, activity: "working" },
+      "the 5s boundary restarts the re-chosen activity at its route beginning",
+    );
   } finally {
     await restarted.dispose();
     await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("validateWorldSave accepts optional utility need values and rejects malformed maps", () => {
+  const state = emptyWorldSave("plaza", "main", "plaza", "r".repeat(64), "seed", 10);
+  assert.equal(validateWorldSave(state), true, "old saves without npcNeeds still load");
+  assert.equal(Object.hasOwn(state, "npcNeeds"), false, "emptyWorldSave has no npcNeeds key");
+
+  for (const [label, npcNeeds] of [
+    ["empty map", {}],
+    ["empty npc map", { guide: {} }],
+    ["zero", { guide: { work: 0 } }],
+    ["raw fractional", { guide: { work: 0.125 } }],
+    ["upper bound", { guide: { work: 10000 } }],
+    ["several npcs and needs", { guide: { work: 3, rest: 99.5 }, helper: { work: 10000 } }],
+  ] as const) {
+    const candidate = structuredClone(state);
+    (candidate as { npcNeeds?: unknown }).npcNeeds = npcNeeds;
+    assert.equal(validateWorldSave(candidate), true, label);
+    assert.equal(validateWorldSave(JSON.parse(JSON.stringify(candidate))), true, `${label} after JSON round-trip`);
+  }
+
+  const invalid: Array<[string, unknown]> = [
+    ["string", "needs"],
+    ["array", []],
+    ["null", null],
+    ["number", 3],
+    ["npc array", { guide: [] }],
+    ["npc null", { guide: null }],
+    ["npc string", { guide: "work" }],
+    ["npc number", { guide: 4 }],
+    ["empty npc id", { "": { work: 1 } }],
+    ["whitespace npc id", { "   ": { work: 1 } }],
+    ["empty need id", { guide: { "": 1 } }],
+    ["whitespace need id", { guide: { "   ": 1 } }],
+    ["nested array", { guide: { work: [1] } }],
+    ["nested object", { guide: { work: { value: 1 } } }],
+    ["string value", { guide: { work: "1" } }],
+    ["null value", { guide: { work: null } }],
+    ["boolean value", { guide: { work: true } }],
+    ["negative", { guide: { work: -0.001 } }],
+    ["above max", { guide: { work: 10000.001 } }],
+    ["NaN", { guide: { work: Number.NaN } }],
+    ["Infinity", { guide: { work: Number.POSITIVE_INFINITY } }],
+  ];
+  for (const [label, npcNeeds] of invalid) {
+    const candidate = structuredClone(state);
+    (candidate as { npcNeeds?: unknown }).npcNeeds = npcNeeds;
+    assert.equal(validateWorldSave(candidate), false, label);
+  }
+});
+
+test("worlds without utility NPCs never write npcNeeds and round-trip their old save shape", async () => {
+  const baseWorld: WorldDefinition = {
+    worldId: "plaza",
+    name: "Plaza",
+    kind: "plaza",
+    playerCapacity: 8,
+    spawn: { x: 0.5, z: 0.5 },
+    npcs: [
+      { id: "guide", name: "Guide", kind: "guide", route: [{ x: 0.5, z: 0.5 }], dialogue: ["Hello."] },
+    ],
+  };
+  const { runtime, dataDir, clock } = await makeRuntime("no-utility-save", baseWorld);
+  let firstKeys: string[] = [];
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    runtime.tick(1000);
+    runtime.tick(1000);
+    await runtime.flush();
+    assert.equal(runtime.state.npcNeeds, undefined);
+    const raw = await readFile(path.join(dataDir, "worlds", "plaza.json"), "utf8");
+    const saved = JSON.parse(raw);
+    firstKeys = Object.keys(saved);
+    assert.equal(Object.hasOwn(saved, "npcNeeds"), false, "no npcNeeds key for non-utility worlds");
+    assert.equal(raw.includes("npcNeeds"), false);
+    assert.equal(validateWorldSave(saved), true);
+  } finally {
+    await runtime.dispose();
+  }
+
+  const restarted = await openRuntime(dataDir, baseWorld, clock);
+  try {
+    const b = new MockTransport();
+    await join(restarted, "sA-restarted", b, PLAYER_A_KEYS, clock, "Ada");
+    restarted.tick(1000);
+    await restarted.flush();
+    assert.equal(restarted.state.npcNeeds, undefined);
+    const after = JSON.parse(await readFile(path.join(dataDir, "worlds", "plaza.json"), "utf8"));
+    assert.equal(Object.hasOwn(after, "npcNeeds"), false, "reopening adds no npcNeeds key");
+    assert.deepEqual(Object.keys(after), firstKeys, "the saved shape is unchanged by a round-trip");
+    assert.equal(validateWorldSave(after), true);
+  } finally {
+    await restarted.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("config removing every utility NPC drops a stale saved npcNeeds key on open", async () => {
+  const utility = utilityWorld({}, {
+    needs: [{ id: "work", start: 12, growthPerSecond: 0, weight: 1 }],
+    activities: [{ id: "idle", activity: "idling", route: [{ x: 2.5, z: 0.5 }], durationSeconds: 100 }],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("removed-all-utility", utility);
+  try {
+    runtime.tick(1000);
+    await runtime.flush();
+    assert.deepEqual(runtime.state.npcNeeds, { guide: { work: 12 } });
+  } finally {
+    await runtime.dispose();
+  }
+
+  const baseWorld: WorldDefinition = {
+    worldId: "plaza",
+    name: "Plaza",
+    kind: "plaza",
+    playerCapacity: 8,
+    spawn: { x: 0.5, z: 0.5 },
+    npcs: [{ id: "guide", name: "Guide", kind: "guide", route: [{ x: 0.5, z: 0.5 }] }],
+  };
+  const restarted = await openRuntime(dataDir, baseWorld, clock);
+  try {
+    assert.equal(restarted.state.npcNeeds, undefined, "stale utility needs are deleted");
+    await restarted.flush();
+    const after = JSON.parse(await readFile(path.join(dataDir, "worlds", "plaza.json"), "utf8"));
+    assert.equal(Object.hasOwn(after, "npcNeeds"), false);
+    assert.equal(validateWorldSave(after), true);
+  } finally {
+    await restarted.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("restored needs clamp to a lowered max, new need ids use start, and unknown or removed ids drop out", async () => {
+  const clock = makeClock();
+  const originalWorld = utilityWorld({}, {
+    needs: [
+      { id: "work", start: 90, max: 100, growthPerSecond: 0, weight: 1 },
+      { id: "old", start: 5, max: 100, growthPerSecond: 0, weight: 1 },
+    ],
+    activities: [{ id: "idle", activity: "idling", route: [{ x: 2.5, z: 0.5 }], durationSeconds: 100 }],
+  });
+  const { runtime, dataDir } = await makeRuntime("restore-clamp", originalWorld, clock);
+  try {
+    runtime.tick(1000);
+    await runtime.flush();
+    assert.deepEqual(runtime.state.npcNeeds, { guide: { work: 90, old: 5 } });
+  } finally {
+    await runtime.dispose();
+  }
+
+  // Inject an unknown NPC and need to model ids no longer present in config.
+  const savePath = path.join(dataDir, "worlds", "plaza.json");
+  const saved = JSON.parse(await readFile(savePath, "utf8"));
+  saved.npcNeeds.phantom = { work: 42 };
+  saved.npcNeeds.guide.legacy = 7;
+  await writeFile(savePath, JSON.stringify(saved));
+
+  const changedWorld = utilityWorld({}, {
+    needs: [
+      { id: "work", start: 10, max: 50, growthPerSecond: 0, weight: 1 },
+      { id: "fresh", start: 7, max: 100, growthPerSecond: 0, weight: 1 },
+    ],
+    activities: [{ id: "idle", activity: "idling", route: [{ x: 2.5, z: 0.5 }], durationSeconds: 100 }],
+  });
+  const restarted = await openRuntime(dataDir, changedWorld, clock);
+  try {
+    assert.deepEqual(
+      restarted.state.npcNeeds,
+      { guide: { work: 50, fresh: 7 } },
+      "saved 90 clamps to the lowered max 50; fresh uses start 7; old, legacy and phantom are ignored",
+    );
+    const b = new MockTransport();
+    await join(restarted, "sA-restarted", b, PLAYER_A_KEYS, clock, "Ada");
+    assert.equal(b.latestInterest().npcs.length, 1, "unknown saved NPC ids never appear in interest");
+    assert.deepEqual(
+      b.latestInterest().npcs[0]!.needs,
+      [
+        { id: "work", value: 50, max: 50 },
+        { id: "fresh", value: 7, max: 100 },
+      ],
+    );
+    restarted.tick(1000);
+    await restarted.flush();
+    const after = JSON.parse(await readFile(savePath, "utf8"));
+    assert.deepEqual(after.npcNeeds, { guide: { work: 50, fresh: 7 } });
+    assert.equal(Object.hasOwn(after.npcNeeds, "phantom"), false);
+    assert.equal(Object.hasOwn(after.npcNeeds.guide, "old"), false);
+    assert.equal(Object.hasOwn(after.npcNeeds.guide, "legacy"), false);
+    assert.equal(validateWorldSave(after), true);
+  } finally {
+    await restarted.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("config removing one utility NPC drops that NPC's saved need entry", async () => {
+  const both = utilityWorld({
+    npcs: [
+      npcFrom({
+        needs: [{ id: "work", start: 12, growthPerSecond: 0, weight: 1 }],
+      }),
+      npcFrom({
+        id: "helper",
+        name: "Helper",
+        needs: [{ id: "rest", start: 4, growthPerSecond: 0, weight: 1 }],
+        activities: [{ id: "idle", activity: "idling", route: [{ x: 6.5, z: 0.5 }], durationSeconds: 100 }],
+      }),
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("removed-utility-npc", both);
+  try {
+    runtime.tick(1000);
+    await runtime.flush();
+    assert.deepEqual(runtime.state.npcNeeds, { guide: { work: 12 }, helper: { rest: 4 } });
+  } finally {
+    await runtime.dispose();
+  }
+
+  const onlyGuide = utilityWorld({
+    npcs: [npcFrom({ needs: [{ id: "work", start: 12, growthPerSecond: 0, weight: 1 }] })],
+  });
+  const restarted = await openRuntime(dataDir, onlyGuide, clock);
+  try {
+    assert.deepEqual(restarted.state.npcNeeds, { guide: { work: 12 } }, "helper's entry disappears");
+    await restarted.flush();
+    const after = JSON.parse(await readFile(path.join(dataDir, "worlds", "plaza.json"), "utf8"));
+    assert.deepEqual(after.npcNeeds, { guide: { work: 12 } });
+    assert.equal(validateWorldSave(after), true);
+  } finally {
+    await restarted.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("an old save without npcNeeds starts from the configured starts", async () => {
+  const world = utilityWorld({}, {
+    needs: [
+      { id: "work", start: 0, growthPerSecond: 10, weight: 1 },
+      { id: "rest", start: 30, growthPerSecond: 0, weight: 1 },
+    ],
+    activities: [
+      {
+        id: "rest",
+        activity: "resting",
+        route: [{ x: 0.5, z: 0.5 }],
+        utility: 0,
+        satisfies: "rest",
+        relief: 30,
+        durationSeconds: 1,
+      },
+      { id: "idle", activity: "idling", route: [{ x: 2.5, z: 0.5 }], utility: 5, satisfies: "work", durationSeconds: 100 },
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("old-save-no-needs", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    runtime.tick(1000);
+    assert.equal(a.latestInterest().npcs[0]!.activity, "idling", "the run changes the needs before saving");
+    await runtime.flush();
+  } finally {
+    await runtime.dispose();
+  }
+
+  // Strip npcNeeds to model a save written before utility need persistence.
+  const savePath = path.join(dataDir, "worlds", "plaza.json");
+  const saved = JSON.parse(await readFile(savePath, "utf8"));
+  delete saved.npcNeeds;
+  assert.equal(validateWorldSave(saved), true);
+  await writeFile(savePath, JSON.stringify(saved));
+
+  const restarted = await openRuntime(dataDir, world, clock);
+  try {
+    assert.deepEqual(
+      restarted.state.npcNeeds,
+      { guide: { work: 0, rest: 30 } },
+      "first run after an old save uses the configured starts",
+    );
+    const b = new MockTransport();
+    await join(restarted, "sA-restarted", b, PLAYER_A_KEYS, clock, "Ada");
+    const view = b.latestInterest().npcs[0]!;
+    assert.equal(view.activity, "resting", "configured rest 30 beats idle 5, as on a fresh world");
+    assert.deepEqual(view.needs, [
+      { id: "work", value: 0, max: 100 },
+      { id: "rest", value: 30, max: 100 },
+    ]);
+    assert.deepEqual({ x: view.x, z: view.z }, { x: 0.5, z: 0.5 });
+  } finally {
+    await restarted.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("interest exposes fresh read-only needs only for utility NPCs, in config order and post-tick", async () => {
+  const world = utilityWorld({
+    npcs: [
+      { id: "walker", name: "Walker", kind: "walker", route: [{ x: 0.5, z: 0.5 }], speed: 2, loop: false },
+      {
+        id: "scheduled",
+        name: "Scheduled",
+        kind: "worker",
+        route: [{ x: 0.5, z: 0.5 }],
+        speed: 2,
+        loop: false,
+        schedule: [{ from: 0, to: 5, activity: "first", route: [{ x: -6.5, z: 0.5 }] }],
+      },
+      npcFrom({
+        id: "planner",
+        name: "Planner",
+        needs: [
+          { id: "work", start: 1, max: 100, growthPerSecond: 2, weight: 1 },
+          { id: "rest", start: 10, max: 50, growthPerSecond: 0, weight: 1 },
+        ],
+        activities: [
+          {
+            id: "roam",
+            activity: "roaming",
+            route: [
+              { x: 6.5, z: 0.5 },
+              { x: 10.5, z: 0.5 },
+            ],
+            utility: 5,
+            satisfies: "rest",
+            durationSeconds: 20,
+          },
+        ],
+      }),
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("interest-needs", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const initial = a.latestInterest().npcs;
+    assert.deepEqual(initial.map((npc) => npc.id), ["walker", "scheduled", "planner"]);
+    assert.equal(Object.hasOwn(initial[0]!, "needs"), false, "base-route NPC omits needs");
+    assert.equal(Object.hasOwn(initial[1]!, "needs"), false, "scheduled NPC omits needs");
+    assert.deepEqual(
+      initial[2]!.needs,
+      [
+        { id: "work", value: 1, max: 100 },
+        { id: "rest", value: 10, max: 50 },
+      ],
+      "utility NPC needs are in config order with raw values and configured max",
+    );
+    for (const need of initial[2]!.needs!) {
+      assert.deepEqual(Object.keys(need), ["id", "value", "max"], "no scoring weight or other fields leak");
+    }
+
+    const firstNeeds = initial[2]!.needs!;
+    const firstNeed = firstNeeds[0]!;
+    runtime.tick(1000);
+    const secondNeeds = a.latestInterest().npcs[2]!.needs!;
+    assert.deepEqual(
+      secondNeeds,
+      [
+        { id: "work", value: 3, max: 100 },
+        { id: "rest", value: 10, max: 50 },
+      ],
+      "needs reflect the post-tick values",
+    );
+    assert.notEqual(secondNeeds, firstNeeds, "every snapshot allocates a fresh needs array");
+    assert.notEqual(secondNeeds[0], firstNeed, "every snapshot allocates fresh need objects");
+    assert.equal(firstNeeds[0]!.value, 1, "an earlier snapshot is never mutated by a later tick");
+
+    // Each observer gets its own fresh array/objects for the same tick.
+    const b = new MockTransport();
+    await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+    const needsA = a.latestInterest().npcs[2]!.needs!;
+    const needsB = b.latestInterest().npcs[2]!.needs!;
+    assert.deepEqual(needsA, needsB);
+    assert.notEqual(needsA, needsB, "observers never share the needs array");
+    assert.notEqual(needsA[0], needsB[0], "observers never share need objects");
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("utility need persistence never leaks into exports, imports, portal tickets or manifests", async () => {
+  const world = utilityWorld({}, {
+    needs: [{ id: "work", start: 20, max: 100, growthPerSecond: 1, weight: 1 }],
+    activities: [{ id: "idle", activity: "idling", route: [{ x: 2.5, z: 0.5 }], utility: 0, durationSeconds: 50 }],
+  });
+  // The manifest is issued at the real host time, so imports and portals use a
+  // clock near it instead of the fixed historical START_MS.
+  const clock = makeClock(Date.now());
+  const source = await makeRuntime("needs-export-source", world, clock);
+  const target = await makeRuntime("needs-export-target", world, clock);
+  try {
+    const a = new MockTransport();
+    await join(source.runtime, "sA", a, PLAYER_A_KEYS, source.clock, "Ada");
+    source.runtime.tick(1000);
+    source.runtime.state.players[PLAYER_A]!.inventory = { turnip: 2 };
+    source.runtime.state.players[PLAYER_A]!.profile = { title: "Gardener" };
+    assert.deepEqual(source.runtime.state.npcNeeds, { guide: { work: 21 } }, "source has persisted needs to leak");
+
+    const envelope = source.runtime.createPlayerExport(PLAYER_A);
+    assert.deepEqual(
+      envelope.payload.entries.map((entry) => entry.key).sort(),
+      ["displayName", "inventory.turnip", "title"],
+      "soft exports carry only player profile fields",
+    );
+    assert.equal(JSON.stringify(envelope).includes("npcNeeds"), false, "export has no npcNeeds");
+    assert.equal(JSON.stringify(envelope).includes('"needs"'), false, "export has no needs field");
+
+    // Target already has its own utility needs; a merge import must leave them alone.
+    target.runtime.tick(1000);
+    const targetNeedsBeforeImport = structuredClone(target.runtime.state.npcNeeds);
+    assert.deepEqual(targetNeedsBeforeImport, { guide: { work: 21 } });
+    target.clock.advance(1000);
+    const imported = target.runtime.importSoft({
+      envelope,
+      mode: "merge",
+      sourceManifest: source.runtime.manifest,
+      now: target.clock.seconds(),
+    });
+    assert.equal(imported.ok, true, JSON.stringify(imported));
+    assert.deepEqual(target.runtime.state.npcNeeds, targetNeedsBeforeImport, "import never alters npcNeeds");
+    assert.equal(target.runtime.state.players[PLAYER_A]!.profile.title, "Gardener");
+
+    // Portal tickets carry no need data and consuming one leaves npcNeeds untouched.
+    const nowSec = Math.floor(target.clock.nowMs / 1000);
+    const ticket = createPortalTicket(
+      {
+        rulesetHash: target.runtime.manifest.rulesetHash,
+        playerPubkey: PLAYER_A,
+        sourceServerId: target.runtime.manifest.serverId,
+        targetWorldId: target.runtime.world.worldId,
+        targetShardId: target.runtime.world.shardId,
+        nonce: "needs-portal-nonce-1",
+        issuedAt: nowSec,
+        expiresAt: nowSec + 120,
+      },
+      HOST_KEYS.secretKey,
+      PLAYER_A_KEYS.secretKey,
+    );
+    assert.equal(Object.hasOwn(ticket, "npcNeeds"), false);
+    assert.equal(JSON.stringify(ticket).includes("npcNeeds"), false, "portal ticket has no npcNeeds");
+    assert.equal(JSON.stringify(ticket).includes('"needs"'), false, "portal ticket has no needs field");
+    const targetNeedsBeforePortal = structuredClone(target.runtime.state.npcNeeds);
+    const accepted = target.runtime.acceptPortal(ticket, target.runtime.manifest, nowSec);
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
+    assert.deepEqual(target.runtime.state.npcNeeds, targetNeedsBeforePortal, "portal accept never alters npcNeeds");
+    assert.equal(validateWorldSave(target.runtime.state), true);
+
+    // The signed manifest is independent of simulated state and never mentions needs.
+    const manifestBefore = JSON.stringify(target.runtime.manifest);
+    assert.equal(manifestBefore.includes("npcNeeds"), false, "manifest has no npcNeeds");
+    assert.equal(manifestBefore.includes('"needs"'), false, "manifest has no needs field");
+    source.runtime.tick(1000);
+    await source.runtime.flush();
+    assert.equal(JSON.stringify(target.runtime.manifest), manifestBefore, "state changes never alter the manifest");
+  } finally {
+    await source.runtime.dispose();
+    await target.runtime.dispose();
+    await rm(source.dataDir, { recursive: true, force: true });
+    await rm(target.dataDir, { recursive: true, force: true });
   }
 });
 
@@ -2092,7 +2612,7 @@ test("utility NPCs without an environment keep the base score, timers and relief
   }
 });
 
-test("restart re-picks the initial activity using the current weather and phase", async () => {
+test("restart re-picks the initial activity using restored needs and the current weather and phase", async () => {
   const world = utilityWorld({ environment: ENV_WITH_WEATHER }, {
     needs: [
       { id: "rest", start: 20, growthPerSecond: 0, weight: 1 },
@@ -2127,9 +2647,9 @@ test("restart re-picks the initial activity using the current weather and phase"
     await runtime.dispose();
   }
 
-  // Reopening is a fresh ephemeral simulation at the persisted clock (still
-  // rain/day): needs return to their start values and the initial choice is
-  // re-scored with the current environment.
+  // Reopening restores the post-relief need values (rest 0, work 0) at the
+  // persisted clock (still rain/day): the initial choice is re-scored from
+  // those values with the current environment, so work 20 beats rest 0 + 12.
   const restarted = await openRuntime(dataDir, world, clock);
   try {
     const b = new MockTransport();
@@ -2137,7 +2657,12 @@ test("restart re-picks the initial activity using the current weather and phase"
     const interest = b.latestInterest();
     assert.equal(interest.environment?.weather?.id, "rain");
     assert.equal(interest.environment?.timeOfDay.phase, "day");
-    assert.equal(interest.npcs[0]!.activity, "resting", "restart resets rest to 20 and re-applies the rain bonus");
+    assert.deepEqual(restarted.state.npcNeeds, { guide: { rest: 0, work: 0 } });
+    assert.equal(
+      interest.npcs[0]!.activity,
+      "working",
+      "restored rest 0 + rain 12 loses to work 20; the configured start 20 would have rested",
+    );
   } finally {
     await restarted.dispose();
     await rm(dataDir, { recursive: true, force: true });
@@ -2825,6 +3350,7 @@ test("playerUtility adds no fields to interest, saves, manifests, exports or /wo
     "a playerUtility modifier does not change any signed manifest field",
   );
   assert.equal(JSON.stringify(modifierManifest).includes("playerUtility"), false, "manifest has no playerUtility");
+  assert.equal(JSON.stringify(modifierManifest).includes("npcNeeds"), false, "manifest has no npcNeeds");
 
   const plain = await makeRuntime("player-utility-wire-plain", plainWorld, makeClock(DEMO_CLEAR_DAY_MS));
   const modifier = await makeRuntime("player-utility-wire-modifier", modifierWorld, makeClock(DEMO_CLEAR_DAY_MS));
@@ -2918,6 +3444,7 @@ test("playerUtility adds no fields to interest, saves, manifests, exports or /wo
     assert.equal(response.status, 200);
     const body = await response.text();
     assert.equal(body.includes("playerUtility"), false, "/worlds exposes no playerUtility field");
+    assert.equal(body.includes("npcNeeds"), false, "/worlds exposes no npcNeeds field");
   } finally {
     await host.shutdown();
     await rm(hostDataDir, { recursive: true, force: true });
@@ -3122,6 +3649,26 @@ test("both demo worlds open, Tilly starts resting and cycles rest to stroll to t
           { x: 2.5, z: 6.5, speed: 0, talkable: true },
           `${label}/${world.worldId}: Tilly starts resting at her snapped station`,
         );
+        assert.deepEqual(
+          view("tilly").needs,
+          [
+            { id: "work", value: 0, max: 100 },
+            { id: "rest", value: 20, max: 100 },
+          ],
+          `${label}/${world.worldId}: Tilly's initial needs in config order`,
+        );
+        for (const id of ["guide", "moss", "pip", "bram"]) {
+          assert.equal(
+            Object.hasOwn(view(id), "needs"),
+            false,
+            `${label}/${world.worldId}: ${id} is not a utility NPC and has no needs field`,
+          );
+        }
+        assert.equal(
+          JSON.stringify(views()).includes('"weight"'),
+          false,
+          `${label}/${world.worldId}: interest needs carry no scoring weight`,
+        );
         assert.equal(
           findNearestTalkableNpc({ x: 0, z: 0 }, views(), NPC_TALK_RANGE)?.id,
           "guide",
@@ -3135,6 +3682,14 @@ test("both demo worlds open, Tilly starts resting and cycles rest to stroll to t
 
         runtime.tick(1000); // t=8: rest relief -> work 4, rest 0 -> stroll 5.5
         assert.equal(view("tilly").activity, "strolling", `${label}/${world.worldId}: strolling at 8s`);
+        assert.deepEqual(
+          view("tilly").needs,
+          [
+            { id: "work", value: 4, max: 100 },
+            { id: "rest", value: 0, max: 100 },
+          ],
+          `${label}/${world.worldId}: Tilly's needs grow and are relieved at the 8s boundary`,
+        );
         assert.ok(
           closeTo(view("tilly").x, -7.5) && closeTo(view("tilly").z, -1.5),
           `${label}/${world.worldId}: stroll starts at its snapped (-7.5, -1.5) route point, got (${view("tilly").x}, ${view("tilly").z})`,

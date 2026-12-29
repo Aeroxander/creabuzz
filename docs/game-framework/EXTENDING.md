@@ -290,12 +290,12 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    documented browser/emulated device budget. NPCs can also replace fixed routes/schedules with deterministic
    **needs-driven utility AI** (`needs` + `activities`, utility = base + need × weight + weatherUtility[currentWeather] +
    timeOfDayUtility[currentPhase] + playerPresenceBonus, config-order ties, per-activity durations/relief, activity routes
-   path-found at creation, ephemeral state; demo Tilly cycles resting/strolling/tending in clear daytime, rests in
-   rain/heat/night and prefers tending to resting when watched). Host-restart persistence with client auto-reconnect is
-   browser-verified.
+   path-found at creation; need values persist in `WorldSave.npcNeeds` and are exposed read-only as interest `needs` for
+   the HUD, while activity/timer/pose remain ephemeral; demo Tilly cycles resting/strolling/tending in clear daytime,
+   rests in rain/heat/night and prefers tending to resting when watched). Host-restart persistence with client
+   auto-reconnect is browser-verified.
    Next: deeper quests (multi-objective steps, repeatable/timed objectives, locked-choice filtering), dynamic
-   replanning/crowd separation and random utility weighting or per-player identity weighting, need persistence/UI or
-   decision-provider seams, deeper tools (switching/durability/currency shops), deeper weather (3D lighting, pests),
+   replanning/crowd separation and random utility weighting or per-player identity weighting, or a decision-provider seam, deeper tools (switching/durability/currency shops), deeper weather (3D lighting, pests),
    physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
    clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.

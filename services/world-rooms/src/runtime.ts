@@ -249,7 +249,11 @@ interface NpcUtilityActivity {
   durationSeconds: number;
 }
 
-/** Mutable need state owned by one runner; ephemeral and never persisted. */
+/**
+ * Mutable need state owned by one runner. Only its raw values are persisted
+ * (through `WorldSave.npcNeeds`); the active activity, remaining timer and pose
+ * stay ephemeral and are re-derived from those values on restart.
+ */
 interface NpcNeedState {
   id: string;
   value: number;
@@ -380,6 +384,15 @@ export interface QuestView {
   reward: { items: Record<string, number>; energy: number | null };
 }
 
+/** One current need value as exposed through `world:interest.npcs[].needs`. */
+export interface NpcNeedView {
+  id: string;
+  /** Current raw (unrounded) value; read-only display data, never an input to scoring. */
+  value: number;
+  /** Configured upper bound for this need. */
+  max: number;
+}
+
 /** Replicated pose of one host-authoritative NPC. */
 export interface NpcView {
   id: string;
@@ -396,6 +409,12 @@ export interface NpcView {
   talkable: boolean;
   /** Active schedule or utility activity label, or `null` for a base-route NPC. */
   activity: string | null;
+  /**
+   * Current need values for a needs-driven utility NPC, in config order;
+   * present only for utility NPCs, so route/schedule NPCs keep their exact
+   * prior view shape. Fresh arrays/objects on every interest snapshot.
+   */
+  needs?: NpcNeedView[];
   /**
    * Barter trades in config order; present only when the NPC configures
    * `trades`, so NPCs without trades keep their exact prior view shape.
@@ -588,11 +607,17 @@ export class WorldRuntime {
    * Build the shared navigation grid and one deterministic path follower per
    * configured NPC. Every leg the NPC will traverse is pathfound up front so an
    * unreachable route rejects runtime creation instead of hanging or silently
-   * dropping an actor. NPC state is ephemeral: nothing here touches WorldSave.
+   * dropping an actor. Routes, schedules, active activities, timers and poses
+   * stay ephemeral; only utility need values are mirrored into WorldSave by
+   * `syncNpcNeeds`.
    */
   private initNpcs(): void {
     const definitions = this.world.npcs;
-    if (definitions.length === 0) return;
+    if (definitions.length === 0) {
+      // A config that removed every utility NPC must also drop any saved needs.
+      if (this.syncNpcNeeds()) this.markDirty();
+      return;
+    }
     const half = this.settings.boundsHalfExtent;
     // Circles are rasterised through their axis-aligned bounding boxes because
     // NavigationGrid consumes boxes only.
@@ -627,6 +652,7 @@ export class WorldRuntime {
     for (const definition of definitions) {
       this.npcRunners.push(this.createNpcRunner(grid, definition));
     }
+    if (this.syncNpcNeeds()) this.markDirty();
   }
 
   /**
@@ -701,12 +727,18 @@ export class WorldRuntime {
   /**
    * Validate every route the NPC will walk and initialize it for the current
    * clock. For a needs-driven NPC every activity route is pathfound up front
-   * and the highest-scoring activity becomes the initial one; the base route
-   * and any schedule are never used to move it, and base-route reachability is
-   * skipped (the base route is still shape-validated in config). For a
-   * scheduled NPC the base route is skipped for reachability and the segment
-   * matching the loaded clock (elapsed time persists across restarts) is
-   * selected here, always starting from its route beginning.
+   * and its need values are restored from `WorldSave.npcNeeds` when present
+   * (clamped to the configured `max`; configured `start` is used for first runs
+   * and needs with no saved value). The highest-scoring activity from those
+   * restored values becomes the initial one; the base route and any schedule
+   * are never used to move it, and base-route reachability is skipped (the base
+   * route is still shape-validated in config). Only need values persist: the
+   * active activity, remaining timer and pose are deliberately not persisted,
+   * so a restart re-scores at the current host clock and enters the chosen
+   * activity's route start with a full `durationSeconds`. For a scheduled NPC
+   * the base route is skipped for reachability and the segment matching the
+   * loaded clock (elapsed time persists across restarts) is selected here,
+   * always starting from its route beginning.
    */
   private createNpcRunner(grid: NavigationGrid, definition: ResolvedNpcDefinition): NpcRunner {
     const unreachable = (): Error => new Error(`world-host: npc "${definition.id}" route is unreachable`);
@@ -715,13 +747,33 @@ export class WorldRuntime {
     // prepared or walked. Every activity route is pathfound now, including
     // loop-back legs, so a bad later activity rejects runtime creation.
     const utility = definition.needs !== undefined || definition.activities !== undefined;
-    const needs = (definition.needs ?? []).map((need): NpcNeedState => ({
-      id: need.id,
-      value: need.start,
-      max: need.max,
-      growthPerSecond: need.growthPerSecond,
-      weight: need.weight,
-    }));
+    // Only need values are restored; own-property lookups keep arbitrary NPC
+    // and need ids from colliding with prototype keys. Unknown ids are ignored
+    // and a finite saved value is clamped into the configured [0, max] range.
+    const savedNpcNeeds = this.state.npcNeeds;
+    const savedForNpc =
+      savedNpcNeeds !== undefined &&
+      isRecord(savedNpcNeeds) &&
+      Object.hasOwn(savedNpcNeeds, definition.id) &&
+      isRecord(savedNpcNeeds[definition.id])
+        ? savedNpcNeeds[definition.id]
+        : undefined;
+    const needs = (definition.needs ?? []).map((need): NpcNeedState => {
+      let value = need.start;
+      if (savedForNpc !== undefined && Object.hasOwn(savedForNpc, need.id)) {
+        const saved = savedForNpc[need.id];
+        if (typeof saved === "number" && Number.isFinite(saved)) {
+          value = Math.min(need.max, Math.max(0, saved));
+        }
+      }
+      return {
+        id: need.id,
+        value,
+        max: need.max,
+        growthPerSecond: need.growthPerSecond,
+        weight: need.weight,
+      };
+    });
     const activities = utility
       ? (definition.activities ?? []).map((activity: ResolvedNpcActivity): NpcUtilityActivity => {
           const plan = this.prepareNpcRoute(grid, definition, activity.route);
@@ -809,8 +861,10 @@ export class WorldRuntime {
       activity: null,
     };
     if (runner.activities.length > 0) {
-      // Initial choice uses the configured start values. Ties go to the first
-      // activity in config order (strict greater-than comparison; no RNG).
+      // Initial choice uses the restored need values (or configured starts on a
+      // first run). Ties go to the first activity in config order (strict
+      // greater-than comparison; no RNG). The chosen activity starts at its
+      // route beginning with a full duration; nothing else is restored.
       const index = this.chooseUtilityActivity(runner, this.nowSeconds());
       const activity = runner.activities[index]!;
       runner.activeActivityIndex = index;
@@ -990,6 +1044,57 @@ export class WorldRuntime {
       }
       this.advanceNpcFollower(npc, dt);
     }
+    // Mirror post-tick need values into the save. The tick marks the runtime
+    // dirty and flushes about once per second, so persistence shares that path.
+    if (this.syncNpcNeeds()) this.markDirty();
+  }
+
+  /**
+   * Mirror every utility NPC's current need values into `WorldSave.npcNeeds`,
+   * raw and unrounded so a restart resumes from the exact simulated values.
+   * Only needs are persisted: active activity id, remaining timer and pose are
+   * re-derived at runtime creation. Worlds with no utility NPCs drop the key so
+   * their save keeps its exact prior shape. Returns whether the save changed.
+   */
+  private syncNpcNeeds(): boolean {
+    const utilityNpcs = this.npcRunners.filter((npc) => npc.needs.length > 0);
+    if (utilityNpcs.length === 0) {
+      if (this.state.npcNeeds === undefined) return false;
+      delete this.state.npcNeeds;
+      return true;
+    }
+    // Object.fromEntries defines own properties, so unusual ids such as
+    // "__proto__" are stored as data instead of mutating the object prototype.
+    const next = Object.fromEntries(
+      utilityNpcs.map((npc) => [npc.id, Object.fromEntries(npc.needs.map((need) => [need.id, need.value]))]),
+    ) as Record<string, Record<string, number>>;
+    const previous = this.state.npcNeeds;
+    let changed = previous === undefined || !isRecord(previous);
+    if (!changed && previous !== undefined) {
+      changed = Object.keys(previous).length !== utilityNpcs.length;
+      if (!changed) {
+        for (const npc of utilityNpcs) {
+          if (!Object.hasOwn(previous, npc.id)) {
+            changed = true;
+            break;
+          }
+          const previousNeeds = previous[npc.id];
+          if (!isRecord(previousNeeds) || Object.keys(previousNeeds).length !== npc.needs.length) {
+            changed = true;
+            break;
+          }
+          for (const need of npc.needs) {
+            if (!Object.hasOwn(previousNeeds, need.id) || previousNeeds[need.id] !== need.value) {
+              changed = true;
+              break;
+            }
+          }
+          if (changed) break;
+        }
+      }
+    }
+    this.state.npcNeeds = next;
+    return changed;
   }
 
   /** Current pose of every NPC, independent of interest filtering. */
@@ -1007,6 +1112,11 @@ export class WorldRuntime {
         speed: npc.stopped ? 0 : state.speed,
         talkable: npc.dialogue.length > 0 || npc.dialogueRules.length > 0 || npc.dialogueTree !== undefined,
         activity: npc.activity,
+        ...(npc.needs.length === 0
+          ? {}
+          : {
+              needs: npc.needs.map((need) => ({ id: need.id, value: need.value, max: need.max })),
+            }),
         ...(npc.trades.length === 0 ? {} : { trades: npc.trades.map(({ id, label }) => ({ id, label })) }),
       };
     });
@@ -1114,6 +1224,10 @@ export class WorldRuntime {
    * set, so the next tick/command retries instead of silently losing state.
    */
   async flush(): Promise<void> {
+    // Runtime owns the save field: sync before persisting so a flush always
+    // writes the runner's current need values (and drops the key when no
+    // utility NPC is configured).
+    if (this.syncNpcNeeds()) this.markDirty();
     if (this.saving) {
       await this.saving;
       if (this.dirty) return this.flush();

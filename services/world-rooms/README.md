@@ -25,8 +25,9 @@ selects the reference client's skinned villager rig (`wren` default, `gardener`,
 startup); it is presentation only, never persisted or in signed gameplay. Schedules are
 fixed cycles keyed by the persisted world clock: the host selects the `[from,to)` segment for
 `elapsedSeconds % cycleSeconds`, resets to the segment's route start on a change (`nearestWalkable`), and reports the
-segment's `activity` (null when unscheduled); a one-point segment stands still. NPC/schedule state is ephemeral, not in
-snapshots/exports or the signed manifest `gameplay` descriptor, and never blocks players. The
+segment's `activity` (null when unscheduled); a one-point segment stands still. Base NPC, schedule and dialogue state is
+ephemeral; utility-AI need values persist in `WorldSave.npcNeeds` (see below). NPCs are not in exports or the signed
+manifest `gameplay` descriptor, and never block players. The
 host-local `talk { npcId }` command re-checks the shared 2.5 m range against the authoritative pose, rejects silent
 NPCs, muted players and repeat attempts within 250 ms, and reports `invalid_talk`/`unknown_npc`/`too_far`/
 `npc_no_dialogue`/`muted`/`talk_rate_limited`; success returns the selected line and broadcasts `npc:talk`
@@ -45,7 +46,8 @@ turnips), **Bram** (kind `elder`, default `wren` avatar, stationary at
 **Tilly** (kind `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI cycling resting at (2.5,6.5) 8 s,
 strolling a three-point route 12 s and tending at (-4.5,1.5) 10 s in clear daytime, with rain/heat/night modifiers biasing
 her to rest and player-presence preferences — an audience within 4 m of the tend patch boosts tending, being watched
-within 5 m of the rest spot discourages resting; one talk line).
+within 5 m of the rest spot discourages resting; one talk line; her current need values are exposed in interest and shown
+in the client HUD, e.g. `work 5/100 · rest 2/100`).
 
 NPCs can also define a **dialogue tree** (`dialogueTree: { start, nodes }`): 1..16 nodes with unique trimmed `id`
 (≤32 chars), trimmed text (≤280 chars) and 0..4 `choices` (`id` ≤32 chars unique per node, `label` ≤60 chars, `next`
@@ -195,14 +197,15 @@ NPC's needs, relief 0..10000 default 0, durationSeconds 1..86400 default 10; mal
 fields dropped); malformed values fail `world-host: npc "<id>" activities[i].playerUtility must be an object` / `.radius
 must be a finite number between 0.5 and 32` / `.near must be a finite number between -1000 and 1000` / `.alone must be ...` /
 `must define near or alone`. All activity routes are path-found at creation (unreachable
-fails `world-host: npc "<id>" activity "<activityId>" route is unreachable`). Needs start at `start`; the NPC picks the
-activity maximizing `utility + satisfiedNeed × needWeight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
+fails `world-host: npc "<id>" activity "<activityId>" route is unreachable`). Needs start from saved
+`WorldSave.npcNeeds[npcId][needId]` values when present (finite, clamped to `0..max`), otherwise from `start`; the NPC
+picks the activity maximizing `utility + satisfiedNeed × needWeight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
 presenceBonus` (config-order ties, no RNG), enters its route start and reports its label. The presence bonus is
 `playerUtility.near` when any connected session with a player record has authoritative x/z within `playerUtility.radius`
 (inclusive horizontal distance) of **that activity's snapped route start**, otherwise `playerUtility.alone`; activities
 without `playerUtility` resolve to `null` and add 0. Presence is derived host-side at the choice instant from connected
-players' authoritative positions (no client-supplied coordinates, no per-player identity weighting); it is not stored or
-exposed in interest. `weatherUtility` (optional map of configured
+players' authoritative positions (no client-supplied coordinates, no per-player identity weighting); presence itself is
+not stored or exposed in interest (only the resulting activity and need values are). `weatherUtility` (optional map of configured
 weather ids → finite −1000..1000 bonuses) and `timeOfDayUtility` (optional map of `night`/`dawn`/`day`/`dusk` → finite
 −1000..1000 bonuses) require the matching environment config; non-object maps, non-finite/out-of-range values, duplicate
 keys after trimming, unknown weather ids/phases and missing weather/environment config fail startup under
@@ -210,11 +213,19 @@ keys after trimming, unknown weather ids/phases and missing weather/environment 
 without environment contribute 0. Scoring runs only at creation and activity boundaries using the clock at that instant,
 so weather/phase changes and players joining, leaving or moving do not interrupt or re-time a running activity; they
 apply at the next choice. Both environment maps are always present (possibly `{}`) on resolved utility activities and
-`playerUtility` is `null` when omitted; the interest shape is unchanged and all three are host config, not saved/exported. Each tick grows needs (clamped at max), advances the follower (loop applies; one-point routes stand still) and
-decrements the timer; on ≤0 it applies relief to the satisfied need (clamped 0..max), re-scores, resets to the next
-activity's route start (no movement that tick, leftover time dropped, at most one switch per tick), sets the label and
-resets the timer. Needs/timers/activity state are ephemeral (restart resets to start and re-picks); poses/activity in
-interest are unchanged and shared by observers. The demo Tilly cycles resting 8 s → strolling 12 s → tending 10 s →
+`playerUtility` is `null` when omitted; those three are host config and not saved/exported. Each tick grows needs
+(clamped at max), advances the follower (loop applies; one-point routes stand still) and decrements the timer; on ≤0 it
+applies relief to the satisfied need (clamped 0..max), re-scores, resets to the next activity's route start (no movement
+that tick, leftover time dropped, at most one switch per tick), sets the label and resets the timer. Need **values** are
+mirrored to `WorldSave.npcNeeds` (npcId → needId → raw value) after creation and every tick, saved by the existing
+throttled snapshot, and validated on load as a plain map of non-empty ids to finite numbers 0..10000; the field is
+optional (old saves load, non-utility worlds omit it), clamped to each need's current max on restore, and unknown ids are
+ignored (new ids use `start`). On restart the initial activity is re-scored from restored needs at the current clock and
+the NPC re-enters that activity's route start with a full duration; active activity id, remaining timer and pose are
+ephemeral. `npcNeeds` is host-local and not in soft exports/imports, portal tickets, `/worlds` or the signed manifest.
+Every observer's interest NPC view for a utility NPC also carries `needs: [{ id, value, max }]` in config order with
+current raw values (route/schedule NPCs omit it) — read-only HUD display data that clients cannot set and that scoring
+does not read back. Poses/activity in interest are unchanged and shared by observers. The demo Tilly cycles resting 8 s → strolling 12 s → tending 10 s →
 resting in clear daytime, with rain/heat/night modifiers biasing her to rest and player-presence preferences (tend
 radius 4/near +6, rest radius 5/near −12; with players at spawn `(0,0)` the stations are 4.74 m and 6.96 m away, so the
 base cycle is unchanged). A browser run of a 4× faster Tilly
@@ -227,9 +238,12 @@ only apply at boundaries. A player-presence browser run (one NPC with `rest` uti
 utility 0/radius 4/near +10, work 100 static, 1.5 s activities) collected 98 samples: resting at `(2.5, 6.5)` with the
 player at spawn, tending at `(-4.5, 1.5)` after the player walked to `(0, 3.4)` (3.92 m from the rest start, 4.92 m from
 the tend start), and resting again after the player walked to `(0, −3.4)`; transitions were resting → tending → resting
-with matching HUD rows. The live demo showed five NPCs and Tilly resting → tending in heat/day. There is no random
-utility, per-player identity weighting, need persistence/UI, dynamic replanning, crowd separation or
-LLM/decision-provider seam.
+with matching HUD rows. A needs HUD + real host-restart browser run (Guide + Tilly; work start 10, +2/s, one 60 s
+`tending` activity at `(-4.5, 1.5)`) saw the HUD `work 12/100` → `work 22/100` over 5 s (snapshot 11.63 → 21.59), saved
+`npcNeeds.tilly.work = 25.25` (no Guide entry), and after SIGTERM restart + auto-reconnect needs resuming at 26.06 → 29.31
+(`work 26/100` → `work 29/100`) with Tilly re-tending at `(-4.5, 1.5)`; Guide had no needs row. The live demo showed five
+NPCs, Tilly's row (`work 4/100 → 5/100`, `rest 26/100 → 2/100`) and no needs for the other four. There is no random
+utility, per-player identity weighting, dynamic replanning, crowd separation or LLM/decision-provider seam.
 
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
@@ -371,4 +385,7 @@ bonus, zeros accepted, unknown keys dropped; near/alone scoring at creation and 
 route-start rather than current-pose semantics; any connected session counts; sessions without player records ignored;
 mid-activity joins/moves/leaves not interrupting; player movement drives boundary switches; config-order ties;
 wire/save/manifest/export unchanged; demo Tilly modifiers and base sequence with players at spawn plus presence-driven
-demo choice; 345 tests total).
+demo choice), 8 needs-persistence tests (save `npcNeeds` validation/rejection, old saves without the field, non-utility
+saves unchanged, utility save round-trip, restored values choose the initial activity, lowered-max clamp and
+new/removed/unknown ids, removed utility NPC, interest `needs` shape/order/freshness/omission, export/import/portal/
+manifest non-leakage, demo Tilly needs exposure; 353 tests total).

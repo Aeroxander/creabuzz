@@ -321,6 +321,8 @@ interface NpcView {
   activity?: string | null;
   /** Host-configured barter offers for this NPC; absent when the NPC has no trades. */
   trades?: Array<{ id: string; label: string }>;
+  /** Read-only host state for needs-driven NPCs; absent for route/schedule NPCs. */
+  needs?: Array<{ id: string; value: number; max: number }>;
 }
 
 type InteractionFocus =
@@ -1706,6 +1708,7 @@ export function OneGameWorldLab() {
         talkable: lastNpcs.find((npc) => npc.id === id)?.talkable !== false,
         activity: lastNpcs.find((npc) => npc.id === id)?.activity ?? null,
         avatar: lastNpcs.find((npc) => npc.id === id)?.avatar ?? DEFAULT_NPC_AVATAR,
+        needs: lastNpcs.find((npc) => npc.id === id)?.needs ?? null,
       })),
       dialogue: dialogueRef.current,
       dialogueChoices: dialogueChoicesRef.current,
@@ -2545,18 +2548,32 @@ export function OneGameWorldLab() {
                 <p className="text-2xs font-semibold tracking-wide text-muted uppercase">Host NPCs</p>
                 <ul className="mt-1.5 flex flex-col gap-1.5 text-xs">
                   {npcs.map((npc) => (
-                    <li className="flex items-center justify-between gap-3" data-testid={`world-lab-npc-${npc.id}`} key={npc.id}>
-                      <span className="truncate font-semibold">
-                        {npc.name}
-                        {" "}
-                        <span className="font-mono text-2xs font-normal text-muted">
-                          {npc.kind}
-                          {npc.activity ? ` · ${npc.activity}` : ""}
+                    <li className="flex flex-col gap-1" data-testid={`world-lab-npc-${npc.id}`} key={npc.id}>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="truncate font-semibold">
+                          {npc.name}
+                          {" "}
+                          <span className="font-mono text-2xs font-normal text-muted">
+                            {npc.kind}
+                            {npc.activity ? ` · ${npc.activity}` : ""}
+                          </span>
                         </span>
-                      </span>
-                      <span className="font-mono text-muted">
-                        {npc.x.toFixed(1)} / {npc.z.toFixed(1)}
-                      </span>
+                        <span className="font-mono text-muted">
+                          {npc.x.toFixed(1)} / {npc.z.toFixed(1)}
+                        </span>
+                      </div>
+                      {npc.needs && npc.needs.length > 0 ? (
+                        <div
+                          className="flex flex-wrap gap-1 font-mono text-2xs text-muted"
+                          data-testid={`world-lab-npc-needs-${npc.id}`}
+                        >
+                          {npc.needs.map((need) => (
+                            <span className="rounded bg-white/5 px-1.5 py-0.5" key={need.id}>
+                              {need.id} {Math.round(need.value)}/{Math.round(need.max)}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

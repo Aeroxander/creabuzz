@@ -177,7 +177,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   worlds and [`examples/local.json`](examples/local.json) include four pillar boxes at x/z ±12 that match the client's
   decorative pillars. `spawn` defaults to `{x:0,z:0}`, must be finite and within ±`boundsHalfExtent`, and is used only
   when a player is first created; existing saved positions are kept.
-- `npcs` are host-controlled visual actors (not players, not persistent and not in `WorldSave`). Each entry needs a
+- `npcs` are host-controlled visual actors (not players). Routes/schedules/dialogue remain host config, but utility
+  NPCs persist their current **need values** in `WorldSave.npcNeeds` (see "Needs-driven NPCs" below). Each entry needs a
   non-empty `id` (unique per world after trim) and `name`, plus a `route` of 1..128 finite `{x,z}` waypoints within
   ±`boundsHalfExtent`; `kind` defaults to `"npc"`, `speed` (units/s) to `1.5` and `loop` to `true`. Optional
   `dialogue` is an array of 1..16 scripted lines (trimmed, non-empty, ≤280 chars each); omitted entries are silent.
@@ -191,7 +192,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `PathFollower` once (loop-back/stop consumes the tick; residual time is not carried) independently of player presence.
   A route with `loop:false` stops at its last point with `speed: 0`; a one-point route stands still. Every observer's
   `world:interest.npcs` carries all of the world's NPCs (`id`, `name`, `kind`, `avatar`, `x`, `z`, `yaw`, current
-  `speed`, `talkable`, `activity`), with no distance filtering. `avatar` selects the reference client's skinned villager
+  `speed`, `talkable`, `activity`, plus optional `needs` for utility NPCs), with no distance filtering. `avatar` selects the reference client's skinned villager
   rig: `wren` (default), `gardener`, or `merchant`; any other value fails startup (`world-host: npc "<id>" avatar must be
   one of wren, gardener, merchant`). Avatar choice is client presentation only: it is not persisted, not in signed
   gameplay, and a client that lacks the named rig falls back to Wren, then sprout, then boxes. They never block players or
@@ -337,7 +338,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
 <dataDir>/
   server.key                     host signing key, 0600
   worlds/
-    plaza.json                   authoritative snapshot (world, shard, kind, rulesetHash, clock, players, claims, crops, ledger)
+    plaza.json                   authoritative snapshot (world, shard, kind, rulesetHash, clock, players, claims, crops, ledger,
+                                 optional npcNeeds for utility NPCs)
     plaza.lock                   single-writer pid lock (while a host is running)
     garden.json
     garden.lock
@@ -593,7 +595,8 @@ the source manifest from trust, verifies the export
   weather ids, values ±1000) and `timeOfDayUtility` (keys `night`/`dawn`/`day`/`dusk`, values ±1000) require the
   corresponding environment config; optional `playerUtility` (`radius` 0.5..32, `near`/`alone` ±1000, at least one
   bonus) reads host-authoritative connected-player positions at the activity's route start; all activity routes
-  path-found at creation; state is ephemeral and deterministic (config-order ties, no RNG).
+  path-found at creation; need values persist in validated `WorldSave.npcNeeds` (restored clamped on load), while
+  activity/timer/pose state is ephemeral and deterministic (config-order ties, no RNG); `needs` is read-only in interest.
 - Environment: optional; `dayLengthSeconds` 1..86400 (default 600), weather `lengthSeconds` 1..86400 (default 60), 1..8
   weather entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 (default 1), `cropGrowthMultiplier` 0.25..4
   (default 1) and `watersCrops` boolean (default false); derived from the host wall clock, never persisted or in
@@ -634,8 +637,9 @@ Clients reconcile from `world:interest.self` when predicted and accepted positio
 
 **Host NPCs.** NPCs use `@creaton/game-play`'s `NavigationGrid` and `PathFollower` inside the world runtime, not in the
 client. Every leg is validated at runtime creation, so a bad route is an operator error instead of an NPC stuck against a
-wall. NPC state is ephemeral: a restart sends every NPC back to the start of whichever base route or schedule segment
-matches the persisted world clock. Clients treat interest `npcs` as server-authoritative targets and interpolate/render
+wall. Most NPC state is ephemeral: a restart sends every base-route or schedule NPC back to the start of whichever base
+route or schedule segment matches the persisted world clock. Utility-AI need values persist (see below), but the chosen
+activity, remaining timer and pose restart at that activity's route start. Clients treat interest `npcs` as server-authoritative targets and interpolate/render
 them alongside remote players. The reference client renders host NPCs with the skinned **villager** asset
 (`/world-assets/villager/villager.glb`, 15 joints, Idle/Walk/Run/Jump/Use) while players keep `sprout.glb`; if the
 villager asset fails to load, NPCs fall back to sprout (or box) rendering. Avatar choice is client-side presentation and
@@ -649,8 +653,8 @@ unreachable segment rejects runtime creation. On each tick after the clock advan
 NPC resets to that segment's start (snapped with `nearestWalkable`, fresh follower, yaw reset; the transition tick is
 reset-only), then walks/loops or stops per the NPC's `loop`; a one-point segment stands still. Switching away and back
 restarts that segment. `world:interest.npcs[].activity` reports the active segment's activity (`null` when the NPC has no
-schedule) and the client HUD shows it next to the NPC. Schedules are static host config, not signed, and the activity/NPC
-state is ephemeral; there is no hiding or automatic travel between segments. Contextual dialogue rules can vary spoken
+schedule) and the client HUD shows it next to the NPC. Schedules are static host config, not signed, and schedule
+schedule activity/route state is ephemeral; there is no hiding or automatic travel between segments. Contextual dialogue rules can vary spoken
 lines by active activity, player inventory or energy (see below).
 
 **Needs-driven NPCs (utility AI).** An NPC may instead configure `needs` (1..4: `{ id, start?, max?, growthPerSecond?,
@@ -668,9 +672,10 @@ supplied; malformed values fail `world-host: npc "<id>" activities[i].playerUtil
 be a finite number between 0.5 and 32` / `.near must be ...` / `.alone must be ...` / `must define near or alone`. The two must be configured together and `activities` cannot be combined with a
 non-empty `schedule`; malformed values fail startup (`world-host: npc "<id>" needs ...` / `... activities ...`). The base
 `route` remains schema-required but is not walked in utility mode. At runtime creation every activity route is
-path-found (an unreachable one fails with `world-host: npc "<id>" activity "<activityId>" route is unreachable`); needs
-start at their `start` values and the NPC picks the activity maximizing `utility + (satisfies ? needValue *
-needWeight : 0) + weatherUtility[currentWeatherId] + timeOfDayUtility[currentPhase] + presenceBonus` (missing keys and
+path-found (an unreachable one fails with `world-host: npc "<id>" activity "<activityId>" route is unreachable`). Each
+runner's needs start from the saved `WorldSave.npcNeeds[npcId][needId]` value when one exists (finite, clamped to
+`0..max`), otherwise from the configured `start`; the NPC then picks the activity maximizing `utility + (satisfies ?
+needValue * needWeight : 0) + weatherUtility[currentWeatherId] + timeOfDayUtility[currentPhase] + presenceBonus` (missing keys and
 worlds without an environment/weather contribute 0; ties keep config order; no RNG). The presence bonus is
 `playerUtility.near` when any connected session with a player record has authoritative x/z within `playerUtility.radius`
 (inclusive, horizontal distance) of **that activity's snapped route start** (`plan.waypoints[0]`), otherwise
@@ -697,10 +702,28 @@ windows and resting in rain/night; and a third browser run (one NPC with `rest` 
 5/near −20 vs `tend` utility 0 + radius 4/near +10, 1.5 s activities) showed resting at `(2.5, 6.5)` while the player
 stood at spawn, tending at `(-4.5, 1.5)` after the player walked to `(0, 3.4)` (3.92 m from the rest start, 4.92 m from
 the tend start, so only rest was "near"), and resting again after the player walked to `(0, −3.4)`, with matching HUD
-rows and 98 samples. Needs/timers are ephemeral (restart resets to `start` and re-picks) and not saved/exported;
-interest `activity`, pose and speed remain the only exposure. The model is deterministic and bounded: weather/day-night
-and player-presence modifiers are in place, but there is no random utility, per-player identity weighting, dynamic
-obstacle replanning, crowd separation, need persistence, needs UI or LLM provider.
+rows and 98 samples. **Need persistence and HUD:** raw need values are mirrored into `WorldSave.npcNeeds`
+(`npcId → needId → value`) after runner creation and after every NPC tick; the existing ~1 s save throttle writes them
+with the rest of the snapshot (a flush also syncs first). The field is optional and validated on load: a plain
+npcId→needId→finite-number map with non-empty ids and values 0..10000; malformed entries make the save invalid, old saves
+without it load, and worlds with no utility NPCs omit the key entirely. On restart the saved values are restored and
+clamped to the current `max`, unknown NPC/need ids are ignored, new need ids use `start`, and a lowered `max` clamps the
+value; a removed utility NPC's entry disappears on the next sync. The initial activity is re-scored from the restored
+needs at the current host clock and the NPC re-enters that activity's route start with a full `durationSeconds`. Only
+need values persist: the active activity id, remaining timer and pose do not, so restart may re-pick the activity and
+teleports the NPC to its route start. `npcNeeds` is host-local save state: soft exports/imports, portal tickets, the
+signed manifest and `/worlds` neither include nor alter it. Every observer's `world:interest.npcs` entry also adds
+`needs: [{ id, value, max }]` for utility NPCs only, in config order, with the current (post-tick, unrounded) values and
+a fresh array each snapshot; route/schedule NPCs omit the key. Needs are read-only display data for the HUD (the demo
+shows e.g. `work 4/100 · rest 26/100` under Tilly); clients cannot set them and scoring still uses the host runner's
+state. A browser run (work start 10, +2/s, one 60 s `tending` activity at `(-4.5, 1.5)`, Guide alongside) showed the HUD
+`work 12/100` → `work 22/100` over 5 s (snapshot 11.63 → 21.59), saved `npcNeeds.tilly.work = 25.25` (no Guide entry),
+and after a real host restart on the same data dir the client auto-reconnected to needs resuming at 26.06 → 29.31
+(`work 26/100` → `work 29/100`) with Tilly re-tending at `(-4.5, 1.5)`; Guide rendered no needs row. The live demo showed
+Tilly's row (`work 4/100 · rest 26/100` → `work 5/100 · rest 2/100`) while the other four NPCs exposed none. The model
+is deterministic and bounded: weather/day-night and player-presence modifiers, need persistence and the needs HUD are in
+place, but there is no random utility, per-player identity weighting, dynamic obstacle replanning, crowd separation or
+LLM provider.
 
 **Talking to NPCs.** A configured `dialogue` list, at least one `dialogueRules` entry, or a `dialogueTree` makes an
 NPC talkable (`talkable: true` in interest). The host-local `talk { npcId }` command trims the id, requires the player's

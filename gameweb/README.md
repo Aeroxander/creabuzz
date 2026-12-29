@@ -390,6 +390,15 @@ Verified in Chromium with WebGPU:
   Screenshot: `docs/game-framework/images/one-game-world-lab-utility-presence.png`. A live-demo check with Tilly's
   audience/shyness preferences showed five NPCs and resting → tending in heat/day with HUD `Tilly gardener · tending ·
   -4.5 / 1.5`.
+- **NPC needs HUD + persistence:** against a Plaza with Guide and Tilly (Tilly `work` start 10, max 100, growth 2/s, one
+  60 s `tending` activity at `(-4.5, 1.5)`), the needs row under Tilly moved `work 12/100` → `work 22/100` over 5 s
+  (snapshot 11.63 → 21.59) while she stayed tending at `(-4.5, 1.5)`; Guide rendered no needs row and exposed no `needs`.
+  The save held `npcNeeds.tilly.work = 25.25` with no Guide entry. After a real SIGTERM host stop and restart on the same
+  data dir, the client auto-reconnected and needs resumed at 26.06 → 29.31 (`work 26/100` → `work 29/100`, i.e. from the
+  saved value rather than the configured start of 10), with Tilly re-tending at `(-4.5, 1.5)` (33 samples before and 11
+  after restart). Screenshot: `docs/game-framework/images/one-game-world-lab-npc-needs.png`. On the live demo, Tilly's
+  HUD line read `Tilly gardener · strolling | -7.5 / 1.9 | work 5/100 | rest 2/100` with values changing
+  (`work 4/100 → 5/100`, `rest 26/100 → 2/100`), while Guide, Moss, Pip and Bram rendered no needs row.
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -561,7 +570,8 @@ trades: Watering Can for 2 carrots and Sickle for 2 turnips), Bram (elder with t
 (gardener with needs-driven utility AI: resting at (2.5, 6.5) 8 s → strolling a three-point route 12 s → tending at
 (-4.5, 1.5) 10 s → repeating in clear daytime; her rain/heat/night preferences bias her to rest in rain, heat and at
 night, and her player preferences make an audience within 4 m of the tend patch boost tending while being watched
-within 5 m of the rest spot discourages resting; the HUD shows `Tilly gardener · resting/strolling/tending`). When E is not
+within 5 m of the rest spot discourages resting; the HUD shows `Tilly gardener · resting/strolling/tending` and a needs
+row under her such as `work 5/100 · rest 2/100`, with need values persisted host-side across restarts). When E is not
 focused on a Garden plot, it
 prompts `E — Talk to <name>` for the nearest talkable NPC within the shared 2.5 m range,
 sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `world-lab-dialogue` and the chat log
@@ -596,15 +606,15 @@ durability. Render quality is a user-selectable low-power tier
 iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. NPC activity can be needs-driven
 and utility-based (deterministic, config-order ties, no RNG; optional `weatherUtility`/`timeOfDayUtility` and
 `playerUtility` bonuses are applied only at choice boundaries; demo Tilly cycles resting/strolling/tending in clear
-daytime, rests in rain/heat/night and prefers tending to resting when watched), but there is no random utility or
-per-player identity weighting, need persistence/UI, dynamic obstacle replanning, crowd separation or decision-provider
-seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather and
+daytime, rests in rain/heat/night and prefers tending to resting when watched; need values persist host-side and render
+in a needs row, which continues after a host restart), but there is no random utility or per-player identity weighting,
+dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather and
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
 auto-watering, branching dialogue, fetch quests, prerequisite chains, quest-unlocked tools, NPC barter trades,
-needs-driven utility NPCs with weather/time and player-presence weighting, low-power rendering/telemetry and the demo
-quest-giver Bram/merchant Pip/Tilly are
+needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD with persisted need values,
+low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are
 browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 

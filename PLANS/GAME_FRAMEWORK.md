@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 303 new host tests (world-rooms 345); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 311 new host tests (world-rooms 353); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -151,9 +151,14 @@ The generic v0 plan below is implemented on `gameframework`:
   Optional `playerUtility` `{ radius 0.5..32, near?/alone? ±1000, at least one bonus }` adds `near` when any connected
   player's authoritative x/z is within `radius` of that activity's snapped route start, else `alone` (derived at the
   choice instant; no client coordinates or per-player identity weighting); players joining/leaving/moving mid-activity do
-  not interrupt it.
-  Needs/timers are ephemeral and restart resets them; the interest shape is unchanged (`activity`, poses/speed
-  authoritative). The demo
+  not interrupt it. Raw need values are mirrored to `WorldSave.npcNeeds` after creation and every tick (validated plain
+  npcId→needId→finite 0..10000 map, optional so old saves/non-utility worlds stay unchanged; clamped to the current max
+  on load, unknown ids ignored, new ids use `start`; host-local and not exported/imported/portalled). Restart restores
+  needs and re-scores the initial activity from them at the current clock, re-entering its route start with a full
+  duration; active activity id, remaining timer and pose stay ephemeral. Interest adds optional `npcs[].needs`
+  (`[{ id, value, max }]` for utility NPCs only, config order, read-only HUD data); `/lab/world` renders a needs row
+  under those NPCs.
+  Active activity id, remaining timer and pose stay ephemeral and `activity`, poses/speed remain authoritative. The demo
   gains a fifth NPC **Tilly** (gardener, speed 1.4) cycling resting at (2.5,6.5) 8 s → strolling 12 s → tending at
   (-4.5,1.5) 10 s → resting; both demo configs updated and demo tests extended. A browser run against a 4× faster Tilly
   saw resting → strolling → tending → resting → strolling → tending over 12.5 s (rest/tend stationary at speed 0,
@@ -169,7 +174,12 @@ The generic v0 plan below is implemented on `gameframework`:
   at `(2.5, 6.5)` with the player at spawn (6.96 m from the rest start, 4.74 m from the tend start), tending at
   `(-4.5, 1.5)` after the player walked to `(0, 3.4)` (3.92 m from the rest start, 4.92 m from the tend start, so only
   rest was near), and resting again at `(2.5, 6.5)` after the player walked to `(0, −3.4)`; transitions were resting
-  (t≈0) → tending (t≈4.8 s) → resting (t≈10.8 s) with matching HUD rows. The world
+  (t≈0) → tending (t≈4.8 s) → resting (t≈10.8 s) with matching HUD rows. A fourth browser run with a real host restart
+  (Plaza with Guide + Tilly, work start 10, +2/s, one 60 s tending activity) saw the needs HUD `work 12/100` →
+  `work 22/100` over 5 s (snapshot 11.63 → 21.59), saved `npcNeeds.tilly.work = 25.25` (no Guide entry), then after
+  restart/auto-reconnect needs resuming at 26.06 → 29.31 (HUD `work 26/100` → `work 29/100`) with Tilly re-tending at
+  `(-4.5, 1.5)`; Guide had no needs row. The live demo showed Tilly's row (`work 4/100 → 5/100`, `rest 26/100 → 2/100`)
+  while Guide/Moss/Pip/Bram exposed none. The world
   lab now has a
   **performance card**: live renderer telemetry (`world-lab-perf`: fps/draws/instances/renderScale/backing from
   `Scene.View.onFrame` into a ref, copied to React at 2 Hz; debug `perf`) and a persisted **Low-power mode** toggle
@@ -208,10 +218,10 @@ The generic v0 plan below is implemented on `gameframework`:
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
   controller is flat-ground without slopes/steps or Jolt, deeper quests (multi-objective steps, repeatable/timed
-  objectives, locked-choice filtering), dynamic replanning/crowd separation/need persistence or random utility weighting
-  are absent (contextual rules, branching dialogue trees, fetch quests, single-prerequisite/cross-NPC chains and
-  deterministic needs-driven utility NPCs with weather/day-night and player-presence modifiers are in place, with demo
-  quest-giver Bram, merchant Pip and utility-AI Tilly),
+  objectives, locked-choice filtering), dynamic replanning/crowd separation or random utility weighting are absent
+  (contextual rules, branching dialogue trees, fetch quests, single-prerequisite/cross-NPC chains and deterministic
+  needs-driven utility NPCs with weather/day-night and player-presence modifiers, persisted need values and a needs HUD
+  are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
   villager designs/CC0 packs are built yet, deeper tools (switching/durability/currency shops/stock limits) and deeper
   weather (3D lighting, pests) are absent though quest-unlocked stat tools, NPC barter trades and day/night phases plus a
