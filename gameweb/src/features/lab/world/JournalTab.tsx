@@ -24,6 +24,7 @@ import {
   LATER_CHAPTERS,
   VILLAGE_NAME,
   chapterSeasonLabel,
+  companionCards,
   journalGoals,
   laterChapterStatus,
   todayInValley,
@@ -48,8 +49,9 @@ const GOAL_ICONS: Record<JournalGoalId, LucideIcon> = {
 
 /**
  * Journal menu tab: the story page of the menu. It presents the valley premise, Bram's opening letter,
- * Chapter 1 with live-derived goals, today's almanac and the five villagers. Every piece of progress
- * shown here is read from the host's interest payload or the world catalog; nothing is stored locally.
+ * Chapter 1 with live-derived goals, today's almanac, the five villagers and the Biscuit
+ * companion card. Every piece of progress shown here is read from the host's interest payload
+ * or the world catalog; nothing is stored locally.
  */
 export function JournalTab({
   activeWorld,
@@ -72,6 +74,7 @@ export function JournalTab({
   const today = todayInValley(calendar);
   const goals = journalGoals({ world: activeWorld, inventory, quests, shipment });
   const cards = villagerCards(npcs, quests, friendship);
+  const companions = companionCards(npcs, friendship);
   const doneCount = goals.filter((goal) => goal.done).length;
   const inHandCount = goals.filter((goal) => goal.state === "in-hand").length;
   const allDone = doneCount === goals.length;
@@ -293,6 +296,56 @@ export function JournalTab({
               </li>
             );
           })}
+        </ul>
+      </section>
+
+      <section
+        aria-labelledby="world-lab-journal-companions-title"
+        className="hm-journal-villagers hm-journal-companions"
+        data-testid="world-lab-journal-companions"
+      >
+        <div className="hm-journal-section-head">
+          <h4 className="hm-journal-section-title" id="world-lab-journal-companions-title">
+            Companions
+          </h4>
+          <p className="hm-journal-section-sub">The friends who follow the lane home.</p>
+        </div>
+        <ul className="hm-journal-villager-list">
+          {companions.map((card) => (
+            <li
+              className="hm-journal-villager"
+              data-testid={`world-lab-journal-companion-${card.key}`}
+              key={card.key}
+            >
+              <span aria-hidden="true" className="hm-journal-villager-medallion">
+                {card.name.charAt(0)}
+              </span>
+              <div className="hm-journal-villager-copy">
+                <div className="hm-journal-villager-head">
+                  <h5 className="hm-journal-villager-name">{card.name}</h5>
+                  <span className="hm-journal-villager-role">{card.role}</span>
+                  {card.friendship ? (
+                    <span className="hm-journal-villager-hearts">
+                      <HmHearts
+                        hearts={card.friendship.hearts}
+                        maxHearts={card.friendship.maxHearts}
+                        name={card.name}
+                        size={11}
+                        testId={`world-lab-journal-friendship-${card.key}`}
+                      />
+                    </span>
+                  ) : null}
+                </div>
+                <p className="hm-journal-villager-bio">{card.bio}</p>
+                {card.activity ? (
+                  <p className="hm-journal-villager-status">
+                    <Leaf aria-hidden="true" size={12} />
+                    {card.activity}
+                  </p>
+                ) : null}
+              </div>
+            </li>
+          ))}
         </ul>
       </section>
 

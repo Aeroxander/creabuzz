@@ -2382,7 +2382,13 @@ test("both demo configs configure the environment in both worlds, open with it, 
 
     // Existing demo actors survive the environment addition in both worlds.
     for (const world of [plaza, garden]) {
-      assert.deepEqual(world.npcs?.map((npc) => npc.id), ["guide", "moss", "pip", "bram", "tilly"], `${label}/${world.worldId}: npcs`);
+      assert.deepEqual(
+        world.npcs?.map((npc) => npc.id),
+        world.worldId === "garden"
+          ? ["guide", "moss", "pip", "bram", "tilly", "biscuit", "nutmeg", "clover", "poppy"]
+          : ["guide", "moss", "pip", "bram", "tilly"],
+        `${label}/${world.worldId}: npcs`,
+      );
       const bram = world.npcs?.find((npc) => npc.id === "bram");
       assert.deepEqual(bram?.quests?.map((quest) => quest.id), ["turnip-errand"], `${label}/${world.worldId}: Bram quest`);
       assert.equal(bram?.dialogueTree?.start, "greet", `${label}/${world.worldId}: Bram tree`);

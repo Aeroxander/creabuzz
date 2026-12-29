@@ -99,10 +99,10 @@ export function LabToolsTab({
         </p>
         <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-npc-avatar">
           {npcAssets === "loading"
-            ? "Loading villager NPC avatars…"
+            ? "Loading NPC avatars…"
             : Object.keys(npcAssets).length === 0
-              ? "Host NPC avatar: farmer fallback (villager assets unavailable)"
-              : "Host NPC avatars: Wren, Pip, Bram and Tilly rigs (Idle/Walk/Run/Jump/Use)"}
+              ? "Host NPC avatar: farmer fallback (NPC assets unavailable)"
+              : "Host NPC avatars: Wren, Pip, Bram, Tilly (5 clips) + dog, hen, cow, sheep (Idle/Walk)"}
         </p>
         <p className="mt-2 text-2xs text-muted">
           Labs: <Link className="text-mint-ink underline" href="/lab/one-game">FPS</Link> ·{" "}

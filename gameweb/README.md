@@ -62,14 +62,14 @@ cd gameweb
 bun install
 one check
 one test
-node scripts/test-unit.mjs   # portable 149-test run without the One binary (Node 24 + installed tsx)
+node scripts/test-unit.mjs   # portable 150-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
 
 The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
 `pnpm test:unit`) runs the same 22 pure helper files without One, using `test-support/` shims for `one/test` and the
-Node 24 test runner. It needs no `one` binary on PATH, and covers all 149 unit tests; keep using `one test` for
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 150 unit tests; keep using `one test` for
 One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
@@ -148,14 +148,16 @@ The screen is a **game HUD**, not a column of lab cards. One of two trees mounts
   worlds on this host, destination/import selects, Travel button, and an expandable "Travel to another host" discovery
   form), **Journal** (`world-lab-menu-tab-journal`; the story page — Larkspur Hollow masthead and "Today in the valley"
   almanac, Bram's opening letter, Chapter 1 with four goals derived from live inventory/quest/shipment state, the five
-  villager cards with one live status line each, and "Ahead in the almanac" season/year teasers with no progress),
+  villager cards with one live status line each, a **Companions** section with Biscuit's companion card and host-sent
+  friendship hearts, and "Ahead in the almanac" season/year teasers with no progress),
   **How to play** (controls and things to do), **Cookbook** (only when the world advertises cooking recipes: recipe
   readiness and Eat buttons), **Settings** (performance/low-power/telemetry), and **Lab tools**
   (world host/connect, world tabs, signed-manifest line, avatar asset status, reference-client notes and lab links).
   Its footer links Friends & social, Home and Close world lab; Escape closes the menu.
 - **Right (desktop)** — Nearby card (`world-lab-nearby`): Players in range (`world-lab-players`, self row + remote names)
-  and Host NPCs (`world-lab-npcs`) as compact neighbour cards with monogram, name, role tag and a single live activity
-  line (plus friendship hearts once the host advertises them). Coordinates/needs stay in titles or debug data rather
+  and Host NPCs (`world-lab-npcs`, including the Garden's farm animals whose role tag reads `animal`) as compact
+  neighbour cards with monogram, name, role tag and a single live activity line (plus friendship hearts once the host
+  advertises them; the heading and count now say "Neighbours", not "Villagers"). Coordinates/needs stay in titles or debug data rather
   than the reading line; the non-Garden no-claims note remains. On mobile a **Nearby** pill in the top bar opens the
   same card.
 - **Bottom-left** — **Pocket** (`world-lab-pocket`): an icon-and-slot inventory (`world-lab-inventory`) with stack
@@ -216,18 +218,23 @@ grammar, while keeping the same host state and all existing test ids.
   `StoredPlayer.friendship` / `friendshipTalkDays` and sends `world:interest.self.friendship`
   (`{ npcId, name, points, max, hearts, maxHearts }[]`, only when enabled). The client parses it into
   `snapshot().friendship` and renders a shared `HmHearts` row in the Nearby neighbour cards
-  (`world-lab-friendship-<npcId>`) and Journal villager cards (`world-lab-journal-friendship-<key>`, e.g.
-  `"Bram: 1 of 5 hearts"`). Hearts only move on real host actions; gifts/likes and heart-gated dialogue are not
-  built yet.
+  (`world-lab-friendship-<npcId>`) and Journal cards (`world-lab-journal-friendship-<key>`, e.g.
+  `"Bram: 1 of 5 hearts"` and `"Biscuit: 1 of 5 hearts"` on the companion card). Hearts only move on real host
+  actions; gifts/likes and heart-gated dialogue are not built yet. The Garden's silent animals (Nutmeg, Clover and
+  Poppy) are configured host NPCs with zero-point rows of their own, so they can show an empty heart row in Nearby but
+  never gain hearts; Biscuit's first accepted talk raises his row by the configured +2, exactly like a villager.
 - **Requests card.** `QuestTracker` is now an HM-style request card: heading **Requests** with an open/all-done pill,
   villager + Open/Done badge, serif title, item glyph with count pips and `have/count` aria labels, reward chips (item,
   coins, energy), optional step/timer chips and a repeatable marker with sr-only text. Existing
   `world-lab-quests`/`world-lab-quest-<npcId>-<questId>` ids are unchanged; done rows read
   `Delivered — thank you`.
 - **Journal and demo voice.** The menu gains a **Journal** tab with Larkspur Hollow, Bram's letter, Chapter 1 with four
-  live-derived goals, five villager cards with host-sent friendship hearts and season/year chapter teasers in prose; the demo NPCs now speak in the same
-  voice (Bram, Wren, Pip, Tilly, Moss) and Bram's quest is titled `A turnip for the welcome table` (same id, need,
-  reward and repeatable flag). See `world-journal.one.test.ts`.
+  live-derived goals, five villager cards with host-sent friendship hearts, a separate **Companions** section holding
+  Biscuit's card (`world-lab-journal-companions`, `world-lab-journal-companion-biscuit`) and season/year chapter
+  teasers in prose; the demo NPCs now speak in the same voice (Bram, Wren, Pip, Tilly, Moss). Biscuit's six lines are
+  original dog actions with no quoted speech, and Nutmeg, Clover and Poppy are silent ambient neighbours. Bram's quest
+  is titled `A turnip for the welcome table` (same id, need, reward and repeatable flag). See
+  `world-journal.one.test.ts`.
 - **Accessibility / layout.** All mobile Pocket slots, belt slots, pager buttons, select and Ship button are at least
   44 px; focus rings come from the shared storybook focus rule. The desktop pocket stays in the bottom-left corner and
   the centre scene stays unobstructed. No page errors or horizontal overflow at 1400×1000 or 390×844.
@@ -1057,7 +1064,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (149 total, including 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 11 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 149 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (150 total, including 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 150 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -1066,16 +1073,23 @@ The lab itself is solo and local (its `FarmModel` and NPC are not the host's). T
 animation modules are integrated into `/lab/world` for prediction, host-enforced obstacles, avatars, authoritative
 jump, interpolated remotes, `walk` input intents, generic `player:action` events, proximity E interaction and
 **host NPCs and dialogue**: `/lab/world` preloads the original HM-inspired rigs (`farmer.glb` for players with
-`sprout.glb` and box fallbacks; `wren.glb`, `pip.glb`, `bram.glb` and `tilly.glb` for NPCs) and draws each
-`world:interest.npcs` entry with its demo-cast rig when the id is known (`guide`→Wren, `pip`→Pip, `bram`→Bram,
-`moss`/`tilly`→Tilly) or otherwise the host `avatar` hint (`wren`/`gardener`/`merchant` → Wren/Tilly/Pip; fallback
-Wren → farmer → box). It animates from the host-reported speed and lists them with their current host schedule activity
+`sprout.glb` and box fallbacks; `wren.glb`, `pip.glb`, `bram.glb` and `tilly.glb` for villagers, plus
+`hm/animals/{dog,hen,cow,sheep}.glb` for the Garden's farm animals) and draws each `world:interest.npcs` entry with
+its demo-cast rig when the id is known (`guide`→Wren, `pip`→Pip, `bram`→Bram, `moss`/`tilly`→Tilly, `biscuit`→dog,
+`nutmeg`→hen, `clover`→cow, `poppy`→sheep) or otherwise the host `avatar` hint
+(`wren`/`gardener`/`merchant`/`dog`/`hen`/`cow`/`sheep` → Wren/Tilly/Pip/dog/hen/cow/sheep; fallback Wren → farmer → box).
+Villager rigs load all five clips (`Idle`/`Walk`/`Run`/`Jump`/`Use`); animal rigs load only the guaranteed `Idle` +
+`Walk`, so an absent `Run`/`Jump`/`Use` clip cannot reject the rig, and a missing rig warns and falls back without
+blocking the others. It animates from the host-reported speed (a missing `Run` blends to `Walk`, any other missing
+state to `Idle`) and lists them with their current host schedule activity
 under **Host NPCs** (`world-lab-npcs`, `world-lab-npc-<id>`, e.g. `Guide guide · greeting`, `Moss gardener · tending`,
-`Pip merchant · trading`). The HUD shows `Host NPC avatars: Wren, Pip, Bram and Tilly rigs (Idle/Walk/Run/Jump/Use)` in
+`Pip merchant · trading`). The HUD shows `Host NPC avatars: Wren, Pip, Bram, Tilly (5 clips) + dog, hen, cow, sheep (Idle/Walk)` in
 `world-lab-npc-avatar`; the test hook reports `avatar` (`farmer`/`sprout`/`box`), `npcAvatar`
-(`hm-villagers`/`<rig>-fallback`/`box`), `npcAvatarFallback`, `npcAvatars` (`bram`, `pip`, `tilly`, `wren`), per-NPC
+(`hm-villagers`/`<rig>-fallback`/`box`), `npcAvatarFallback`, `npcAvatars` (`bram`, `cow`, `dog`, `hen`, `pip`,
+`sheep`, `tilly`, `wren` when every rig loads), per-NPC
 `avatar` (the host hint) and `rig` (the rig actually drawn); the farmer-vs-sprout status is in `world-lab-avatar`. The
-demo has five villagers: Wren (id `guide`, greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant,
+demo has five villagers in both worlds and four animals in the Garden only (the Plaza stays human-only). The villagers:
+Wren (id `guide`, greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant,
 trading at (11.5, 1.5) with 15 seed trades for the 15-crop roster plus three stock-limited barter trades: Watering Can
 for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)), Bram (elder, host hint
 `wren` but drawn with the Bram rig, standing at
@@ -1091,6 +1105,15 @@ sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `worl
 (`focus.kind === "npc"` in the test hook; silent NPCs are skipped). Hosts may configure contextual `dialogueRules`
 (active activity, player inventory count, gardening energy) that pick the line pool for each talk; Wren (id `guide`) says
 different things when patrolling, when you carry turnips and when energy is low, while cycling base lines otherwise.
+The Garden's four animals use the same NPC mechanics (loop route, A* navigation, interest rows, talk and friendship)
+with no schedule, trade, quest, need or dialogue rule. Biscuit (id `biscuit`, kind `animal`, avatar `dog`, 1.2 m/s)
+loops the open yard in front of the farmhouse between (-7, -10)/(7, -10)/(7, -8)/(-7, -8); he is talkable, and his six
+original action lines cover tail thumps, a hopeful sit and pocket sniffing. His first accepted talk raises friendship
+by the configured +2, and his only Journal card is the **Companions** card. Nutmeg (hen, 0.7 m/s) loops the open
+ground in front of the coop (x -16..-11, z -11..-9); Clover (cow, 0.9 m/s) loops in front of the barn (x 12..17,
+z -10..-7); Poppy (sheep, 0.8 m/s) loops the east meadow (x 13..17, z 2..6). These three are silent: with no
+`dialogue` the host rejects talk as `npc_no_dialogue`, so they never gain hearts. All four paths stay on open ground
+and are identical in `demo.ts` and `services/world-rooms/examples/local.json`.
 **World scene:** `/lab/world` also renders
 host-local decorative `scene.props` from `/worlds` using the HM-inspired packs (`hm/nature/*.glb`), the Garden
 farmstead and Plaza store (`hm/buildings/*.glb`) plus the older spike/homestead/nature assets kept in the catalogue

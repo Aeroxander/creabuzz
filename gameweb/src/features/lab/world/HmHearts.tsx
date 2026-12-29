@@ -5,8 +5,8 @@ import { HmItemIcon } from "./HmItemIcon";
  * A compact row of friendship hearts, e.g. ♥♥♥♡♡ for 3 of 5.
  *
  * The host owns the points and the filled-heart count; this is a presentation-only meter shared by
- * the nearby neighbour cards and the Journal villager cards. It is decorative apart from its
- * accessible label (`"Wren: 2 of 5 hearts"`); the surrounding row already names the villager.
+ * the nearby neighbour cards and the Journal villager and companion cards. It is decorative apart
+ * from its accessible label (`"Wren: 2 of 5 hearts"`); the surrounding row already names its owner.
  */
 export function HmHearts({
   name,

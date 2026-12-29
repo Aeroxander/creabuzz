@@ -2,12 +2,12 @@
  * Story and journal content for the Larkspur Hollow world lab.
  *
  * Everything here is original prose written for this project. The module is pure
- * (no React, no host mutations): the Journal derives every goal and villager
- * status from live `world:interest` state passed in by the container, and the
- * unit tests in `tests/world-journal.one.test.ts` hold those derivations to the
- * data the host actually sends.
+ * (no React, no host mutations): the Journal derives every goal, villager and
+ * companion status from live `world:interest` state passed in by the container,
+ * and the unit tests in `tests/world-journal.one.test.ts` hold those derivations
+ * to the data the host actually sends.
  *
- * The village name, chapter, letter and villager biographies are presentation
+ * The village name, chapter, letter and character biographies are presentation
  * only. They add no host mechanics or festival state. Friendship hearts are
  * optional and come from the host's `self.friendship` rows; the Journal only
  * renders them.
@@ -72,6 +72,21 @@ export const VILLAGERS: readonly StoryVillager[] = [
     name: "Moss",
     role: "Farmer",
     bio: "Works the beds by the well at his own pace; strong opinions about carrots.",
+  },
+];
+
+/**
+ * The demo's companion, kept separate from the villager cards so the Journal can
+ * label him honestly and never imply he has a trade, quest or request. His heart
+ * row, like the villagers', is shown only when the host sends one.
+ */
+export const COMPANIONS: readonly StoryVillager[] = [
+  {
+    key: "biscuit",
+    npcIds: ["biscuit"],
+    name: "Biscuit",
+    role: "Farm dog",
+    bio: "Farm dog and self-appointed welcome committee; believes every pocket might hold a biscuit.",
   },
 ];
 
@@ -427,6 +442,41 @@ export function villagerCards(
       activity: activityPhrase(npc?.activity),
       activityId: npc?.activity ?? null,
       request,
+      ...(bond ? { friendship: { points: bond.points, hearts: bond.hearts, maxHearts: bond.maxHearts } } : {}),
+    };
+  });
+}
+
+/** One Journal companion card, mapped to the host's live NPC and optional friendship row. */
+export interface CompanionCardView {
+  key: string;
+  name: string;
+  role: string;
+  bio: string;
+  /** Host-reported current activity phrase, or null when the host reports none (Biscuit has no schedule). */
+  activity: string | null;
+  /** Raw host activity id when present. */
+  activityId: string | null;
+  /** Host-reported friendship for this companion, when the world enables the feature. */
+  friendship?: { points: number; hearts: number; maxHearts: number } | null;
+}
+
+/**
+ * Join the companion cast to live NPC activity and optional friendship hearts. Like
+ * `villagerCards`, every value comes from the host: no row means no `friendship` key
+ * and therefore no heart row in the Journal, never an invented zero or progress.
+ */
+export function companionCards(npcs: NpcView[], friendship: FriendshipView[] = []): CompanionCardView[] {
+  return COMPANIONS.map((companion) => {
+    const npc = npcs.find((candidate) => companion.npcIds.includes(candidate.id)) ?? null;
+    const bond = friendship.find((row) => companion.npcIds.includes(row.npcId)) ?? null;
+    return {
+      key: companion.key,
+      name: companion.name,
+      role: companion.role,
+      bio: companion.bio,
+      activity: activityPhrase(npc?.activity),
+      activityId: npc?.activity ?? null,
       ...(bond ? { friendship: { points: bond.points, hearts: bond.hearts, maxHearts: bond.maxHearts } } : {}),
     };
   });

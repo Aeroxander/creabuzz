@@ -782,6 +782,21 @@
   margin-top: 2px;
 }
 
+/* ---- companions: same card paper as the villagers, with a meadow-green medallion ---- */
+
+.hm-world .hm-journal-companions .hm-journal-villager {
+  border-color: rgba(111, 143, 60, 0.36);
+  background-image:
+    radial-gradient(90% 80% at 0% 0%, rgba(255, 255, 250, 0.9) 0%, rgba(255, 255, 250, 0) 60%),
+    linear-gradient(180deg, #fffbf1, #f4f1dd);
+}
+
+.hm-world .hm-journal-companions .hm-journal-villager-medallion {
+  border-color: #4f5f2e;
+  background-color: #7c9346;
+  background-image: radial-gradient(circle at 35% 28%, #b3c97a, #7c9346 60%, #5d7330);
+}
+
 /* ---- ahead in the almanac: narrative teasers only, no goals or progress ---- */
 
 .hm-world .hm-journal-ahead {

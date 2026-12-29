@@ -2880,7 +2880,11 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
     for (const world of resolved.worlds) {
       assert.deepEqual(
         world.npcs.map((npc) => npc.id),
-        ["guide", "moss", "pip", "bram", "tilly"],
+        // The Garden appends the four ambient farm animals after Tilly; they
+        // configure no quests, so Bram remains the only quest NPC below.
+        world.worldId === "garden"
+          ? ["guide", "moss", "pip", "bram", "tilly", "biscuit", "nutmeg", "clover", "poppy"]
+          : ["guide", "moss", "pip", "bram", "tilly"],
         `${label}/${world.worldId}: npc order`,
       );
       const bram = world.npcs.find((npc) => npc.id === "bram");

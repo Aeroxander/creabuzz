@@ -182,6 +182,11 @@ function successResultOf(result: Awaited<ReturnType<typeof talkAs>>): any {
   return result.result;
 }
 
+function failureOf(result: Awaited<ReturnType<typeof talkAs>>): { code?: string; error: string } {
+  if (result.ok) throw new Error(`expected a failed command, got ${JSON.stringify(result)}`);
+  return { code: result.code, error: result.error };
+}
+
 /** Wren (id `guide`) definition, unchanged apart from her village name and the resolved default avatar. */
 const EXPECTED_GUIDE: ResolvedNpcDefinition = {
   id: "guide",
@@ -433,8 +438,113 @@ const EXPECTED_TILLY: ResolvedNpcDefinition = {
   ],
 };
 
+/** The demo Garden's four appended animal actors, in config order. */
+const DEMO_ANIMAL_IDS = ["biscuit", "nutmeg", "clover", "poppy"] as const;
+const DEMO_HUMAN_NPC_IDS = ["guide", "moss", "pip", "bram", "tilly"] as const;
+
+const DEMO_ANIMAL_LINES = [
+  "Biscuit's tail thumps the yard dust, twice, then a third time for luck.",
+  "Biscuit sits, hopeful and very serious, and stares at your pocket.",
+  "A cold nose bumps your hand, then sniffs every pocket in turn. No biscuit? He forgives you.",
+  "Biscuit flops in the sun beside the farmhouse step, one ear up for footsteps.",
+  "He trots a proud little circle around your boots, then waits to see where you're headed.",
+  "Biscuit's ears lift at the sound of your voice, and his whole back end wags.",
+];
+
+const EXPECTED_BISCUIT: ResolvedNpcDefinition = {
+  id: "biscuit",
+  name: "Biscuit",
+  kind: "animal",
+  avatar: "dog",
+  route: [
+    { x: -7, z: -10 },
+    { x: 7, z: -10 },
+    { x: 7, z: -8 },
+    { x: -7, z: -8 },
+  ],
+  speed: 1.2,
+  loop: true,
+  dialogue: DEMO_ANIMAL_LINES,
+  dialogueRules: [],
+  schedule: [],
+};
+
+const EXPECTED_NUTMEG: ResolvedNpcDefinition = {
+  id: "nutmeg",
+  name: "Nutmeg",
+  kind: "animal",
+  avatar: "hen",
+  route: [
+    { x: -16, z: -11 },
+    { x: -11, z: -11 },
+    { x: -11, z: -9 },
+    { x: -16, z: -9 },
+  ],
+  speed: 0.7,
+  loop: true,
+  dialogue: [],
+  dialogueRules: [],
+  schedule: [],
+};
+
+const EXPECTED_CLOVER: ResolvedNpcDefinition = {
+  id: "clover",
+  name: "Clover",
+  kind: "animal",
+  avatar: "cow",
+  route: [
+    { x: 12, z: -10 },
+    { x: 17, z: -10 },
+    { x: 17, z: -7 },
+    { x: 12, z: -7 },
+  ],
+  speed: 0.9,
+  loop: true,
+  dialogue: [],
+  dialogueRules: [],
+  schedule: [],
+};
+
+const EXPECTED_POPPY: ResolvedNpcDefinition = {
+  id: "poppy",
+  name: "Poppy",
+  kind: "animal",
+  avatar: "sheep",
+  route: [
+    { x: 13, z: 2 },
+    { x: 17, z: 2 },
+    { x: 17, z: 6 },
+    { x: 13, z: 6 },
+  ],
+  speed: 0.8,
+  loop: true,
+  dialogue: [],
+  dialogueRules: [],
+  schedule: [],
+};
+
+/** Expected demo NPC ids for one world: Plaza stays human-only; Garden appends the four animals. */
+function demoNpcIds(worldId: string): string[] {
+  return worldId === "garden" ? [...DEMO_HUMAN_NPC_IDS, ...DEMO_ANIMAL_IDS] : [...DEMO_HUMAN_NPC_IDS];
+}
+
+/** Expected resolved demo NPCs for one world. */
+function demoNpcs(worldId: string): ResolvedNpcDefinition[] {
+  const humans = [EXPECTED_GUIDE, EXPECTED_MOSS, EXPECTED_PIP, EXPECTED_BRAM, EXPECTED_TILLY];
+  return worldId === "garden"
+    ? [...humans, EXPECTED_BISCUIT, EXPECTED_NUTMEG, EXPECTED_CLOVER, EXPECTED_POPPY]
+    : humans;
+}
+
+/** Expected resolved demo avatars for one world, in NPC config order. */
+function demoAvatars(worldId: string): string[] {
+  return worldId === "garden"
+    ? ["wren", "gardener", "merchant", "wren", "gardener", "dog", "hen", "cow", "sheep"]
+    : ["wren", "gardener", "merchant", "wren", "gardener"];
+}
+
 test("npc avatar config exports the supported models, defaults to wren, and copies only documented fields", () => {
-  assert.deepEqual(SUPPORTED_NPC_AVATARS, ["wren", "gardener", "merchant"]);
+  assert.deepEqual(SUPPORTED_NPC_AVATARS, ["wren", "gardener", "merchant", "dog", "hen", "cow", "sheep"]);
   assert.equal(DEFAULT_NPC_AVATAR, "wren");
 
   const resolved = resolveConfig("/tmp/creaton-npc-avatars-config-unused", [
@@ -518,7 +628,7 @@ test("npc avatar config rejects unknown, non-string, blank, padded, and case-var
         resolveConfig("/tmp/creaton-npc-avatars-config-unused", [
           worldWithNpcs([{ id: "guide", name: "Guide", avatar, route: [{ x: 0, z: 0 }] }]),
         ]),
-      { message: 'world-host: npc "guide" avatar must be one of wren, gardener, merchant' },
+      { message: 'world-host: npc "guide" avatar must be one of wren, gardener, merchant, dog, hen, cow, sheep' },
       `avatar ${JSON.stringify(avatar)} should be rejected`,
     );
   }
@@ -673,7 +783,7 @@ test("avatar selection leaves talk results, dialogue rules, schedules, and saved
   }
 });
 
-test("CLI defaults and examples/local.json define Wren (id guide), Moss, Pip, Bram, and Tilly with avatars and normalized fields", async () => {
+test("CLI defaults and examples/local.json define Wren (id guide), Moss, Pip, Bram and Tilly in both worlds plus the four Garden animals with avatars and normalized fields", async () => {
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", await readExampleWorlds()],
@@ -682,7 +792,7 @@ test("CLI defaults and examples/local.json define Wren (id guide), Moss, Pip, Br
     for (const world of worlds) {
       assert.deepEqual(
         world.npcs?.map((npc) => npc.id),
-        ["guide", "moss", "pip", "bram", "tilly"],
+        demoNpcIds(world.worldId),
         `${label}/${world.worldId}: npc order`,
       );
       const rawGuide = world.npcs![0]!;
@@ -705,12 +815,12 @@ test("CLI defaults and examples/local.json define Wren (id guide), Moss, Pip, Br
     for (const world of resolved.worlds) {
       assert.deepEqual(
         world.npcs,
-        [EXPECTED_GUIDE, EXPECTED_MOSS, EXPECTED_PIP, EXPECTED_BRAM, EXPECTED_TILLY],
+        demoNpcs(world.worldId),
         `${label}/${world.worldId}: normalized demo NPCs`,
       );
       assert.deepEqual(
         world.npcs.map((npc) => npc.avatar),
-        ["wren", "gardener", "merchant", "wren", "gardener"],
+        demoAvatars(world.worldId),
         `${label}/${world.worldId}: demo avatars`,
       );
     }
@@ -731,17 +841,19 @@ test("both demo worlds open, expose all demo avatars, and keep Wren (id guide) n
         const views = a.latestInterest().npcs;
         assert.deepEqual(
           views.map((view) => view.id),
-          ["guide", "moss", "pip", "bram", "tilly"],
+          demoNpcIds(world.worldId),
           `${label}/${world.worldId}: NPC order`,
         );
         assert.deepEqual(
           views.map((view) => view.avatar),
-          ["wren", "gardener", "merchant", "wren", "gardener"],
+          demoAvatars(world.worldId),
           `${label}/${world.worldId}: avatars`,
         );
         assert.deepEqual(
           views.map((view) => view.activity),
-          ["greeting", "tending", "trading", null, "resting"],
+          world.worldId === "garden"
+            ? ["greeting", "tending", "trading", null, "resting", null, null, null, null]
+            : ["greeting", "tending", "trading", null, "resting"],
           `${label}/${world.worldId}: initial schedule and utility activities`,
         );
         // Moss, Pip, Bram and the initially resting Tilly are stationary at this
@@ -750,7 +862,9 @@ test("both demo worlds open, expose all demo avatars, and keep Wren (id guide) n
         // (11.5, 1.5) station is already a cell centre; Tilly starts on her rest
         // activity at (2.5, 6.5) before choosing stroll at the first boundary.
         assert.deepEqual(
-          views.slice(1).map((view) => ({ id: view.id, x: view.x, z: view.z, speed: view.speed, talkable: view.talkable })),
+          views
+            .filter((view) => ["moss", "pip", "bram", "tilly"].includes(view.id))
+            .map((view) => ({ id: view.id, x: view.x, z: view.z, speed: view.speed, talkable: view.talkable })),
           [
             { id: "moss", x: 6.5, z: 6.5, speed: 0, talkable: true },
             { id: "pip", x: 11.5, z: 1.5, speed: 0, talkable: true },
@@ -760,12 +874,291 @@ test("both demo worlds open, expose all demo avatars, and keep Wren (id guide) n
           `${label}/${world.worldId}: stationary villagers and snapped stations`,
         );
 
+        if (world.worldId === "garden") {
+          const animals = views.filter((view) => (DEMO_ANIMAL_IDS as readonly string[]).includes(view.id));
+          assert.deepEqual(
+            animals.map((view) => view.id),
+            [...DEMO_ANIMAL_IDS],
+            `${label}/${world.worldId}: animal NPC order`,
+          );
+          assert.deepEqual(
+            animals.map((view) => view.avatar),
+            ["dog", "hen", "cow", "sheep"],
+            `${label}/${world.worldId}: animal avatars`,
+          );
+          assert.ok(animals.every((view) => view.kind === "animal"), `${label}/${world.worldId}: animal kind`);
+          assert.deepEqual(
+            animals.map((view) => view.talkable),
+            [true, false, false, false],
+            `${label}/${world.worldId}: only Biscuit is talkable among the animals`,
+          );
+          assert.deepEqual(
+            animals.map((view) => view.activity),
+            [null, null, null, null],
+            `${label}/${world.worldId}: animals have no schedule or utility activity`,
+          );
+          // Every animal starts on the snapped cell centre of its route's first point, already
+          // walking at its configured gentle speed. Runtime creation has pathfound every leg.
+          assert.deepEqual(
+            animals.map((view) => ({ id: view.id, x: view.x, z: view.z, speed: view.speed })),
+            [
+              { id: "biscuit", x: -6.5, z: -9.5, speed: 1.2 },
+              { id: "nutmeg", x: -15.5, z: -10.5, speed: 0.7 },
+              { id: "clover", x: 12.5, z: -9.5, speed: 0.9 },
+              { id: "poppy", x: 13.5, z: 2.5, speed: 0.8 },
+            ],
+            `${label}/${world.worldId}: animal loop starts and speeds`,
+          );
+          for (const animal of animals) {
+            assert.equal(
+              Object.hasOwn(animal, "trades"),
+              false,
+              `${label}/${world.worldId}/${animal.id}: animals advertise no trades`,
+            );
+            assert.equal(
+              Object.hasOwn(animal, "needs"),
+              false,
+              `${label}/${world.worldId}/${animal.id}: animals are not utility NPCs`,
+            );
+          }
+        }
+
         // The Guide's configured (-2, 0) station snaps to the (-1.5, 0.5) walkable cell centre
         // and remains the nearest talkable NPC to the default (0, 0) spawn.
         const guide = views.find((view) => view.id === "guide")!;
         assert.deepEqual({ x: guide.x, z: guide.z }, { x: -1.5, z: 0.5 }, `${label}/${world.worldId}: Guide station`);
         const nearest = findNearestTalkableNpc({ x: 0, z: 0 }, views, NPC_TALK_RANGE);
         assert.equal(nearest?.id, "guide", `${label}/${world.worldId}: Guide should be the nearest talkable NPC from spawn`);
+      } finally {
+        await runtime.dispose();
+        await rm(dataDir, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("demo Garden animals are value-identical in CLI defaults and examples/local.json; only Biscuit speaks or carries any other NPC mechanic", async () => {
+  const exampleWorlds = await readExampleWorlds();
+  for (const [label, worlds] of [
+    ["CLI defaults", DEFAULT_WORLDS],
+    ["examples/local.json", exampleWorlds],
+  ] as const) {
+    const plaza = worlds.find((world) => world.worldId === "plaza")!;
+    assert.deepEqual(
+      plaza.npcs?.map((npc) => npc.id),
+      [...DEMO_HUMAN_NPC_IDS],
+      `${label}: the Plaza stays human-only`,
+    );
+    assert.ok(
+      plaza.npcs!.every((npc) => !["dog", "hen", "cow", "sheep"].includes(npc.avatar ?? "")),
+      `${label}: no Plaza NPC advertises an animal avatar`,
+    );
+
+    const garden = worlds.find((world) => world.worldId === "garden")!;
+    const humans = garden.npcs!.slice(0, DEMO_HUMAN_NPC_IDS.length).map((npc) => npc.id);
+    assert.deepEqual(humans, [...DEMO_HUMAN_NPC_IDS], `${label}: the original villagers keep their order`);
+    const rawAnimals = garden.npcs!.slice(DEMO_HUMAN_NPC_IDS.length);
+    assert.deepEqual(
+      rawAnimals.map((npc) => npc.id),
+      [...DEMO_ANIMAL_IDS],
+      `${label}: the four animals are appended after Tilly`,
+    );
+    assert.deepEqual(
+      rawAnimals.map((npc) => ({ name: npc.name, kind: npc.kind, avatar: npc.avatar, speed: npc.speed, loop: npc.loop })),
+      [
+        { name: "Biscuit", kind: "animal", avatar: "dog", speed: 1.2, loop: true },
+        { name: "Nutmeg", kind: "animal", avatar: "hen", speed: 0.7, loop: true },
+        { name: "Clover", kind: "animal", avatar: "cow", speed: 0.9, loop: true },
+        { name: "Poppy", kind: "animal", avatar: "sheep", speed: 0.8, loop: true },
+      ],
+      `${label}: original animal names, kinds, avatars and gentle speeds`,
+    );
+    // Biscuit's raw script is a handful of short original action lines, with no
+    // quoted speech and no dialogue rules replacing them.
+    const rawBiscuit = rawAnimals[0]!;
+    assert.deepEqual(rawBiscuit.dialogue, DEMO_ANIMAL_LINES, `${label}: Biscuit's raw lines`);
+    assert.ok(
+      rawBiscuit.dialogue!.length >= 5 && rawBiscuit.dialogue!.length <= 6,
+      `${label}: Biscuit has five or six lines`,
+    );
+    for (const line of rawBiscuit.dialogue!) {
+      assert.ok(line.length > 0 && line.length <= 280, `${label}: Biscuit line length`);
+      assert.equal(/^["“']|["”']$/.test(line), false, `${label}: Biscuit's lines are actions, not quoted speech: ${line}`);
+    }
+    // Everything except the base route and Biscuit's lines is absent in the
+    // source config, so the animals add no new mechanics or host state.
+    for (const animal of rawAnimals) {
+      for (const field of ["dialogueRules", "dialogueTree", "quests", "trades", "schedule", "needs", "activities"]) {
+        assert.equal(
+          Object.hasOwn(animal, field),
+          false,
+          `${label}/${animal.id}: raw animal config has no ${field}`,
+        );
+      }
+    }
+    for (const silent of rawAnimals.slice(1)) {
+      assert.equal(
+        Object.hasOwn(silent, "dialogue"),
+        false,
+        `${label}/${silent.id}: silent animals configure no dialogue`,
+      );
+    }
+
+    const resolved = resolveConfig("/tmp/creaton-npc-avatars-demo-unused", [...worlds]);
+    const resolvedGarden = resolved.worlds.find((world) => world.worldId === "garden")!;
+    assert.deepEqual(
+      resolvedGarden.npcs.slice(DEMO_HUMAN_NPC_IDS.length),
+      [EXPECTED_BISCUIT, EXPECTED_NUTMEG, EXPECTED_CLOVER, EXPECTED_POPPY],
+      `${label}: resolved animals`,
+    );
+  }
+
+  // demo.ts and examples/local.json must declare exactly the same animal actors.
+  const demoGarden = DEFAULT_WORLDS.find((world) => world.worldId === "garden")!;
+  const exampleGarden = exampleWorlds.find((world) => world.worldId === "garden")!;
+  assert.deepEqual(
+    exampleGarden.npcs!.slice(DEMO_HUMAN_NPC_IDS.length),
+    demoGarden.npcs!.slice(DEMO_HUMAN_NPC_IDS.length),
+    "Garden animals in demo.ts and examples/local.json are value-identical",
+  );
+});
+
+test("demo Garden opens with all four animals walking open ground; Biscuit's first talk raises friendship and the silent animals never gain hearts", async () => {
+  for (const [label, worlds] of [
+    ["CLI defaults", DEFAULT_WORLDS],
+    ["examples/local.json", await readExampleWorlds()],
+  ] as const) {
+    const garden = worlds.find((world) => world.worldId === "garden")!;
+    for (const world of [garden]) {
+      const clock = makeClock();
+      const dataDir = await mkdtemp(path.join(tmpdir(), `creaton-npc-animals-talk-`));
+      const runtime = await openRuntime(dataDir, world, () => clock.nowMs);
+      try {
+        const a = new MockTransport();
+        await join(runtime, "sA", a, PLAYER_A_KEYS, "Ada", clock.seconds());
+        const animalView = (views: any[], id: string) => views.find((view) => view.id === id)!;
+        const initial = a.latestInterest();
+        assert.deepEqual(
+          initial.npcs.map((view) => view.id),
+          [...DEMO_HUMAN_NPC_IDS, ...DEMO_ANIMAL_IDS],
+          `${label}: NPC order`,
+        );
+        // The host schedules every configured NPC in its friendship rows, so the
+        // animals start at zero (they never gain hearts) and Biscuit's row moves
+        // only after a real accepted talk.
+        const initialBond = initial.self.friendship!.find((row) => row.npcId === "biscuit");
+        assert.deepEqual(initialBond, {
+          npcId: "biscuit",
+          name: "Biscuit",
+          points: 0,
+          max: 100,
+          hearts: 0,
+          maxHearts: 5,
+        });
+        for (const id of ["nutmeg", "clover", "poppy"]) {
+          assert.equal(
+            initial.self.friendship!.find((row) => row.npcId === id)?.points,
+            0,
+            `${label}/${id}: starts at zero friendship`,
+          );
+        }
+
+        // Talk to Biscuit at his current authoritative pose. The first accepted
+        // talk returns the first action line and stores the configured +2 points.
+        const player = runtime.state.players[PLAYER_A]!;
+        const biscuitAtStart = animalView(initial.npcs, "biscuit");
+        player.x = biscuitAtStart.x;
+        player.z = biscuitAtStart.z;
+        const firstTalk = successResultOf(await talkAs(runtime, "sA", PLAYER_A, "biscuit", clock));
+        assert.deepEqual(firstTalk, {
+          npcId: "biscuit",
+          name: "Biscuit",
+          kind: "animal",
+          line: DEMO_ANIMAL_LINES[0],
+          lineIndex: 0,
+          at: clock.seconds(),
+        });
+        const talkEvent = a.latestEvent("npc:talk");
+        assert.deepEqual(
+          { from: talkEvent.data.from, name: talkEvent.data.name, npcId: talkEvent.data.npcId, kind: talkEvent.data.kind, line: talkEvent.data.line },
+          { from: PLAYER_A, name: "Biscuit", npcId: "biscuit", kind: "animal", line: DEMO_ANIMAL_LINES[0] },
+          `${label}: Biscuit's talk broadcasts the standard npc:talk event`,
+        );
+        runtime.tick(100);
+        const afterTalk = a.latestInterest();
+        const biscuitBond = afterTalk.self.friendship!.find((row) => row.npcId === "biscuit")!;
+        assert.equal(biscuitBond.points, 2, `${label}: Biscuit's first accepted talk raises friendship by talkGain`);
+        assert.equal(
+          biscuitBond.hearts,
+          Math.floor((biscuitBond.points * biscuitBond.maxHearts) / biscuitBond.max),
+          `${label}: Biscuit's heart count is derived from host points`,
+        );
+        assert.equal(runtime.state.players[PLAYER_A]!.friendship?.biscuit, 2, `${label}: points are host-stored`);
+
+        // Every other animal is silent: an in-range talk is rejected as
+        // npc_no_dialogue, writes no npc:talk event and leaves no friendship row
+        // for the player (the interest row stays at zero).
+        const silentIds = ["nutmeg", "clover", "poppy"] as const;
+        for (const id of silentIds) {
+          const view = animalView(a.latestInterest().npcs, id);
+          player.x = view.x;
+          player.z = view.z;
+          clock.advance(250);
+          const eventsBefore = a.events("npc:talk").length;
+          assert.deepEqual(
+            failureOf(await talkAs(runtime, "sA", PLAYER_A, id, clock)),
+            { code: "npc_no_dialogue", error: `${view.name} has nothing to say right now.` },
+            `${label}/${id}: silent animal talk is rejected`,
+          );
+          assert.equal(a.events("npc:talk").length, eventsBefore, `${label}/${id}: no talk event`);
+          assert.equal(
+            Object.hasOwn(runtime.state.players[PLAYER_A]!, "friendship") &&
+              Object.hasOwn(runtime.state.players[PLAYER_A]!.friendship!, id),
+            false,
+            `${label}/${id}: silent talk stores no friendship points`,
+          );
+        }
+
+        // The animals keep walking their loops at their configured gentle speeds
+        // (below the animation Run threshold) and stay inside the Garden bounds.
+        const beforeWalk = new Map(
+          a.latestInterest().npcs
+            .filter((view) => (DEMO_ANIMAL_IDS as readonly string[]).includes(view.id))
+            .map((view) => [view.id, { x: view.x, z: view.z }]),
+        );
+        // 15 s keeps every animal well short of completing its loop (and the
+        // follower spends up to one tick per waypoint transition), so each one
+        // must have moved a meaningful distance from its snapshot position.
+        for (let tick = 0; tick < 15; tick += 1) runtime.tick(1000);
+        const walked = a.latestInterest();
+        for (const id of DEMO_ANIMAL_IDS) {
+          const view = animalView(walked.npcs, id);
+          const start = beforeWalk.get(id)!;
+          assert.ok(
+            Math.hypot(view.x - start.x, view.z - start.z) > 1,
+            `${label}/${id}: animal keeps walking its loop`,
+          );
+          assert.ok(Math.abs(view.x) <= 24 && Math.abs(view.z) <= 24, `${label}/${id}: animal stays inside the Garden bounds`);
+          assert.ok(view.speed > 0 && view.speed < 4.2, `${label}/${id}: gentle speed stays below the Run animation threshold`);
+        }
+        const end = a.latestInterest();
+        for (const id of silentIds) {
+          assert.equal(
+            end.self.friendship!.find((row) => row.npcId === id)!.points,
+            0,
+            `${label}/${id}: still zero friendship after walking`,
+          );
+          assert.equal(
+            Object.hasOwn(runtime.state.players[PLAYER_A]!.friendship ?? {}, id),
+            false,
+            `${label}/${id}: no stored friendship entry`,
+          );
+        }
+        assert.equal(
+          end.self.friendship!.find((row) => row.npcId === "biscuit")!.points,
+          2,
+          `${label}: only Biscuit has friendship points`,
+        );
       } finally {
         await runtime.dispose();
         await rm(dataDir, { recursive: true, force: true });

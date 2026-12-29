@@ -785,6 +785,85 @@ const DEMO_TILLY_NPC: NpcDefinition = {
   ],
 };
 
+/**
+ * The Garden's farm animals use the existing NPC mechanics only: a looping
+ * route over open ground, host-authoritative walking and the normal talk and
+ * friendship paths. Biscuit is the one talkable animal, with a short original
+ * action script (no quoted speech); Nutmeg, Clover and Poppy are silent
+ * ambient actors, so the host rejects talks to them and they never earn
+ * hearts. None of the four has a schedule, trade, quest or dialogue rule.
+ */
+const DEMO_BISCUIT_NPC: NpcDefinition = {
+  id: "biscuit",
+  name: "Biscuit",
+  kind: "animal",
+  avatar: "dog",
+  speed: 1.2,
+  loop: true,
+  route: [
+    { x: -7, z: -10 },
+    { x: 7, z: -10 },
+    { x: 7, z: -8 },
+    { x: -7, z: -8 },
+  ],
+  dialogue: [
+    "Biscuit's tail thumps the yard dust, twice, then a third time for luck.",
+    "Biscuit sits, hopeful and very serious, and stares at your pocket.",
+    "A cold nose bumps your hand, then sniffs every pocket in turn. No biscuit? He forgives you.",
+    "Biscuit flops in the sun beside the farmhouse step, one ear up for footsteps.",
+    "He trots a proud little circle around your boots, then waits to see where you're headed.",
+    "Biscuit's ears lift at the sound of your voice, and his whole back end wags.",
+  ],
+};
+
+/** Nutmeg the hen: a silent ambient loop on the open ground in front of the coop. */
+const DEMO_NUTMEG_NPC: NpcDefinition = {
+  id: "nutmeg",
+  name: "Nutmeg",
+  kind: "animal",
+  avatar: "hen",
+  speed: 0.7,
+  loop: true,
+  route: [
+    { x: -16, z: -11 },
+    { x: -11, z: -11 },
+    { x: -11, z: -9 },
+    { x: -16, z: -9 },
+  ],
+};
+
+/** Clover the cow: a silent ambient loop on the open ground in front of the barn. */
+const DEMO_CLOVER_NPC: NpcDefinition = {
+  id: "clover",
+  name: "Clover",
+  kind: "animal",
+  avatar: "cow",
+  speed: 0.9,
+  loop: true,
+  route: [
+    { x: 12, z: -10 },
+    { x: 17, z: -10 },
+    { x: 17, z: -7 },
+    { x: 12, z: -7 },
+  ],
+};
+
+/** Poppy the sheep: a silent ambient loop on the open meadow east of the well. */
+const DEMO_POPPY_NPC: NpcDefinition = {
+  id: "poppy",
+  name: "Poppy",
+  kind: "animal",
+  avatar: "sheep",
+  speed: 0.8,
+  loop: true,
+  route: [
+    { x: 13, z: 2 },
+    { x: 17, z: 2 },
+    { x: 17, z: 6 },
+    { x: 13, z: 6 },
+  ],
+};
+
 export const DEFAULT_WORLDS: WorldDefinition[] = [
   {
     worldId: "plaza",
@@ -828,6 +907,16 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     coins: { starting: 30 },
     filterDialogueChoices: true,
     friendship: { enabled: true, talkGain: 2, tradeGain: 2, questGain: 10, max: 100, hearts: 5 },
-    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],
+    npcs: [
+      DEMO_GUIDE_NPC,
+      DEMO_MOSS_NPC,
+      DEMO_PIP_NPC,
+      DEMO_BRAM_NPC,
+      DEMO_TILLY_NPC,
+      DEMO_BISCUIT_NPC,
+      DEMO_NUTMEG_NPC,
+      DEMO_CLOVER_NPC,
+      DEMO_POPPY_NPC,
+    ],
   },
 ];

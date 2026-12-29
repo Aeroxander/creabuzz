@@ -112,10 +112,15 @@ const NPC_RIG_GLBS: Record<string, string> = {
   bram: "/world-assets/hm/characters/bram.glb",
   tilly: "/world-assets/hm/characters/tilly.glb",
   pip: "/world-assets/hm/characters/pip.glb",
+  dog: "/world-assets/hm/animals/dog.glb",
+  hen: "/world-assets/hm/animals/hen.glb",
+  cow: "/world-assets/hm/animals/cow.glb",
+  sheep: "/world-assets/hm/animals/sheep.glb",
 };
 /**
- * Rigs for the five demo cast members, keyed by NPC id. The host advertises three avatar hints
- * (`wren`, `gardener`, `merchant`) for the whole cast; custom worlds without a known id use the hint.
+ * Rigs for the demo cast, keyed by NPC id: the five villagers plus the Garden animals
+ * (`biscuit` the dog, `nutmeg` the hen, `clover` the cow and `poppy` the sheep). Custom worlds
+ * without a known id fall through to the host `avatar` hint below.
  */
 const NPC_CAST_RIGS: Record<string, string> = {
   guide: "wren",
@@ -123,13 +128,30 @@ const NPC_CAST_RIGS: Record<string, string> = {
   pip: "pip",
   bram: "bram",
   tilly: "tilly",
+  biscuit: "dog",
+  nutmeg: "hen",
+  clover: "cow",
+  poppy: "sheep",
 };
 const NPC_AVATAR_RIGS: Record<string, string> = {
   wren: "wren",
   gardener: "tilly",
   merchant: "pip",
+  dog: "dog",
+  hen: "hen",
+  cow: "cow",
+  sheep: "sheep",
 };
 const DEFAULT_NPC_AVATAR = "wren";
+/** The player and villager rigs ship all five clips. */
+const PLAYER_RIG_CLIPS = ["Idle", "Walk", "Run", "Jump", "Use"] as const;
+/**
+ * Animal NPC rigs guarantee only `Idle` and `Walk` (`dog` may also carry `Run`). Loading this explicit
+ * list keeps an absent `Run`/`Jump`/`Use` clip from failing the whole fetch; the demo animal speeds stay
+ * well under the animation `Run` threshold, and a custom fast animal maps a missing `Run` to `Walk`.
+ */
+const ANIMAL_RIG_CLIPS = ["Idle", "Walk"] as const;
+const ANIMAL_NPC_RIGS = new Set(["dog", "hen", "cow", "sheep"]);
 const INITIAL_CAMERA_ORBIT = { yaw: 0, pitch: 0.58, radius: 12 };
 const MIN_CAMERA_PITCH = 0.2;
 const MAX_CAMERA_PITCH = 1.28;
@@ -280,18 +302,32 @@ function loadSceneAsset(asset: string): Promise<ModelViewerPart[]> {
   return pending;
 }
 
-async function fetchAvatarAssets(url: string): Promise<AvatarAssets> {
+async function fetchAvatarAssets(
+  url: string,
+  clipNames: readonly string[] = PLAYER_RIG_CLIPS,
+): Promise<AvatarAssets> {
   const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = await response.arrayBuffer();
-  const clips: Record<string, number> & { Idle: number } = {
-    Idle: Animation.clip({ glb: bytes, animation: "Idle" }),
-    Walk: Animation.clip({ glb: bytes, animation: "Walk" }),
-    Run: Animation.clip({ glb: bytes, animation: "Run" }),
-    Jump: Animation.clip({ glb: bytes, animation: "Jump" }),
-    Use: Animation.clip({ glb: bytes, animation: "Use" }),
-  };
-  return { prefab: Scene.prefab(bytes), clips };
+  const clips: Record<string, number> = {};
+  for (const animation of clipNames) clips[animation] = Animation.clip({ glb: bytes, animation });
+  const idle = clips.Idle;
+  if (idle === undefined) throw new Error(`rig ${url} has no Idle clip`);
+  return { prefab: Scene.prefab(bytes), clips: { ...clips, Idle: idle } };
+}
+
+/**
+ * Pick the clip to blend to for an animation state. Every rig has `Idle`; a missing `Run`
+ * (animal rigs ship only Idle + Walk) falls back to `Walk`, and any other missing state to `Idle`.
+ */
+function playbackClipFor(assets: AvatarAssets, clip: string): number {
+  const direct = assets.clips[clip];
+  if (direct !== undefined) return direct;
+  if (clip === "Run") {
+    const walk = assets.clips.Walk;
+    if (walk !== undefined) return walk;
+  }
+  return assets.clips.Idle;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -864,9 +900,12 @@ export function OneGameWorldLab() {
       const settled = await Promise.all(
         Object.entries(NPC_RIG_GLBS).map(async ([key, url]) => {
           try {
-            return [key, await fetchAvatarAssets(url)] as const;
+            // Animal rigs only guarantee Idle + Walk; loading that explicit clip list keeps an
+            // absent Run/Jump/Use from rejecting the whole rig and falling back to a villager.
+            const clipNames = ANIMAL_NPC_RIGS.has(key) ? ANIMAL_RIG_CLIPS : PLAYER_RIG_CLIPS;
+            return [key, await fetchAvatarAssets(url, clipNames)] as const;
           } catch (error) {
-            console.warn(`world lab: villager rig "${key}" unavailable; it will fall back`, error);
+            console.warn(`world lab: NPC rig "${key}" unavailable; it will fall back`, error);
             return [key, null] as const;
           }
         }),
@@ -1968,11 +2007,9 @@ export function OneGameWorldLab() {
           const snap = selfAnimation.update(dt, { speed: activeController.state.speed, grounded: activeController.state.grounded, verticalVelocity: activeController.state.vy });
           const blending = world.has(selfEntity, Animation.Blend);
           if (!blending && snap.clip !== selfClip) {
-            const to = avatarSet.clips[snap.clip] ?? avatarSet.clips.Idle;
-            if (to !== undefined) {
-              world.add(selfEntity, Animation.Blend({ to, duration: Math.max(snap.fade, 0.12) }));
-              selfClip = snap.clip;
-            }
+            const to = playbackClipFor(avatarSet, snap.clip);
+            world.add(selfEntity, Animation.Blend({ to, duration: Math.max(snap.fade, 0.12) }));
+            selfClip = snap.clip;
           }
           const clip = world.entity(selfEntity).get(Animation.Player);
           if (clip) clip.speed = snap.playbackRate;
@@ -2013,11 +2050,9 @@ export function OneGameWorldLab() {
           const snap = avatar.animation.update(dt, { speed: avatar.speed, grounded: avatar.grounded });
           const blending = world.has(avatar.entity, Animation.Blend);
           if (!blending && snap.clip !== avatar.clip) {
-            const to = playback.clips[snap.clip] ?? playback.clips.Idle;
-            if (to !== undefined) {
-              world.add(avatar.entity, Animation.Blend({ to, duration: Math.max(snap.fade, 0.12) }));
-              avatar.clip = snap.clip;
-            }
+            const to = playbackClipFor(playback, snap.clip);
+            world.add(avatar.entity, Animation.Blend({ to, duration: Math.max(snap.fade, 0.12) }));
+            avatar.clip = snap.clip;
           }
           const clip = world.entity(avatar.entity).get(Animation.Player);
           if (clip) clip.speed = snap.playbackRate;

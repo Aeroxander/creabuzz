@@ -2822,6 +2822,118 @@
               ]
             }
           ]
+        },
+        {
+          "id": "biscuit",
+          "name": "Biscuit",
+          "kind": "animal",
+          "avatar": "dog",
+          "speed": 1.2,
+          "loop": true,
+          "route": [
+            {
+              "x": -7,
+              "z": -10
+            },
+            {
+              "x": 7,
+              "z": -10
+            },
+            {
+              "x": 7,
+              "z": -8
+            },
+            {
+              "x": -7,
+              "z": -8
+            }
+          ],
+          "dialogue": [
+            "Biscuit's tail thumps the yard dust, twice, then a third time for luck.",
+            "Biscuit sits, hopeful and very serious, and stares at your pocket.",
+            "A cold nose bumps your hand, then sniffs every pocket in turn. No biscuit? He forgives you.",
+            "Biscuit flops in the sun beside the farmhouse step, one ear up for footsteps.",
+            "He trots a proud little circle around your boots, then waits to see where you're headed.",
+            "Biscuit's ears lift at the sound of your voice, and his whole back end wags."
+          ]
+        },
+        {
+          "id": "nutmeg",
+          "name": "Nutmeg",
+          "kind": "animal",
+          "avatar": "hen",
+          "speed": 0.7,
+          "loop": true,
+          "route": [
+            {
+              "x": -16,
+              "z": -11
+            },
+            {
+              "x": -11,
+              "z": -11
+            },
+            {
+              "x": -11,
+              "z": -9
+            },
+            {
+              "x": -16,
+              "z": -9
+            }
+          ]
+        },
+        {
+          "id": "clover",
+          "name": "Clover",
+          "kind": "animal",
+          "avatar": "cow",
+          "speed": 0.9,
+          "loop": true,
+          "route": [
+            {
+              "x": 12,
+              "z": -10
+            },
+            {
+              "x": 17,
+              "z": -10
+            },
+            {
+              "x": 17,
+              "z": -7
+            },
+            {
+              "x": 12,
+              "z": -7
+            }
+          ]
+        },
+        {
+          "id": "poppy",
+          "name": "Poppy",
+          "kind": "animal",
+          "avatar": "sheep",
+          "speed": 0.8,
+          "loop": true,
+          "route": [
+            {
+              "x": 13,
+              "z": 2
+            },
+            {
+              "x": 17,
+              "z": 2
+            },
+            {
+              "x": 17,
+              "z": 6
+            },
+            {
+              "x": 13,
+              "z": 6
+            }
+          ]
         }
       ]
     }

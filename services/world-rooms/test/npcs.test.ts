@@ -615,7 +615,12 @@ test("example host config resolves the demo Wren (id guide) for both worlds outs
   for (const world of config.worlds) {
     assert.deepEqual(
       world.npcs.map((entry) => entry.id),
-      ["guide", "moss", "pip", "bram", "tilly"],
+      // The Plaza stays human-only; the Garden appends its four animal actors
+      // (Biscuit the dog, then Nutmeg the hen, Clover the cow and Poppy the
+      // sheep) after Tilly.
+      world.worldId === "garden"
+        ? ["guide", "moss", "pip", "bram", "tilly", "biscuit", "nutmeg", "clover", "poppy"]
+        : ["guide", "moss", "pip", "bram", "tilly"],
       `${world.worldId} demo NPC order`,
     );
     const npc = world.npcs.find((entry) => entry.id === "guide");

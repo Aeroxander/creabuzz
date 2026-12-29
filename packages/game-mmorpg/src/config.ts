@@ -1020,8 +1020,14 @@ export interface ResolvedNpcTrade {
   stock: number | null;
 }
 
-/** Avatar models the reference client can render for an NPC. */
-export const SUPPORTED_NPC_AVATARS = ["wren", "gardener", "merchant"] as const;
+/**
+ * Avatar models the reference client can render for an NPC, in stable order.
+ * `wren`, `gardener` and `merchant` are the original villager rigs; `dog`,
+ * `hen`, `cow` and `sheep` are ambient farm-animal rigs whose GLBs carry only
+ * `Idle` and `Walk` clips. The older names keep their positions so existing
+ * configs and the demo cast stay unchanged. Omitted defaults to `wren`.
+ */
+export const SUPPORTED_NPC_AVATARS = ["wren", "gardener", "merchant", "dog", "hen", "cow", "sheep"] as const;
 
 /** One supported NPC avatar name. */
 export type NpcAvatar = (typeof SUPPORTED_NPC_AVATARS)[number];

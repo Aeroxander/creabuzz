@@ -5,10 +5,10 @@ import { CARD_CLASS } from "./styles";
 import type { FriendshipView, NpcView, PlayerView, WorldInfo } from "./types";
 
 /**
- * Nearby players and host villagers, written as a cozy neighbours card rather
- * than a debug list: counts are icon chips, NPC rows get a little medallion and
- * role tag, and coordinates/need numbers live in hover titles instead of the
- * main reading line.
+ * Nearby players and host neighbours (villagers and farm animals), written as a
+ * cozy neighbours card rather than a debug list: counts are icon chips, NPC rows
+ * get a little medallion and role tag, and coordinates/need numbers live in hover
+ * titles instead of the main reading line. Rows never imply trades or requests.
  */
 export function NearbyPanel({
   activeWorld,
@@ -44,9 +44,9 @@ export function NearbyPanel({
             {players.length}
           </span>
           <span
-            aria-label={`${npcs.length} ${npcs.length === 1 ? "villager" : "villagers"} nearby`}
+            aria-label={`${npcs.length} ${npcs.length === 1 ? "neighbour" : "neighbours"} nearby`}
             className="hm-nearby-count"
-            title={`${npcs.length} ${npcs.length === 1 ? "villager" : "villagers"} nearby`}
+            title={`${npcs.length} ${npcs.length === 1 ? "neighbour" : "neighbours"} nearby`}
           >
             <span aria-hidden="true" className="hm-nearby-leaf" />
             {npcs.length}
@@ -87,7 +87,7 @@ export function NearbyPanel({
 
       {npcs.length > 0 ? (
         <div className="mt-3 border-t border-white/10 pt-3" data-testid="world-lab-npcs">
-          <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Villagers</h3>
+          <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Neighbours</h3>
           <ul className="mt-1.5 flex flex-col gap-2 text-xs">
             {npcs.map((npc) => {
               const bond = friendshipByNpc.get(npc.id);

@@ -2,10 +2,13 @@ import { expect, test } from 'one/test'
 import {
   BRAM_LETTER,
   CHAPTER_ONE,
+  COMPANIONS,
   LATER_CHAPTERS,
   VILLAGE_NAME,
+  VILLAGERS,
   activityPhrase,
   chapterSeasonLabel,
+  companionCards,
   journalGoals,
   laterChapterStatus,
   storyItemLabel,
@@ -309,6 +312,58 @@ test('villager cards join live NPC activity and request state without inventing 
   expect(offline.map((card) => card.activity)).toEqual([null, null, null, null, null])
   expect(offline.map((card) => card.request)).toEqual([null, null, null, null, null])
   expect(offline[2]!.bio.includes('welcome table')).toBe(true)
+})
+
+test('the Journal companion card maps host Biscuit activity and optional hearts without inventing progress', () => {
+  // Biscuit is the one companion, kept out of the villager cast so the Journal can
+  // label him honestly and never imply a trade, quest or request.
+  expect(COMPANIONS.map((companion) => companion.key)).toEqual(['biscuit'])
+  expect(COMPANIONS[0]!.npcIds).toEqual(['biscuit'])
+  expect(COMPANIONS[0]!.name).toBe('Biscuit')
+  expect(COMPANIONS[0]!.role).toBe('Farm dog')
+  expect(COMPANIONS[0]!.bio.includes('welcome committee')).toBe(true)
+  const villagerKeys = new Set(VILLAGERS.map((villager) => villager.key))
+  expect(COMPANIONS.every((companion) => !villagerKeys.has(companion.key))).toBe(true)
+  expect(VILLAGERS.flatMap((villager) => villager.npcIds).includes('biscuit')).toBe(false)
+
+  // No NPCs or friendship rows yet: the card shows name/role/bio but invents no
+  // activity, hearts or request state.
+  const offline = companionCards([], [])
+  expect(offline).toEqual([
+    {
+      key: 'biscuit',
+      name: 'Biscuit',
+      role: 'Farm dog',
+      bio: 'Farm dog and self-appointed welcome committee; believes every pocket might hold a biscuit.',
+      activity: null,
+      activityId: null,
+    },
+  ])
+  expect('friendship' in offline[0]!).toBe(false)
+  expect('request' in offline[0]!).toBe(false)
+
+  const npcs = [makeNpc('guide', 'Wren', 'greeting'), makeNpc('biscuit', 'Biscuit', null)]
+  const noHearts = companionCards(npcs, [])
+  expect(noHearts[0]!.activity).toBe(null)
+  expect('friendship' in noHearts[0]!).toBe(false)
+
+  // A friendship row for a villager must never be read as Biscuit's.
+  const villagerRow = companionCards(npcs, [
+    { npcId: 'guide', name: 'Wren', points: 40, max: 100, hearts: 2, maxHearts: 5 },
+  ])
+  expect('friendship' in villagerRow[0]!).toBe(false)
+
+  // Host-reported hearts pass through unchanged; no local progress is added.
+  const withRow = companionCards(npcs, [
+    { npcId: 'biscuit', name: 'Biscuit', points: 20, max: 100, hearts: 1, maxHearts: 5 },
+    { npcId: 'guide', name: 'Wren', points: 40, max: 100, hearts: 2, maxHearts: 5 },
+  ])
+  expect(withRow[0]!.friendship).toEqual({ points: 20, hearts: 1, maxHearts: 5 })
+
+  // A custom host may give Biscuit an activity; the card reads it from the live NPC.
+  const patrolling = companionCards([makeNpc('biscuit', 'Biscuit', 'patrolling')], [])[0]!
+  expect(patrolling.activity).toBe('walking the lantern rounds')
+  expect(patrolling.activityId).toBe('patrolling')
 })
 
 test('activityPhrase maps known host activity ids and humanises unknown ones', () => {

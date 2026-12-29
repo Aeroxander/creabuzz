@@ -3556,6 +3556,16 @@ const RAW_TILLY_ACTIVITIES = [
   },
 ];
 
+/** Human villagers keep their exact order in both worlds; the Garden appends its four animals after Tilly. */
+const DEMO_HUMAN_NPC_IDS = ["guide", "moss", "pip", "bram", "tilly"] as const;
+const DEMO_ANIMAL_NPC_IDS = ["biscuit", "nutmeg", "clover", "poppy"] as const;
+const demoNpcIds = (worldId: string): string[] =>
+  worldId === "garden" ? [...DEMO_HUMAN_NPC_IDS, ...DEMO_ANIMAL_NPC_IDS] : [...DEMO_HUMAN_NPC_IDS];
+const demoAvatars = (worldId: string): string[] =>
+  worldId === "garden"
+    ? ["wren", "gardener", "merchant", "wren", "gardener", "dog", "hen", "cow", "sheep"]
+    : ["wren", "gardener", "merchant", "wren", "gardener"];
+
 test("both demo configs append Tilly after Bram with the exact needs/activities and resolved shape", async () => {
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
@@ -3565,7 +3575,7 @@ test("both demo configs append Tilly after Bram with the exact needs/activities 
     for (const world of worlds) {
       assert.deepEqual(
         world.npcs?.map((npc) => npc.id),
-        ["guide", "moss", "pip", "bram", "tilly"],
+        demoNpcIds(world.worldId),
         `${label}/${world.worldId}: demo NPC order`,
       );
       const rawTilly = world.npcs!.find((npc) => npc.id === "tilly")!;
@@ -3587,7 +3597,7 @@ test("both demo configs append Tilly after Bram with the exact needs/activities 
     for (const world of resolved.worlds) {
       assert.deepEqual(
         world.npcs.map((npc) => npc.id),
-        ["guide", "moss", "pip", "bram", "tilly"],
+        demoNpcIds(world.worldId),
         `${label}/${world.worldId}: resolved NPC order`,
       );
       const tillly = world.npcs.find((npc) => npc.id === "tilly")!;
@@ -3612,7 +3622,7 @@ test("both demo configs append Tilly after Bram with the exact needs/activities 
       assert.deepEqual(tillly, expected, `${label}/${world.worldId}: resolved Tilly`);
       assert.deepEqual(
         world.npcs.map((npc) => npc.avatar),
-        ["wren", "gardener", "merchant", "wren", "gardener"],
+        demoAvatars(world.worldId),
         `${label}/${world.worldId}: avatars`,
       );
     }
@@ -3648,17 +3658,19 @@ test("both demo worlds open, Tilly starts resting and cycles rest to stroll to t
         );
         assert.deepEqual(
           views().map((entry) => entry.id),
-          ["guide", "moss", "pip", "bram", "tilly"],
+          demoNpcIds(world.worldId),
           `${label}/${world.worldId}: NPC order`,
         );
         assert.deepEqual(
           views().map((entry) => entry.avatar),
-          ["wren", "gardener", "merchant", "wren", "gardener"],
+          demoAvatars(world.worldId),
           `${label}/${world.worldId}: avatars`,
         );
         assert.deepEqual(
           views().map((entry) => entry.activity),
-          ["greeting", "tending", "trading", null, "resting"],
+          world.worldId === "garden"
+            ? ["greeting", "tending", "trading", null, "resting", null, null, null, null]
+            : ["greeting", "tending", "trading", null, "resting"],
           `${label}/${world.worldId}: initial activities`,
         );
         assert.deepEqual(
