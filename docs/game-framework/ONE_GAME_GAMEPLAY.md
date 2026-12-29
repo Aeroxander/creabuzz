@@ -177,9 +177,18 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   untouched, dry crops stay dry under clear/heat, and a rain-watered crop stays watered after the rain ends. A world with
   seasons or weather writes `growSeconds`; only a world with neither keeps the old 3-key record.
   `/worlds.energy.regenPerSecond` remains the base rate, and weather applies even without Garden energy. The `next`
-  entry and countdown come from the same host clock (last entry wraps to first). There is no 3D scene lighting,
-  cloud/rain physics, cross-host calendar or off-season weather restriction; overlays and HUD are presentation
-  only. Optional host-timed crop pests are separate fixed-cycle behaviour (below), not weather simulation.
+  entry and countdown come from the same host clock (last entry wraps to first). The reference client also drives
+  **3D lighting** from the same environment: a pure `world-lighting` helper interpolates day → twilight → night on
+  `darkness` (sun 70,000/30,000/6,000 lux, sun colour, ambient intensity ×1/0.65/0.38 of the engine baseline, sky
+  zenith/horizon/ground/clouds, lantern 0/450/1,500 lumens), rotates the sun by host `hour`, and applies presentational
+  weather styling (rain: sun ×0.62, cooled colour, ambient ×0.85, clouds 0.92; heat: sun ×1.08, warm colour, ambient
+  ×1.05, clouds 0.28; clear/other keep the phase cloud stops). Warm point lights at `lantern` scene props glow at
+  dusk/night. The debug hook adds `lighting` (`mode`, `phase`, `weatherId`, `darkness`, `hour`, sun/ambient/sky colours
+  and intensities, `clouds`, `lanternIntensity`, `lanternCount`); hosts without an environment keep the static
+  70,000-lux baseline (`mode: "static"`). Lighting is presentation only, resets on world switch and is not in the
+  protocol, saves or `/worlds`. There is no cloud/rain physics, cross-host calendar or off-season weather restriction;
+  3D lighting, overlays and HUD are presentation only. Optional host-timed crop pests are separate fixed-cycle
+  behaviour (below), not weather simulation.
 - **Crop pests:** a Garden may configure `garden.pests` (`afterSeconds` integer 1..86400 default 10, optional `weather`
   1..8 configured weather ids requiring a weather cycle; invalid/non-object values fail `world-host: garden pests for
   <worldId> ...`; omitted = no pests, and the demo has none). The garden tick deterministically gives each crop at most
@@ -651,6 +660,19 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   Screenshot: [images/one-game-world-lab-environment.png](images/one-game-world-lab-environment.png). On a host without
   environment config, `/worlds.environment` was null, debug `environment` was null, and no environment HUD/daylight/rain
   elements rendered; the dialogue-tree browser regression stayed green;
+- an **environment-lighting run** in a Garden (16 s day, 8 s clear/rain/heat cycle; 280 samples over 24 s) covered all
+  four phases and three weathers. Clear day: 70,000 lux, sun `[1,0.97,0.9]`, ambient 1000, clouds 0.12, lantern 0.
+  Clear night: 6,000 lux, sun `[0.58,0.68,1]`, ambient 380, clouds 0.15, lantern 1,500, sun direction
+  `[-0.613,-1,-0.379]` → `[0.593,-1,-0.411]` across the run. Rain day: 43,400 lux, cooled sun `[0.72,0.795,0.882]`,
+  ambient 850, clouds 0.92. Heat day: 75,600 lux, warm sun `[1,0.873,0.684]`, ambient 1050, clouds 0.28. Nine distinct
+  sun levels (3,720–75,600 lux) and lantern levels 0–1,500 were observed with one lantern point light; the daylight
+  tint overlay remained present at day and night and the HUD was unchanged. On a host without environment config (plaza)
+  debug `environment` was null and `lighting.mode` was `"static"` with 70,000 lux, white sun `[1,1,1]`, baseline
+  ambient 1000 / sky colour / clouds 0.5, lantern intensity 0 and no daylight overlay. Screenshots:
+  [images/one-game-world-lab-lighting-day.png](images/one-game-world-lab-lighting-day.png),
+  [images/one-game-world-lab-lighting-night.png](images/one-game-world-lab-lighting-night.png),
+  [images/one-game-world-lab-lighting-rain.png](images/one-game-world-lab-lighting-rain.png). Visual sign-off is a
+  human task;
 - a **live-demo environment check** on `:4200` Garden: the demo host advertised the 240 s day / 45 s clear-rain-heat
   cycle for both worlds; the Garden HUD read `Day · 16:21 · Rain · regen ×1.5` with the daylight and rain overlays
   present;
@@ -901,8 +923,8 @@ Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-av
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
-4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
-protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **100** (69 + 12 world-lighting + 4
+manifest-verification + 4 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
 template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **542 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
@@ -972,8 +994,7 @@ Idle).
   (needs 1..4 + activities 1..8; deterministic scoring with config-order ties unless optional `utilityRandomness` adds
   seeded jitter; activity durations/relief) choose activities host-side and reset to the next activity's route start on
   a switch; utility need values and random draw counters persist in the world save and needs are shown in the HUD, but
-  there is no per-player identity weighting, dynamic route replanning, day/night lighting, hiding/despawn or
-  per-activity dialogue. Dialogue is a scripted per-player line
+  there is no per-player identity weighting, dynamic route replanning, hiding/despawn or per-activity dialogue. Dialogue is a scripted per-player line
   cycle (≤16 lines, ≤280 chars, 250 ms cooldown, 2.5 m shared range) with contextual activity/inventory/energy rules,
   plus optional host-configured branching trees (≤16 nodes, ≤4 choices per node, ≤60-char labels, terminal nodes,
   cycles allowed) and optional fetch quests (≤4 per NPC; accept/complete choices; persisted per-player quest status;
@@ -1007,7 +1028,7 @@ Idle).
   (30 fps cap, dynamic resolution; default on mobile/narrow viewports) keep the reference lab usable on weaker devices.
   **Weather depth:** planting-time weather growth (stacking with seasons), next-weather forecast, a HUD line, free rain
   auto-watering of dry crops and optional host-timed crop pests (afterSeconds + optional weather filter; freeze growth
-  until a free E clear). Still missing: a general shop UI and starting tools, 3D lighting, deeper economy, and the lab's
+  until a free E clear). Still missing: a general shop UI and starting tools, deeper economy, and the lab's
   standalone `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
@@ -1041,7 +1062,7 @@ Idle).
    villager characters (the guide rig exists now); NPC state/save semantics, seeded random utility weighting exists,
    signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Add a general shop UI/economy layer, deeper weather (3D lighting) and a
+5. **Game loop.** Add a general shop UI/economy layer, deeper weather (cloud/rain physics) and a
    combined homestead/town world with claims and social groups, and a multi-player vertical slice; host-restart
    persistence is browser-verified with auto-reconnect, and seasonal growth/yield rules, a day/night-weather cycle with
    energy-regen, planting-time growth and rain auto-watering effects plus a forecast, and quest-unlocked stat tools are
@@ -1065,7 +1086,7 @@ pnpm --filter @creaton/world-rooms test        # 542 tests, incl. collision/conf
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 88 tests, including 55 gameplay + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template tests
+~/.local/bin/one test          # 100 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template tests
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

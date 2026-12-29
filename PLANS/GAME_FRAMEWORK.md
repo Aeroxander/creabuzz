@@ -40,7 +40,7 @@ The generic v0 plan below is implemented on `gameframework`:
   intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
-  88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
+  100 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
   protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 500 new host tests (world-rooms 542); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
@@ -166,11 +166,21 @@ The generic v0 plan below is implemented on `gameframework`:
   keep it after the weather changes; seasons and weather stack, a world with seasons or weather writes `growSeconds`,
   and old records fall back to the base. The client shows e.g. `Night · 04:11 · Rain · regen ×1.5 · growth ×1.25 · next
   Heat in 1s` (`world-lab-environment`), a daylight tint overlay and rain streaks, and the debug hook exposes
-  `environment`. A browser run saw all four phases and clear/rain/heat with matching overlay alpha and measured regen
+  `environment` and `lighting`. The client also drives 3D lighting via `world-lighting.ts`: a pure helper interpolates
+  day → twilight → night on darkness (sun 70,000/30,000/6,000 lux, sun colour, ambient baseline ×1/0.65/0.38, sky
+  colours/clouds, lantern 0/450/1,500 lumens), rotates the sun by host hour, applies presentational rain/heat styling
+  (rain sun ×0.62/cooled/clouds 0.92; heat sun ×1.08/warm/clouds 0.28) and spawns warm point lights at `lantern` scene
+  props; hosts without environment keep the static baseline (`lighting.mode: "static"`). A browser run saw all four phases and clear/rain/heat with matching overlay alpha and measured regen
   0.507/s clear, 0.739/s rain, 0.381/s heat; a later weather-growth run measured frozen planting durations 3.000 / 2.400
   / 3.750 s (base 3 s, clear/rain/heat) with the forecast/growth HUD and normal harvests; a no-env host showed no
   keys/HUD/overlays, and the live demo read `Night · 00:10 · Rain · regen ×1.5 · growth ×1.25 · next Heat in 14s`. Demo
-  worlds use a 240 s day and 45 s clear/rain/heat cycle (growth ×1/×1.25/×0.8). Weather entries can also set
+  worlds use a 240 s day and 45 s clear/rain/heat cycle (growth ×1/×1.25/×0.8). A 3D-lighting browser run (Garden 16 s
+  day, 8 s clear/rain/heat; 280 samples over 24 s) covered all four phases and three weathers: clear day 70,000 lux /
+  ambient 1000 / clouds 0.12 / lantern 0; clear night 6,000 lux / ambient 380 / clouds 0.15 / lantern 1,500; rain day
+  43,400 lux / cooled sun / ambient 850 / clouds 0.92; heat day 75,600 lux / warm sun / ambient 1050 / clouds 0.28; sun
+  direction moved across hours; the no-environment plaza stayed static (70,000 lux, white sun, baseline sky/ambient,
+  lantern intensity 0, no overlay). Screenshots:
+  `docs/game-framework/images/one-game-world-lab-lighting-day.png`, `...-night.png`, `...-rain.png`. Weather entries can also set
   `watersCrops` (boolean, default false): while true the Garden tick sets `watered = true` on every dry crop for free
   (no water energy, claim touch or `garden:watered` event; all plots/owners, online or offline), leaving already-watered
   crops and dry crops under other weather untouched; a rain-watered crop stays watered. HUD shows `· waters crops` when
@@ -369,11 +379,11 @@ The generic v0 plan below is implemented on `gameframework`:
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
   villager designs/CC0 packs are built yet, deeper tools/economy (a general shop UI, starting tools) and deeper
-  weather (3D lighting) are absent though quest-unlocked stat tools with optional durability and opt-in equip-mode
-  switching, stock-limited NPC barter trades, optional host-local coins (coin-priced trades and quest coin rewards),
-  deterministic host-timed crop pests and day/night phases plus a
-  weather cycle with HUD overlays, forecast, energy-regen, planting-time growth and rain auto-watering effects are in
-  place, physical-device/long-session performance coverage is still missing though an emulated browser device budget and
+  weather simulation (cloud/rain physics, cross-host calendar) are absent though quest-unlocked stat tools with optional
+  durability and opt-in equip-mode switching, stock-limited NPC barter trades, optional host-local coins (coin-priced
+  trades and quest coin rewards), deterministic host-timed crop pests and day/night phases plus a
+  weather cycle with HUD overlays, forecast, energy-regen, planting-time growth, rain auto-watering effects and
+  environment-driven 3D lighting are in place, physical-device/long-session performance coverage is still missing though an emulated browser device budget and
   low-power mode are in place, and the lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.

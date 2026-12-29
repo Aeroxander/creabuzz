@@ -20,6 +20,12 @@ import { WorldSocialPanel } from "./WorldSocialPanel";
 import { defaultLowPower, LOW_POWER_STORAGE_KEY, perfSummaryText } from "./world-performance";
 import { checkWorldManifest, gameplayFromManifest, type GameplayManifestData } from "./world-manifest";
 import { composeScenePart } from "./scene-props";
+import {
+  deriveEnvironmentLighting,
+  staticLighting,
+  type LightingBaseline,
+  type WorldLighting,
+} from "./world-lighting";
 
 /**
  * Reference client for the Creaton world protocol. It is intentionally world-agnostic: the host advertises worlds,
@@ -820,18 +826,32 @@ export function OneGameWorldLab() {
   const selectedPlot = plots.find((plot) => plot.plotId === selectedPlotId) ?? plots[0] ?? null;
   const targetWorld = targetWorlds.find((world) => world.worldId === targetWorldId) ?? null;
 
-  const [{ world, camera }] = useState(() => {
+  const [{ world, camera, sunEntity, skyEntity, lightingBaseline }] = useState(() => {
     const world = World.create();
     world.use(Scene.defaults());
     const camera = world.spawn(
       Scene.Transform(Scene.lookAt([0, 7.8, 10.2], [0, 1.05, 0])),
       Scene.PerspectiveCamera({ fov: 0.8 }),
     );
-    world.spawn(
+    const sunEntity = world.spawn(
       Scene.Transform({ rotation: Scene.aim([-0.6, -1, 0.4]) }),
       Scene.DirectionalLight({ illuminance: 70_000 }),
     );
-    world.spawn(Scene.Volume(), Scene.Sky(), Scene.Ambient(), Scene.Tonemap());
+    const skyEntity = world.spawn(Scene.Volume(), Scene.Sky(), Scene.Ambient(), Scene.Tonemap());
+    // Capture the shipped renderer defaults from the live cursors so "no environment" can restore them exactly.
+    const sunLight = world.entity(sunEntity).get(Scene.DirectionalLight);
+    const ambient = world.entity(skyEntity).get(Scene.Ambient);
+    const sky = world.entity(skyEntity).get(Scene.Sky);
+    const lightingBaseline: LightingBaseline = {
+      sunColor: [sunLight.color.x, sunLight.color.y, sunLight.color.z],
+      sunIlluminance: sunLight.illuminance,
+      ambientColor: [ambient.color.x, ambient.color.y, ambient.color.z],
+      ambientIntensity: ambient.intensity,
+      skyZenith: [sky.zenith.x, sky.zenith.y, sky.zenith.z],
+      skyHorizon: [sky.horizon.x, sky.horizon.y, sky.horizon.z],
+      skyGround: [sky.ground.x, sky.ground.y, sky.ground.z],
+      clouds: sky.clouds,
+    };
     const ground = Scene.mesh(Scene.geometry.box({ size: [50, 0.3, 50] }));
     world.spawn(
       Scene.Transform({ position: [0, -0.15, 0] }),
@@ -849,7 +869,12 @@ export function OneGameWorldLab() {
         Scene.Model({ mesh: pillar, material: Scene.standard, color: Scene.color("#4b3a70") }),
       );
     }
-    return { world, camera };
+    return { world, camera, sunEntity, skyEntity, lightingBaseline };
+  });
+  /** Latest derived lighting for the debug hook only; ECS cursors carry the render state (no React state per frame). */
+  const lightingRef = useRef<WorldLighting & { lanternCount: number }>({
+    ...staticLighting(lightingBaseline),
+    lanternCount: 0,
   });
 
   // The host now requires a signed player session proof. Use the Creaton identity when present; otherwise create a
@@ -1143,6 +1168,8 @@ export function OneGameWorldLab() {
     let lastNpcs: NpcView[] = [];
     const sceneProps = activeWorld.scene?.props ?? [];
     let scenePropIds: number[] = [];
+    /** Point lights spawned for `lantern` props; their intensity follows derived lighting (0 on static worlds). */
+    let lanternIds: number[] = [];
     let sceneLoadedAssets: string[] = [];
     let sceneError: string | null = null;
     let selfEntity: number | null = null;
@@ -1168,6 +1195,34 @@ export function OneGameWorldLab() {
     let lastEquippedTool: string | null = null;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
+
+    // Write one lighting snapshot into the shared ECS cursors. Called per frame; no React state is touched.
+    const applyLighting = (lighting: WorldLighting) => {
+      const sunTransform = world.entity(sunEntity).get(Scene.Transform);
+      const sunLight = world.entity(sunEntity).get(Scene.DirectionalLight);
+      sunTransform.rotation.set(...Scene.aim(lighting.sunDirection));
+      sunLight.color.set(...lighting.sunColor);
+      sunLight.illuminance = lighting.sunIlluminance;
+
+      const sky = world.entity(skyEntity).get(Scene.Sky);
+      sky.zenith.set(...lighting.skyZenith);
+      sky.horizon.set(...lighting.skyHorizon);
+      sky.ground.set(...lighting.skyGround);
+      sky.clouds = lighting.clouds;
+
+      const ambient = world.entity(skyEntity).get(Scene.Ambient);
+      ambient.color.set(...lighting.ambientColor);
+      ambient.intensity = lighting.ambientIntensity;
+
+      for (const id of lanternIds) {
+        const light = world.entity(id).get(Scene.PointLight);
+        if (light) light.intensity = lighting.lanternIntensity;
+      }
+      lightingRef.current = { ...lighting, lanternCount: lanternIds.length };
+    };
+
+    // Start every join from the static baseline so switching from an environment world never leaks its lighting.
+    applyLighting(staticLighting(lightingBaseline));
 
     setPlayers([]);
     setPlots([]);
@@ -1227,11 +1282,13 @@ export function OneGameWorldLab() {
       for (const avatar of npcEntities.values()) world.despawn(avatar.entity);
       for (const plot of plotEntities.values()) for (const id of plot.ids) world.despawn(id);
       for (const id of scenePropIds) world.despawn(id);
+      for (const id of lanternIds) world.despawn(id);
       if (selfEntity !== null) world.despawn(selfEntity);
       playerEntities.clear();
       npcEntities.clear();
       plotEntities.clear();
       scenePropIds = [];
+      lanternIds = [];
       selfEntity = null;
     };
 
@@ -1239,6 +1296,17 @@ export function OneGameWorldLab() {
     // config, and a missing/unknown asset degrades to no scenery without blocking the join.
     const loadSceneProps = async () => {
       if (sceneProps.length === 0) return;
+      // Lantern props also get a warm point light at hanging height. The light is independent of the decorative
+      // GLB so a lantern still glows when its mesh fails; its intensity stays 0 until the frame loop applies it.
+      for (const prop of sceneProps) {
+        if (prop.asset !== "lantern" || !Number.isFinite(prop.x) || !Number.isFinite(prop.z)) continue;
+        lanternIds.push(
+          world.spawn(
+            Scene.Transform({ position: [prop.x, 1.25, prop.z] }),
+            Scene.PointLight({ color: [1, 0.62, 0.28], intensity: 0, range: 7, radius: 0.25 }),
+          ),
+        );
+      }
       for (const asset of [...new Set(sceneProps.map((prop) => prop.asset))]) {
         if (cancelled) return;
         try {
@@ -1553,6 +1621,23 @@ export function OneGameWorldLab() {
       const dt = lastFrame > 0 ? Math.min(Math.max(now - lastFrame, 0), 0.05) : 0;
       lastFrame = now;
 
+      // Environment-driven lighting: derive from the latest interest payload and write straight into ECS.
+      // With no environment this restores the exact static baseline (lanterns at 0), so switching from an
+      // environment world to a plain one never leaks lighting.
+      applyLighting(
+        lastEnvironment
+          ? deriveEnvironmentLighting(
+              {
+                hour: lastEnvironment.timeOfDay.hour,
+                phase: lastEnvironment.timeOfDay.phase,
+                darkness: lastEnvironment.timeOfDay.darkness,
+                weatherId: lastEnvironment.weather?.id,
+              },
+              lightingBaseline,
+            )
+          : staticLighting(lightingBaseline),
+      );
+
       if (controller && selfEntity !== null) {
         const activeController = controller;
         const keys = keysRef.current;
@@ -1784,6 +1869,7 @@ export function OneGameWorldLab() {
       season: lastSeason,
       quests: lastQuests,
       environment: lastEnvironment,
+      lighting: lightingRef.current,
       tools: lastTools,
       equippedTool: lastEquippedTool,
       lowPower: lowPowerRef.current,
@@ -1995,6 +2081,8 @@ export function OneGameWorldLab() {
       room = null;
       if (joined) void joined.leave();
       despawnAll();
+      // Restore the static baseline after clearing lanterns so a world switch/unmount never leaves stale light.
+      applyLighting(staticLighting(lightingBaseline));
     };
   }, [
     activeWorld?.roomType,
@@ -2013,6 +2101,9 @@ export function OneGameWorldLab() {
     playerPubkey,
     world,
     camera,
+    sunEntity,
+    skyEntity,
+    lightingBaseline,
     displayName,
     avatarAssets,
     npcAssets,

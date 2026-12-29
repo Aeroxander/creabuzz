@@ -291,7 +291,8 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    same-/cross-NPC acyclic chains and `quest_locked` on premature accepts). The demo worlds include quest-giver Bram
    with a repeatable errand (no time limits or steps).
    An optional world environment derives host-clock day/night phases and a weather cycle (with a next-weather forecast),
-   shown as HUD/overlays, scaling Garden energy regeneration via `energyRegenMultiplier`, freezing planting-time crop
+   shown as HUD/overlays and environment-driven 3D lighting (sun/sky/ambient and lantern point lights; pure presentation
+   via the client's `world-lighting` helper, no wire or host change), scaling Garden energy regeneration via `energyRegenMultiplier`, freezing planting-time crop
    growth via `cropGrowthMultiplier` (stacking with seasons) and auto-watering dry crops for free when a weather entry
    sets `watersCrops`; optional host-timed `garden.pests` (`afterSeconds`, optional `weather` filter) add deterministic
    crop pests: one per crop, growth frozen at the pest timestamp, direct harvest refused (`pests_present`) and a free
@@ -322,7 +323,7 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    rain/heat/night and prefers tending to resting when watched). Host-restart persistence with client
    auto-reconnect is browser-verified.
    Next: deeper quests (random/branching objectives), dynamic
-   replanning/crowd separation or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (3D lighting),
+   replanning/crowd separation or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (cloud/rain physics, cross-host calendar),
    physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
    clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.

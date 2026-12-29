@@ -248,7 +248,9 @@ clear/rain/heat cycle (regen ×1/×1.5/×0.75, growth ×1/×1.25/×0.8, rain `wa
 four phases/three weather states with matching overlay alpha (0/0.2/0.45), rain overlay only during rain, measured regen
 0.507/s clear, 0.739/s rain, 0.381/s heat, frozen planting durations 3.000 s clear / 2.400 s rain / 3.750 s heat with
 the forecast/growth HUD, and a turnip planted in clear and left unwatered being auto-watered by rain (energy unchanged
-at 7, HUD `Rain · waters crops · next Heat in 3s`, harvest 7→6); a no-env host showed no keys/HUD/overlays.
+at 7, HUD `Rain · waters crops · next Heat in 3s`, harvest 7→6); a no-env host showed no keys/HUD/overlays. The
+reference client also renders this environment as presentation-only 3D lighting (sun/sky/ambient values and warm lantern
+point lights driven purely by the host environment; no wire or host behavior change).
 
 Garden worlds can also configure **crop pests** (`garden.pests`: `{ afterSeconds?: integer 1..86400 (default 10), weather?:
 [1..8 configured weather ids] }`, malformed failing `world-host: garden pests for <worldId> ...`; `weather` requires a

@@ -180,6 +180,18 @@ world). The page:
   `weather.id === "rain"` (`world-lab-rain`). The debug hook exposes `environment` (including `cropGrowthMultiplier`,
   `watersCrops` and `next`); hosts without environment omit the key, so no HUD or overlays render. The client only
   presents host-clock state; weather's regen/growth/watering and forecast are applied/computed host-side;
+- renders **environment-driven 3D lighting** from the same `environment`: a pure helper (`world-lighting.ts`) maps
+  `darkness` through day → twilight → night (sun illuminance 70,000 → 30,000 → 6,000 lux, warm/cool sun colour, ambient
+  intensity ×1/0.65/0.38 of the engine baseline, sky zenith/horizon/ground and clouds, lantern glow 0 → 450 → 1,500
+  lumens) and derives the sun azimuth from host `hour`; weather styling is presentational (`rain`: sun ×0.62, cooled
+  sun colour, ambient ×0.85, clouds 0.92; `heat`: sun ×1.08, warm sun colour, ambient ×1.05, clouds 0.28; `clear` or
+  other ids keep the phase cloud stops). Warm point lights (colour `[1,0.62,0.28]`, range 7) are spawned at
+  `/worlds.scene` `lantern` props and brighten at dusk/night. The debug hook exposes `lighting` (`mode: "environment" |
+  "static"`, `phase`, `weatherId`, `darkness`, `hour`, `sunIlluminance`, `sunColor`, `sunDirection`, `ambientIntensity`,
+  `ambientColor`, `skyZenith`/`skyHorizon`/`skyGround`, `clouds`, `lanternIntensity`, `lanternCount`); hosts without an
+  environment keep the static 70,000-lux baseline, baseline sky/ambient and inert lanterns (`mode: "static"`). Lighting
+  is presentation only and resets on world switch/reconnect; the existing `world-lab-daylight` tint and `world-lab-rain`
+  streaks remain;
 - shows **owned tools** when `world:interest.self.tools` is non-empty: a mint line under the environment/hint area
   (`world-lab-tools`). In stack-mode hosts (the demo) this is plain text (e.g. `Tools: Hoe` or `Tools: Hoe · Watering
   Can · Sickle`); when `world:interest.self.equippedTool` is non-null (equip-mode hosts) it renders clickable
@@ -426,6 +438,18 @@ Verified in Chromium with WebGPU:
   On a host without environment config, debug `environment` was null, no `/worlds.environment` or HUD/overlays existed,
   and the dialogue-tree regression stayed green. A live-demo check on `:4200` read `Day · 16:21 · Rain · regen ×1.5`
   with both overlays present.
+- **Environment lighting:** in a Garden with a 16 s day and 8 s clear/rain/heat cycle, 280 samples over 24 s covered all
+  four phases and three weathers. Clear day showed 70,000 lux, sun `[1,0.97,0.9]`, ambient 1000, clouds 0.12 and lantern
+  0; clear night showed 6,000 lux, sun `[0.58,0.68,1]`, ambient 380, clouds 0.15 and lantern 1,500, with the sun
+  direction swung across the sky (`[-0.613,-1,-0.379]` → `[0.593,-1,-0.411]`); rain day showed 43,400 lux, cooled sun
+  `[0.72,0.795,0.882]`, ambient 850 and clouds 0.92; heat day showed 75,600 lux, warm sun `[1,0.873,0.684]`, ambient
+  1050 and clouds 0.28. The run observed 9 distinct sun levels (3,720–75,600 lux) and lantern levels 0–1,500 with one
+  lantern light; the daylight tint overlay stayed present at day and night and the HUD was unchanged. On the plaza (no
+  environment config) debug `environment` was null and `lighting.mode` was `"static"` with 70,000 lux, white sun
+  `[1,1,1]`, baseline ambient 1000 / sky colour / clouds 0.5, inert lanterns (intensity 0, count 1) and no daylight
+  overlay. Screenshots: `docs/game-framework/images/one-game-world-lab-lighting-day.png`,
+  `docs/game-framework/images/one-game-world-lab-lighting-night.png`,
+  `docs/game-framework/images/one-game-world-lab-lighting-rain.png`. Visual sign-off is a human task.
 - **Tools:** in a Garden (energy max 20 starting 12, costs 3/2/1, regen 0; tools hoe plantEnergyDiscount 1,
   watering-can waterEnergyDiscount 1, sickle harvestBonus 1; Bram's errand reward carrot ×1 + `tools: ["hoe"]`), debug
   `tools` was `[]` and no `world-lab-tools` row rendered at join. Alice accepted Bram's errand and farmed a turnip: plant,
@@ -692,7 +716,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (88 total, including 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform and 2 performance-helper tests) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (100 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform and 2 performance-helper tests) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -740,8 +764,8 @@ restrictions). Environment is a host-clock day/night and weather cycle with HUD/
 forecast, host-side energy-regen and planting-time crop-growth multipliers (weather at planting is frozen on the crop
 and stacks with seasons), free rain auto-watering of dry crops when a weather entry sets `watersCrops`, and optional
 host-timed crop pests (`garden.pests`: deterministic spawn after `afterSeconds`, optional weather filter, growth frozen
-and harvest blocked until a free E clear; the demo has none); there is no 3D lighting, cloud/rain physics or cross-host
-calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
+and harvest blocked until a free E clear; the demo has none); the environment also drives client-side 3D sun/sky/ambient
+lighting and lantern glow (with the existing overlays), but there is no cloud/rain physics or cross-host calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
 host-local per-player status, item/energy/tool rewards, optional multi-objective item needs (1–4 stacks handed in
 all-or-nothing) and one optional prerequisite (same- or cross-NPC chains, acyclic by config validation; on hosts without
 choice filtering locked accepts fail with `quest_locked`). Repeatable quests can be re-accepted after done and completed
@@ -763,11 +787,11 @@ jitter with persisted draw counters and no client control; optional `weatherUtil
 `playerUtility` bonuses are applied only at choice boundaries; demo Tilly cycles resting/strolling/tending in clear
 daytime, rests in rain/heat/night and prefers tending to resting when watched; need values persist host-side and render
 in a needs row, which continues after a host restart), but there is no per-player identity weighting,
-dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather and
+dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather simulation and
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
-auto-watering, crop pests (freeze/clear/harvest-block), branching dialogue with choice filtering, fetch quests (including multi-objective needs, repeatable, timed and sequential quests with countdown/expiry, ordered hand-ins and per-step rewards/step lines), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
+auto-watering, environment-driven 3D lighting (sun/sky/ambient and lantern glow), crop pests (freeze/clear/harvest-block), branching dialogue with choice filtering, fetch quests (including multi-objective needs, repeatable, timed and sequential quests with countdown/expiry, ordered hand-ins and per-step rewards/step lines), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
 switching, stock-limited NPC barter/coin trades, optional coins HUD, needs-driven utility NPCs with weather/time and player-presence weighting, optional seeded random utility weighting with persisted draw counters, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are

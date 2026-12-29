@@ -242,7 +242,7 @@ during that weather freezes `base growSeconds / favored-season multiplier (if an
 on its crop record for its whole growth (weather at planting only, stacking with seasons; old crops fall back to the
 base); and while `watersCrops` is true the Garden tick marks every dry crop `watered = true` for free (no water energy
 charge, claim touch or `garden:watered` event; all plots/owners, online or offline), after which normal growth/harvest
-rules apply. A rain-watered crop stays watered when the weather changes. Day/night and weather are otherwise presentation, not client-settable, saved, signed or exported. Optional host-local **tools**
+rules apply. A rain-watered crop stays watered when the weather changes. Day/night and weather are otherwise presentation, not client-settable, saved, signed or exported: clients render the environment as HUD/overlays and (in the reference client) 3D sun/sky/ambient lighting with lantern glow, with no extra wire fields or gameplay effect. Optional host-local **tools**
 (`tools: [{ id, name, effect, value, uses? }]`, effects `plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
 `harvestBonus`; optional `toolMode: "stack" | "equip"`, default `"stack"`; optional `uses` integer 1..10000, omitted =
 unlimited) are advertised in `/worlds.tools` and `/worlds.toolMode`; players own none initially and unlock them only

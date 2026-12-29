@@ -291,7 +291,11 @@ What the tests cover, mapped to the acceptance list:
   and accepted chat on the demo host), a Garden environment run (day 10 s / weather 4 s clear-rain-heat; all four
   phases and three weather states observed; HUD `Day · 17:12 · Heat · regen ×0.75` → `Dawn · 05:31 · Rain · regen ×1.5`;
   daylight overlay alpha tracked 0/0.2/0.45; rain overlay only in rain; measured regen 0.507/s clear, 0.739/s rain,
-  0.381/s heat vs 0.5/0.75/0.375 expected; no environment keys/HUD/overlays on a host without the config), a live-demo
+  0.381/s heat vs 0.5/0.75/0.375 expected; no environment keys/HUD/overlays on a host without the config), an
+  environment-lighting run (Garden 16 s day / 8 s clear-rain-heat, 280 samples: clear day 70,000 lux, ambient 1000,
+  clouds 0.12, lantern 0; clear night 6,000 lux, ambient 380, clouds 0.15, lantern 1,500; rain day 43,400 lux, cooled
+  sun, ambient 850, clouds 0.92; heat day 75,600 lux, warm sun, ambient 1050, clouds 0.28; sun direction moved with the
+  hour; the no-environment plaza stayed static at 70,000 lux with no overlay and inert lanterns), a live-demo
   environment check (`Day · 16:21 · Rain · regen ×1.5`), a Garden tools run (no tools/HUD at join; first turnip loop
   cost plant/water/harvest 3/2/1 energy (12→9→7→6); handing it to Bram granted carrot ×1 + the Hoe and rendered
   `Tools: Hoe`; the next planting cost **2** while water stayed 2 and harvest 1, with no sickle bonus; no `/worlds.tools`
@@ -351,8 +355,8 @@ What the tests cover, mapped to the acceptance list:
   390×844 (touch D-pad move/release, tap Jump, tap E claim/plant, accessible controls visible; hidden on desktop 1400)
   and the cross-host portal flow with the target host join. The browser suite was rerun under both `walk` and signed
   gameplay;
-  gameweb has 88 tests including 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform and
-  2 performance-helper unit tests, and a tampered-`gameplay` browser run was rejected (`manifest_bad_signature`, no
+  gameweb has 100 tests including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper,
+  5 scene-transform and 2 performance-helper unit tests, and a tampered-`gameplay` browser run was rejected (`manifest_bad_signature`, no
   worlds/join) while valid hosts verified.
 - **Account UX:** passkey/local/recovery-key and NIP-07 browser-extension sign-in tests cover precedence, explicit
   extension choice, reload restore, missing-extension blocking, sign-out and recovery-key switching (13 tests).
@@ -404,10 +408,10 @@ Yes, the core loop can now start on this foundation:
   host-advertised Baku café/tree/homestead props are composed into the multiplayer scene. Next: deeper quests
   (random/branching objectives), dynamic obstacle replanning/crowd
   separation, deeper tools/economy
-  (general shop UI, starting tools) and deeper weather (3D lighting), plus content-pipeline work (more villager animations,
+  (general shop UI, starting tools) and deeper weather simulation (cloud/rain physics), plus content-pipeline work (more villager animations,
   converted CC0 packs, LODs/textures); host-restart persistence with auto-reconnect, bench rest, seasonal Garden
   growth/yield, branching dialogue, choice filtering, fetch quests, multi-objective quest needs, repeatable quests, timed quests (countdown/expiry), sequential quests (ordered hand-ins, per-step rewards/step lines), prerequisite chains, the demo quest-giver Bram, merchant Pip and
-  utility-AI Tilly with weather/day-night weights, player-presence preferences, persisted needs and a needs HUD (plus optional seeded random utility weighting with persisted draw counters), day/night-weather presentation/regen/forecast/crop-growth/rain-watering, crop pests (freeze/clear/harvest-block), quest-unlocked tools with optional durability and opt-in equip-mode switching, stock-limited barter
+  utility-AI Tilly with weather/day-night weights, player-presence preferences, persisted needs and a needs HUD (plus optional seeded random utility weighting with persisted draw counters), day/night-weather presentation (including environment-driven 3D sun/sky/ambient lighting and lantern glow)/regen/forecast/crop-growth/rain-watering, crop pests (freeze/clear/harvest-block), quest-unlocked tools with optional durability and opt-in equip-mode switching, stock-limited barter
   trades, optional coins with coin-priced trades and quest coin rewards, and low-power rendering/telemetry are now browser-verified (physical iOS/Android/low-end GPU coverage and long
   sessions remain unmeasured). No built-in
   character controller/state machine exists in One, and Jolt does not currently resolve in the web build. Keep the
@@ -431,13 +435,14 @@ Still to build **before or during** that game (framework/product work, not block
 This remains a **framework-first** pass; host NPCs with fixed timed schedules, scripted line-cycle dialogue and optional
 branching dialogue trees exist, the multiplayer lab composes Baku café/tree/homestead assets and renders host NPCs with
 the three skinned villager rigs (Wren, Moss, Pip), and Garden supports optional energy, bench rest spots and wall-clock
-seasons, fetch quests (single- and multi-item) and single-prerequisite chains, day/night phase/weather cycles with HUD overlays, a forecast,
+seasons, fetch quests (single- and multi-item) and single-prerequisite chains, day/night phase/weather cycles with HUD overlays,
+environment-driven 3D lighting, a forecast,
 energy-regen/planting-time growth modifiers and free rain auto-watering, quest-unlocked tools that modify costs/harvest
 stock-limited NPC barter trades (Pip sells tools and exchanges turnips for carrots at limited stock) and needs-driven utility NPCs with weather/day-night activity
 weighting, player-presence preferences, optional seeded random utility weighting, persisted need values/random-draw counters and a needs HUD (Tilly; no per-player identity weighting,
 dynamic replanning, crowd separation or LLM provider), but no random/branching quest objectives (repeatable, timed and
 sequential fetch quests with per-step rewards/lines and host-side choice filtering exist), converted CC0 packs, deeper tools
-(no general shop UI or hard-value currency; optional host-local coins, stock limits, opt-in equip-mode switching, tool durability and deterministic crop pests exist), 3D lighting or full game content has been built.
+(no general shop UI or hard-value currency; optional host-local coins, stock limits, opt-in equip-mode switching, tool durability and deterministic crop pests exist) or full game content has been built.
 The art remains original procedural work (spike + homestead + villager packs) with human visual approval still pending.
 
 ## Where to read next

@@ -324,7 +324,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `season` marker only for favored crops); a world with neither keeps the old 3-key crop record. Weather still applies
   with no Garden energy; time-of-day-only environments do not affect growth. Environment is derived, not saved, signed
   or exported. The CLI demo and `examples/local.json` enable it in both worlds with a 240 s day and a 45 s clear/rain/heat
-  cycle (regen ×1/×1.5/×0.75; growth ×1/×1.25/×0.8; rain has `watersCrops: true`).
+  cycle (regen ×1/×1.5/×0.75; growth ×1/×1.25/×0.8; rain has `watersCrops: true`). The host sends only this environment
+  data: the reference client's HUD, overlays and 3D lighting (sun/sky/ambient and lantern glow) are presentation-only
+  and add no wire fields, host state or gameplay effects.
 - `tools` defines **optional world tools** unlocked per player by quest rewards (no shop/starter tools this round).
   Each entry has a trimmed unique `id` (1..32 chars), `name` (1..40 chars), `effect` one of `plantEnergyDiscount`,
   `waterEnergyDiscount`, `harvestEnergyDiscount` or `harvestBonus`, `value` (finite >0..10000 for discounts; integer
