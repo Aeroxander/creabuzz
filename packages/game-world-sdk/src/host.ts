@@ -30,6 +30,8 @@ export interface WorldHostConfig {
   region?: string;
   capacity?: number;
   features?: string[];
+  /** Opaque signed gameplay descriptor; passed through to the manifest only when defined. */
+  gameplay?: JsonValue;
   gameId?: string;
   engine: string;
   engineVersion: string;
@@ -111,6 +113,7 @@ export function createHostManifest(
       ...(config.region === undefined ? {} : { region: config.region }),
       ...(config.capacity === undefined ? {} : { capacity: config.capacity }),
       features: config.features ?? ["portals"],
+      ...(config.gameplay === undefined ? {} : { gameplay: config.gameplay }),
       issuedAt: now,
       expiresAt: now + ttl,
     },

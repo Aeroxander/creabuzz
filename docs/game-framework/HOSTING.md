@@ -74,6 +74,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
         "boxes": [{ "id": "crate", "minX": 2, "maxX": 4, "minZ": -1, "maxZ": 1 }],
         "circles": [{ "id": "tree", "x": -6.5, "z": -2.2, "radius": 0.8 }]
       },
+      "spawn": { "x": 0, "z": 0 },      // optional default spawn for newly created players (within bounds)
       "garden": {
         "growSeconds": 20,              // 0 in tests for deterministic harvest
         "interactionRange": 2,          // metres from a plot edge for the proximity `interact` command
@@ -93,12 +94,18 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   The manifest advertises a single world and its shards (one live shard in v0).
 - `features` is a declaration for clients/directories; claims/garden are only actually present when the runtime is
   Garden. A Plaza does not accept claim commands.
-- `collision` is host-authoritative static XZ geometry used by `move` commands. Boxes need finite
+- `collision` is host-authoritative static XZ geometry used by movement. Boxes need finite
   `minX <= maxX`/`minZ <= maxZ`; circles need finite `x`, `z` and `radius > 0`; at most 256 of each per world.
   Malformed values fail startup rather than being dropped. When omitted, the layout is empty. The CLI default demo
   worlds and [`examples/local.json`](examples/local.json) include four pillar boxes at x/z ±12 that match the client's
-  decorative pillars. The layout is host-local config (not in the signed manifest/soft exports); clients read it from
-  `GET /worlds` and use the same `@creaton/game-play` collision rules for prediction.
+  decorative pillars. `spawn` defaults to `{x:0,z:0}`, must be finite and within ±`boundsHalfExtent`, and is used only
+  when a player is first created; existing saved positions are kept.
+- **Signed gameplay descriptor:** every manifest now carries `gameplay` with `schema: "creaton.gameplay.v1"` —
+  `{ schema, collision, boundsHalfExtent, playerRadius, interactionRange, spawn }` — covered by the manifest signature
+  and hash. `/worlds` keeps the equivalent convenience fields (`collision`, `boundsHalfExtent`, `playerRadius`,
+  `interactionRange`, `spawn`) for older clients; the signed `manifest.gameplay` is authoritative. `verifyManifest`
+  authenticates it on trust-aware paths; `/lab/world` prefers `manifest.gameplay` and falls back to the `/worlds`
+  fields when absent. Gameplay data is not carried across portals: each host enforces its own signed manifest.
 - **CLI key handling:** the CLI reads/generates `${dataDir}/server.key` (hex, mode 0600). Losing this key means old
   manifests/tickets/exports can no longer be verified as this host; rotate before losing it or restore from backup.
   The library supports an `operatorKeypair`/`operatorSignature` binding for delegated server keys; the CLI does not
@@ -153,7 +160,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: world metadata, manifest, runtime `roomId` (ephemeral), player count, plus `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius` and `interactionRange` (Garden, else null) for client prediction/prompts |
+| GET | `/worlds` | live directory: world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null) and `spawn` for client prediction/prompts |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
@@ -382,9 +389,9 @@ role checks are re-validated and the normal Garden events fire. `/lab/world` sho
 Successful action commands (including `interact` and the claim/role/transfer actions) broadcast a generic
 `world:event` `player:action` with `data: { from, action, plotId? }`; Garden events also carry `data.from`. Clients
 replay the acting avatar's `Use` animation from these host-validated events; duplicate command replays do not re-emit
-the event. Collision layout and interaction range are still host config, not signed data and not carried across portals;
-a target host enforces its own. Legacy absolute `move` remains accepted; the vertical model is flat-ground only (no
-terrain/slopes).
+the event. Collision layout, interaction range and spawn are signed in the host's manifest `gameplay` descriptor (see
+above) but are not carried across portals; a target host enforces its own signed rules. Legacy absolute `move` remains
+accepted; the vertical model is flat-ground only (no terrain/slopes).
 
 ## Private social graph, groups and reports (host-local)
 

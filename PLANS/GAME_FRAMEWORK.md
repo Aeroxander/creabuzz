@@ -33,14 +33,16 @@ The generic v0 plan below is implemented on `gameframework`:
 - **One Game gameplay layer:** `packages/game-play` (`@creaton/game-play`, shared by host and web) — pure, deterministic
   modules for XZ collision/wall sliding, character controller (walk/run/jump/gravity/grounding), five-state animation
   with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower and a local farm loop.
-  The host enforces per-world collision advertised in `/worlds`; `/lab/world` predicts with the same rules and renders
-  the five-clip `sprout.glb` avatar with prediction/reconciliation, follow camera and `Use` on garden actions.
-  `/lab/play` remains the solo Sprout Hollow farm/A* NPC lab. `/lab/world` now sends `walk` input intents that the host
-  simulates with the shared `CharacterController` (collision, acceleration, authoritative jump, stale-input stop) and
-  broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic `player:action` events and
-  remote positions are interpolated. 55 gameweb gameplay tests + 4 package smoke tests + 16 host
-  collision/vertical/interaction/walk tests + browser evidence. Still partial: legacy absolute `move` remains accepted,
-  the controller is flat-ground without slopes/steps or Jolt, and the lab farm/A* NPCs are not host gameplay.
+  The host enforces per-world collision; collision/bounds/radius/interaction range/default spawn are signed into each
+  manifest's `gameplay` descriptor and mirrored in `/worlds`; `/lab/world` prefers the signed descriptor and predicts
+  with the same rules, rendering the five-clip `sprout.glb` avatar with prediction/reconciliation, follow camera and
+  `Use` on garden actions. `/lab/play` remains the solo Sprout Hollow farm/A* NPC lab. `/lab/world` sends `walk` input
+  intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
+  stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
+  `player:action` events and remote positions are interpolated. New players start at the configured spawn. 55 gameweb
+  gameplay tests + 4 package smoke tests + framework 37 + SDK 15 + 21 new host tests (world-rooms 63) + browser
+  evidence. Still partial: legacy absolute `move` remains accepted, the world lab does not verify manifest signatures
+  itself, the controller is flat-ground without slopes/steps or Jolt, and the lab farm/A* NPCs are not host gameplay.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
   for join, accept, export and import.
 - **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and
@@ -53,8 +55,9 @@ The generic v0 plan below is implemented on `gameframework`:
   Game, the One Game capability spike lab, and the reusable gameplay layer + `/lab/play` with a five-clip sprout avatar.
   The gameplay layer is now a shared `@creaton/game-play` package: the host enforces per-world collision, `/lab/world`
   predicts with it and renders animated sprout avatars with follow camera/reconciliation, authoritative jump and
-  interpolated remotes; remote `Use` replays from host Garden events. Input-intent movement, generic actions and
-  range-checked interaction remain future work.
+  interpolated remotes; remote `Use` replays from host Garden events. `/lab/world` now uses `walk` input intents,
+  generic `player:action`, range-checked E interaction and signed `manifest.gameplay` (collision/range/spawn); legacy
+  absolute `move` remains accepted for compatibility.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
 (account revocation/rate limits, relay deployment, portable/cross-host social state, player moderator roles/audit,

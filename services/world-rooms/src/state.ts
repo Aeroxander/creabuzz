@@ -203,15 +203,24 @@ export function validateWorldSave(value: unknown): value is WorldSave {
   return true;
 }
 
-/** Get or create a stored player. Names are only set when storing a new player. */
-export function ensureStoredPlayer(save: WorldSave, pubkey: string, name: string, now: number): StoredPlayer {
+/**
+ * Get or create a stored player. Names and the spawn position are only applied
+ * when storing a new player; an existing player's saved position is untouched.
+ */
+export function ensureStoredPlayer(
+  save: WorldSave,
+  pubkey: string,
+  name: string,
+  now: number,
+  spawn: { x: number; z: number } = { x: 0, z: 0 },
+): StoredPlayer {
   const existing = save.players[pubkey];
   if (existing) return existing;
   const player: StoredPlayer = {
     pubkey,
     name,
-    x: 0,
-    z: 0,
+    x: spawn.x,
+    z: spawn.z,
     yaw: 0,
     inventory: {},
     profile: {},

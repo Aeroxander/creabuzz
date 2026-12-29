@@ -75,6 +75,17 @@ interface WorldInfo {
   boundsHalfExtent?: number;
   playerRadius?: number;
   interactionRange?: number | null;
+  spawn?: { x: number; z: number };
+}
+
+/** Signed gameplay descriptor carried in `manifest.gameplay` by the reference host (schema v1). */
+interface GameplayManifestData {
+  schema: "creaton.gameplay.v1";
+  collision?: { boxes?: BoxCollider[]; circles?: CircleCollider[] };
+  boundsHalfExtent?: number;
+  playerRadius?: number;
+  interactionRange?: number | null;
+  spawn?: { x: number; z: number };
 }
 
 interface DirectoryWorld {
@@ -147,16 +158,30 @@ function clampNumber(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
 }
 
+/** Read the signed gameplay descriptor from a world manifest; null for older hosts or unknown schemas. */
+function gameplayFor(worldInfo: WorldInfo): GameplayManifestData | null {
+  const manifest = worldInfo.manifest;
+  const raw = manifest && typeof manifest === "object" ? (manifest as { gameplay?: unknown }).gameplay : undefined;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const gameplay = raw as Partial<GameplayManifestData>;
+  return gameplay.schema === "creaton.gameplay.v1" ? (gameplay as GameplayManifestData) : null;
+}
+
 /** Build the same XZ collision world on the client that the host enforces for this world. */
 function collisionWorldFor(worldInfo: WorldInfo): CollisionWorld {
-  const half = typeof worldInfo.boundsHalfExtent === "number" && Number.isFinite(worldInfo.boundsHalfExtent) && worldInfo.boundsHalfExtent > 0 ? worldInfo.boundsHalfExtent : DEFAULT_BOUNDS_HALF_EXTENT;
-  const radius = typeof worldInfo.playerRadius === "number" && Number.isFinite(worldInfo.playerRadius) && worldInfo.playerRadius >= 0 ? worldInfo.playerRadius : PLAYER_RADIUS;
+  const gameplay = gameplayFor(worldInfo);
+  const halfSource = gameplay?.boundsHalfExtent ?? worldInfo.boundsHalfExtent;
+  const radiusSource = gameplay?.playerRadius ?? worldInfo.playerRadius;
+  const half = typeof halfSource === "number" && Number.isFinite(halfSource) && halfSource > 0 ? halfSource : DEFAULT_BOUNDS_HALF_EXTENT;
+  const radius = typeof radiusSource === "number" && Number.isFinite(radiusSource) && radiusSource >= 0 ? radiusSource : PLAYER_RADIUS;
+  const boxes = Array.isArray(gameplay?.collision?.boxes) ? gameplay.collision.boxes : worldInfo.collision?.boxes ?? [];
+  const circles = Array.isArray(gameplay?.collision?.circles) ? gameplay.collision.circles : worldInfo.collision?.circles ?? [];
   return {
     // Host movement bounds apply to the player's centre (the legacy ±halfExtent clamp); the collision module works
     // with a circle, so inflate the bounds by the radius so the centre still stops at ±halfExtent.
     bounds: { minX: -half - radius, maxX: half + radius, minZ: -half - radius, maxZ: half + radius },
-    boxes: worldInfo.collision?.boxes ?? [],
-    circles: worldInfo.collision?.circles ?? [],
+    boxes,
+    circles,
   };
 }
 
@@ -466,7 +491,9 @@ export function OneGameWorldLab() {
     let room: ColyseusRoom | null = null;
     const avatarSet = avatarAssets === "failed" ? null : avatarAssets;
     const collisionWorld = collisionWorldFor(activeWorld);
-    const interactionRange = activeWorld.interactionRange ?? 2;
+    const worldGameplay = gameplayFor(activeWorld);
+    const interactionRange =
+      typeof worldGameplay?.interactionRange === "number" ? worldGameplay.interactionRange : activeWorld.interactionRange ?? 2;
     const playerEntities = new Map<string, RemoteAvatar>();
     const plotEntities = new Map<string, { signature: string; ids: number[] }>();
     let lastPlots: PlotView[] = [];
@@ -842,6 +869,8 @@ export function OneGameWorldLab() {
       },
       focus: interactFocusRef.current,
       interactionRange,
+      gameplaySource: worldGameplay ? "manifest" : "worlds",
+      spawn: worldGameplay?.spawn ?? activeWorld.spawn ?? null,
       camera: { yaw: orbit.yaw, pitch: orbit.pitch, radius: orbit.radius },
     });
 

@@ -8,6 +8,7 @@ import {
   createPlayerSessionProofEvent,
   generateServerKeypair,
   serverKeypairFromHex,
+  verifyManifest,
   type CommandEnvelope,
   type JsonValue,
   type ServerKeypair,
@@ -198,16 +199,17 @@ test("GET /worlds exposes the configured collision layout, boundsHalfExtent and 
     ...(RULES as Record<string, JsonValue>),
     movement: { speedUnitsPerSecond: 6, boundsHalfExtent: 18 },
   };
+  const keypair = generateServerKeypair();
   const host = await createWorldHost({
     serverId: "collision-host",
     url: `http://127.0.0.1:${port}`,
     dataDir,
-    keypair: generateServerKeypair(),
+    keypair,
     ruleset: { gameId: "collision-host-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: hostRules },
     origins: [`http://127.0.0.1:${port}`],
     worlds: [
-      { worldId: "plaza", name: "Plaza", kind: "plaza", playerCapacity: 8, collision },
-      { worldId: "garden", name: "Garden", kind: "garden", playerCapacity: 8, garden: { growSeconds: 20 } },
+      { worldId: "plaza", name: "Plaza", kind: "plaza", playerCapacity: 8, collision, spawn: { x: 3, z: -4 } },
+      { worldId: "garden", name: "Garden", kind: "garden", playerCapacity: 8, garden: { growSeconds: 20 }, spawn: { x: -5, z: 6 } },
     ],
   });
   try {
@@ -225,13 +227,35 @@ test("GET /worlds exposes the configured collision layout, boundsHalfExtent and 
     assert.equal(plaza.boundsHalfExtent, 18);
     assert.equal(plaza.playerRadius, PLAYER_RADIUS);
     assert.equal(PLAYER_RADIUS, 0.38);
+    assert.deepEqual(plaza.spawn, { x: 3, z: -4 });
     // A world without a configured layout advertises empty arrays, not undefined.
     const garden = body.worlds[1]!;
     assert.deepEqual(garden.collision, { boxes: [], circles: [] });
     assert.equal(garden.boundsHalfExtent, 18);
     assert.equal(garden.playerRadius, PLAYER_RADIUS);
+    assert.deepEqual(garden.spawn, { x: -5, z: 6 });
     assert.equal(plaza.interactionRange, null);
     assert.equal(garden.interactionRange, 2);
+    // The signed manifest carries the same descriptor the host enforces and advertises.
+    for (const world of body.worlds) {
+      assert.equal(
+        verifyManifest(world.manifest, { now: Math.floor(Date.now() / 1000), expectedServerPubkey: keypair.pubkey }).ok,
+        true,
+      );
+      assert.deepEqual(
+        world.manifest.gameplay,
+        {
+          schema: "creaton.gameplay.v1",
+          collision: world.collision,
+          boundsHalfExtent: world.boundsHalfExtent,
+          playerRadius: world.playerRadius,
+          interactionRange: world.interactionRange,
+          spawn: world.spawn,
+        },
+        `${world.worldId} gameplay descriptor must mirror the advertised fields`,
+      );
+    }
+    assert.equal(plaza.manifest.gameplay.interactionRange, null);
     // Existing fields are still present and unchanged in shape.
     for (const world of body.worlds) {
       for (const key of [

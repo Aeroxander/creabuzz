@@ -452,7 +452,7 @@ export class WorldRuntime {
     const now = this.nowSeconds();
     const cleaned = cleanDisplayName(options.name);
     const fallbackName = `Traveler ${options.pubkey.slice(0, 6)}`;
-    const player = ensureStoredPlayer(this.state, options.pubkey, cleaned || fallbackName, now);
+    const player = ensureStoredPlayer(this.state, options.pubkey, cleaned || fallbackName, now, this.world.spawn);
     if (!player.name) player.name = cleaned || fallbackName;
     player.updatedAt = now;
     const session: SessionRecord = {
@@ -893,6 +893,7 @@ export class WorldRuntime {
       options.envelope.playerPubkey,
       cleanDisplayName(result.state.displayName) || `Traveler ${options.envelope.playerPubkey.slice(0, 6)}`,
       now,
+      this.world.spawn,
     );
     applySoftState(player, result.state);
     player.updatedAt = now;
@@ -965,6 +966,25 @@ export class WorldRuntime {
   }
 }
 
+/** Plain JSON view of a normalized collision layout for the signed gameplay descriptor. */
+function collisionJson(collision: ResolvedWorldDefinition["collision"]): JsonValue {
+  return {
+    boxes: collision.boxes.map((box) => ({
+      ...(box.id === undefined ? {} : { id: box.id }),
+      minX: box.minX,
+      maxX: box.maxX,
+      minZ: box.minZ,
+      maxZ: box.maxZ,
+    })),
+    circles: collision.circles.map((circle) => ({
+      ...(circle.id === undefined ? {} : { id: circle.id }),
+      x: circle.x,
+      z: circle.z,
+      radius: circle.radius,
+    })),
+  };
+}
+
 /** Build the signed manifest for one world of a resolved host config. */
 export function manifestForWorld(config: ResolvedHostConfig, world: ResolvedWorldDefinition, now?: number): SignedWorldManifest {
   const manifestConfig = {
@@ -976,6 +996,14 @@ export function manifestForWorld(config: ResolvedHostConfig, world: ResolvedWorl
       ...(config.region === undefined ? {} : { region: config.region }),
       capacity: world.playerCapacity,
       features: world.features,
+      gameplay: {
+        schema: "creaton.gameplay.v1",
+        collision: collisionJson(world.collision),
+        boundsHalfExtent: runtimeSettings(config.ruleset.rules).boundsHalfExtent,
+        playerRadius: PLAYER_RADIUS,
+        interactionRange: world.garden?.interactionRange ?? null,
+        spawn: { x: world.spawn.x, z: world.spawn.z },
+      } satisfies JsonValue,
       gameId: config.ruleset.gameId,
       engine: config.ruleset.engine,
       engineVersion: config.ruleset.engineVersion,

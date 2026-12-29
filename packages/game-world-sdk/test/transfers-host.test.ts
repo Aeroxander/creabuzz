@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   createExportEnvelope,
   generateServerKeypair,
+  manifestHash,
   PLAYER_SESSION_KIND,
   verifyManifest,
   type CommandEnvelope,
@@ -110,6 +111,25 @@ test("host manifest, operator binding, offer draft and health are built consiste
   assert.equal(health.uptimeSeconds, 100);
   assert.equal(health.tick, 42);
   assert.equal(buildHostHealth({ ...health, manifestExpiresAt: NOW + 1, startedAt: NOW, now: NOW, tick: 1, players: 0, serverId: "h", worldId: "w", shardId: "s", rulesetHash: "r" }).manifestExpiringSoon, true);
+});
+
+test("host manifest includes gameplay only when the host config provides it", () => {
+  const without = makeHost().manifest;
+  assert.equal(Object.hasOwn(without, "gameplay"), false);
+  assert.equal(verifyManifest(without, { now: NOW }).ok, true);
+
+  const gameplay = {
+    schema: "creaton.gameplay.v1",
+    collision: { boxes: [{ minX: -1, maxX: 1, minZ: -1, maxZ: 1 }], circles: [] },
+    boundsHalfExtent: 24,
+    playerRadius: 0.38,
+    interactionRange: null,
+    spawn: { x: 1, z: 2 },
+  };
+  const { manifest } = makeHost({ gameplay });
+  assert.deepEqual(manifest.gameplay, gameplay);
+  assert.equal(verifyManifest(manifest, { now: NOW }).ok, true);
+  assert.notEqual(manifestHash(manifest), manifestHash({ ...manifest, gameplay: undefined }));
 });
 
 test("server key files are created once with restrictive permissions and reused", async () => {

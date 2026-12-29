@@ -119,8 +119,9 @@ pnpm exec tsx src/cli.ts --port 4200
 Then open `http://localhost:3100/lab/world` (or `?host=http://127.0.0.1:4200&world=garden` to jump straight to a
 world). The page:
 
-- discovers the host's worlds from `/worlds` (including each world's advertised `collision`, `boundsHalfExtent` and
-  `playerRadius`) and joins the selected Colyseus shard;
+- discovers the host's worlds from `/worlds`; for each world it prefers the signed `manifest.gameplay` descriptor
+  (`collision`, `boundsHalfExtent`, `playerRadius`, `interactionRange`, `spawn`) and falls back to the `/worlds`
+  convenience fields for older hosts (`gameplaySource` in the test hook), then joins the selected Colyseus shard;
 - signs single-use kind-27000 player session proofs for joins, portal acceptance, exports, imports and the host-local
   social endpoints (purpose `social`);
 - renders in-range players as the skinned five-clip sprout and Garden plots with `one/game`; claims/crops appear only
@@ -160,8 +161,9 @@ Verified in Chromium with WebGPU:
   remote `Walk`→`Idle`, chat, predicted-vs-server reconciliation, Garden claim/crop sync with remote `Use` replay, and
   the cross-host portal trip into the target Garden with the sprout avatar all passed. During a jump the host reported
   `self.y≈0.45`, the observer saw the remote `Jump` clip and landing, and the Garden observer replayed the actor's `Use`
-  from the host action event. After switching `/lab/world` from absolute `move` targets to `walk` input intents, the
-  whole browser suite (this integration run, the Garden button run and the E-only loop) was rerun green.
+  from the host action event. After switching `/lab/world` from absolute `move` targets to `walk` input intents and
+  reading gameplay from the signed manifest, the whole browser suite (this integration run, the Garden button run and
+  the E-only loop) was rerun green; the test hook reported `gameplaySource: "manifest"`.
 - **E-only Garden loop:** at spawn the prompt read `E — Claim plot` for plot-2; pressing E claim → plant → water showed
   the growing prompt (and an E press then surfaced `That turnip is still growing.`), waited for stage 3, then harvest.
   The observer saw the claim/crop state sync and the remote `Use` animation.
@@ -274,9 +276,10 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
 
 The lab itself is solo and local (its `FarmModel`, NPC and A* grid are not the host's). The shared collision/controller
 and animation modules are integrated into `/lab/world` for prediction, host-enforced obstacles, avatars, authoritative
-jump, interpolated remotes, `walk` input intents, generic `player:action` events and proximity E interaction. Terrain
-slopes/steps/Jolt, host-side A* NPCs, manifest-carried collision/interaction data and disabling the legacy `move`
-command remain future work. The controller is flat-ground with a height seam.
+jump, interpolated remotes, `walk` input intents, generic `player:action` events and proximity E interaction, and it
+consumes signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. Terrain slopes/steps/
+Jolt, host-side A* NPCs, browser-side manifest verification and disabling the legacy `move` command remain future work.
+The controller is flat-ground with a height seam.
 
 ## Verified on the One web build
 

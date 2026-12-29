@@ -91,6 +91,36 @@ test("manifest signing verifies; forged signer, tampering, wrong key and expiry 
   assert.deepEqual(verifyManifest(manifest, { now: 900 }), { ok: false, reason: "manifest_not_yet_valid" });
 });
 
+test("manifest gameplay descriptor is signed, covered by the manifest hash, and optional", () => {
+  const gameplay = {
+    schema: "creaton.gameplay.v1",
+    collision: {
+      boxes: [{ id: "crate", minX: -1, maxX: 1, minZ: -2, maxZ: 2 }],
+      circles: [{ x: 4, z: 5, radius: 1.5 }],
+    },
+    boundsHalfExtent: 24,
+    playerRadius: 0.38,
+    interactionRange: null,
+    spawn: { x: 2, z: -3 },
+  };
+  const { manifest } = fixture({ gameplay });
+  assert.deepEqual(manifest.gameplay, gameplay);
+  assert.equal(verifyManifest(manifest, { now: NOW }).ok, true);
+
+  const tamperedGameplay = { ...gameplay, spawn: { x: 9, z: 9 } };
+  assert.deepEqual(verifyManifest({ ...manifest, gameplay: tamperedGameplay }, { now: NOW }), {
+    ok: false,
+    reason: "manifest_bad_signature",
+  });
+  assert.notEqual(manifestHash(manifest), manifestHash({ ...manifest, gameplay: tamperedGameplay }));
+  assert.notEqual(manifestHash(manifest), manifestHash({ ...manifest, gameplay: undefined }));
+
+  // Absence keeps older manifests valid.
+  const legacy = fixture().manifest;
+  assert.equal(Object.hasOwn(legacy, "gameplay"), false);
+  assert.equal(verifyManifest(legacy, { now: NOW }).ok, true);
+});
+
 test("delegated server keys require an operator binding", () => {
   const operator = generateServerKeypair();
   const server = generateServerKeypair();

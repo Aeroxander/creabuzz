@@ -43,6 +43,12 @@ export interface WorldManifest {
   region?: string;
   capacity?: number;
   features: string[];
+  /**
+   * Opaque, host-defined signed gameplay descriptor. The kernel does not
+   * interpret or validate its schema beyond JSON and signature coverage; the
+   * reference host uses `schema: "creaton.gameplay.v1"`.
+   */
+  gameplay?: JsonValue;
   issuedAt: number;
   expiresAt: number;
 }

@@ -100,6 +100,7 @@ interface WorldManifest {
   region?: string;
   capacity?: number;
   features: string[];             // e.g. ["presence","chat","emotes","portals"] or + ["claims","garden"]
+  gameplay?: JsonValue;           // optional, opaque host-defined signed gameplay descriptor
   issuedAt: number;
   expiresAt: number;
 }
@@ -110,6 +111,14 @@ interface WorldManifest {
   `operatorSignature`, if present) are covered. Unknown extra fields are covered too.
 - `manifestHash = domainHash(creaton-game-world-manifest-v1, manifestSigningPayload(manifest))`; it is not stored
   inside the manifest. Nostr tags/directories reference it.
+- `gameplay` is an optional host-defined JSON descriptor covered by the manifest signature and hash; the kernel does
+  not interpret or schema-validate it. The reference host writes `schema: "creaton.gameplay.v1"` with:
+  `{ schema, collision: { boxes, circles }, boundsHalfExtent, playerRadius, interactionRange (number|null),
+  spawn: { x, z } }`. Peers/clients that verify the manifest can authenticate these host gameplay rules; `/worlds`
+  still exposes convenience fields for older clients, but the signed `manifest.gameplay` is the authoritative copy.
+  Hosts remain free to change their own gameplay data by issuing a new signed manifest; it does not transfer across
+  portals. See [HOSTING.md](HOSTING.md#host-authoritative-movement-and-collision). A manifest without `gameplay` stays
+  valid for older hosts.
 - **Operator binding:** `operatorSignature = signDomain(creaton-game-world-operator-binding-v1, { serverId, serverPubkey,
   operatorPubkey, worldId, rulesetHash })` by the operator key. Required when keys differ. A server key is
   `serverPubkey`; it can be rotated separately from the operator key.

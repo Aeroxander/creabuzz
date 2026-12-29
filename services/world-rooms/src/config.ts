@@ -46,6 +46,11 @@ export interface WorldDefinition {
   garden?: GardenWorldOptions;
   /** Static obstacles the host enforces when moving players. Omitted means an empty layout. */
   collision?: WorldCollisionDefinition;
+  /**
+   * Default spawn position on the XZ plane for newly created players. Defaults
+   * to `{ x: 0, z: 0 }`. Must be finite and within ±`boundsHalfExtent`.
+   */
+  spawn?: { x: number; z: number };
 }
 
 export interface RulesetSettings {
@@ -109,6 +114,8 @@ export interface ResolvedWorldDefinition {
   garden?: Required<GardenWorldOptions>;
   /** Normalized collision layout (only ids and finite numeric bounds are kept). */
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
+  /** Validated default spawn for newly created players. */
+  spawn: { x: number; z: number };
 }
 
 export interface ResolvedHostConfig {
@@ -243,6 +250,23 @@ function resolveWorldCollision(worldId: string, raw: unknown): { boxes: BoxColli
   return { boxes, circles };
 }
 
+/**
+ * Validate and normalize one world's default spawn. Out-of-bounds spawns are
+ * rejected rather than clamped, because an operator typo would otherwise
+ * silently place new players somewhere they did not configure.
+ */
+function resolveWorldSpawn(worldId: string, raw: unknown, boundsHalfExtent: number): { x: number; z: number } {
+  if (raw === undefined) return { x: 0, z: 0 };
+  if (!isRecord(raw)) throw new Error(`world-host: spawn for ${worldId} must be an object`);
+  if (typeof raw.x !== "number" || !Number.isFinite(raw.x) || typeof raw.z !== "number" || !Number.isFinite(raw.z)) {
+    throw new Error(`world-host: spawn for ${worldId} must have finite x and z`);
+  }
+  if (Math.abs(raw.x) > boundsHalfExtent || Math.abs(raw.z) > boundsHalfExtent) {
+    throw new Error(`world-host: spawn for ${worldId} must be within ±${boundsHalfExtent} of the origin`);
+  }
+  return { x: raw.x, z: raw.z };
+}
+
 /** Parse the shared ruleset payload for runtime settings, with safe conservative defaults. */
 export function runtimeSettings(rules: JsonValue): RuntimeSettings {
   const root = isRecord(rules) ? rules : {};
@@ -299,6 +323,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     seenRoomTypes.add(roomType);
     const gardenDefaults = world.kind === "garden";
     const collision = resolveWorldCollision(world.worldId, world.collision);
+    const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
     const garden = gardenDefaults
       ? {
           growSeconds: nonNegative(world.garden?.growSeconds, 20),
@@ -321,6 +346,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
         world.features ?? (world.kind === "garden" ? ["presence", "chat", "emotes", "portals", "claims", "garden"] : ["presence", "chat", "emotes", "portals"]),
       ...(garden === undefined ? {} : { garden }),
       collision,
+      spawn,
     };
   });
   return {

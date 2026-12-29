@@ -68,8 +68,15 @@ The host enforces the same XZ collision geometry the client predicts with; no se
 - `GET /worlds` now returns per world `collision`, `boundsHalfExtent` and `playerRadius` alongside the existing fields.
   The CLI default demo worlds and [`examples/local.json`](../../services/world-rooms/examples/local.json) include four
   pillar boxes at x/z ±12 that match the client's decorative pillars.
-- The layout is host-local config, not part of the signed manifest or portable soft state; a host can change it on
-  restart, and clients fetch it with `/worlds`.
+- Every world manifest now carries a **signed `gameplay` descriptor** (`schema: "creaton.gameplay.v1"`): collision
+  boxes/circles, `boundsHalfExtent`, `playerRadius`, Garden `interactionRange` (or null), and the default `spawn`.
+  Manifest signatures/hashes cover it (tampering fails `manifest_bad_signature`), and the kernel treats it as opaque
+  JSON. `/worlds` keeps the same convenience fields for older clients; `/lab/world` prefers `manifest.gameplay` and
+  reports `gameplaySource: "manifest"` in its test hook. Gameplay data is not carried across portals — a target host
+  enforces its own signed rules.
+- **Spawn:** worlds gain optional `spawn: { x, z }` (default 0,0, validated within bounds). New players created by join
+  or a new-character soft import start there; existing saved positions are untouched. Spawn is signed in the manifest
+  and advertised in `/worlds` for future client/preview use (the world lab still gets its position from the host).
 - **Input-intent movement (`walk`)**: `/lab/world` no longer sends accepted positions. It sends `walk
   { moveX, moveZ, sprint?, jump? }` (world-space desired direction, 10 Hz while moving/decelerating; jump sent
   immediately). The host stores the intent on the session, lazily creates a shared `CharacterController` for the
@@ -121,8 +128,9 @@ The host enforces the same XZ collision geometry the client predicts with; no se
 
 Integration evidence (two Chromium/WebGPU clients against a live host with one test box obstacle):
 
-- the host `/worlds` response advertised `collision.boxes` (1), `boundsHalfExtent: 24`, `playerRadius: 0.38`; the
-  clients each loaded the five-clip sprout and saw the other's avatar;
+- the host `/worlds` response advertised `collision.boxes` (1), `boundsHalfExtent: 24`, `playerRadius: 0.38` and the
+  manifest carried the same values plus `spawn` under signed `gameplay`; the client test hook reported
+  `gameplaySource: "manifest"`; the clients each loaded the five-clip sprout and saw the other's avatar;
 - walking into the advertised box stopped both prediction and server acceptance at the boundary (`predicted x 1.62`,
   server `x 1.6`, `collided` true) — the host enforces the obstacle the client predicts;
 - `Walk`/`Run`/`Jump` states and clips, camera orbit (yaw 0 → −0.64), remote `Walk` → `Idle`, chat delivery and
@@ -147,9 +155,10 @@ Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-av
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
-4 additional smoke tests (`pnpm --filter @creaton/game-play test`), and the host has **58 tests** (42 existing + 7
-collision/config/`/worlds` tests + 1 vertical/jump test + 1 interact loop test + 7 `walk` input tests; Garden/runtime
-event assertions cover `data.from`, generic `player:action` and duplicate suppression). `one check` reports 0 errors and `one build` passes.
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), framework **37** (36 + manifest gameplay signature
+coverage), SDK **15** (14 + gameplay pass-through) and the host has **63 tests** (42 existing + 7 collision/config/`/worlds`
++ 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror tests; Garden/runtime event assertions
+cover `data.from`, generic `player:action` and duplicate suppression). `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
 
@@ -176,11 +185,13 @@ Idle).
 
 - **Host integration is partial.** Input-intent `walk` movement, XZ collision, host-simulated jump/gravity,
   authoritative `interact`/E proximity, generic `player:action` events, remote vertical/action replay,
-  prediction/reconciliation, interpolated remotes and animated avatars are wired. Still missing: disabling/gating the
-  legacy absolute `move` command (kept for compatibility), the lab's `FarmModel` as host Garden, and NPCs in the host.
-  Collision layout and interaction range are host-local config (not signed/portable) and are not carried in manifests
-  or portal journeys. Vertical simulation is flat-ground with the shared constants; the client still predicts locally
-  and the host remains the acceptance boundary.
+  prediction/reconciliation, interpolated remotes and animated avatars are wired. Collision, bounds, radius,
+  interaction range and spawn are carried in the signed manifest `gameplay` descriptor (with `/worlds` fallback).
+  Still missing: disabling/gating the legacy absolute `move` command (kept for compatibility), the lab's `FarmModel`
+  as host Garden, and NPCs in the host. Gameplay data does not travel through portals; the target host enforces its own
+  signed rules. The world lab reads `manifest.gameplay` but does not itself verify manifest signatures yet (verification
+  lives in framework/host trust paths). Vertical simulation is flat-ground with the shared constants; the client still
+  predicts locally and the host remains the acceptance boundary.
 - **Flat ground only.** `groundHeight` is a seam and can raise/lower the landing plane, but there are no ramps, slopes,
   steps, stairs, heightfields, moving platforms or kinematic rigid bodies. The controller is 2D ground-plane movement
   with a vertical jump. Jolt still does not resolve in the One 3.27.1 web bundle (see the capability report).
@@ -198,8 +209,10 @@ Idle).
 
 ## Next steps
 
-1. **Harden the transport.** Decide whether collision/spawn/interaction data belongs in manifests/portal trust, and
-   gate or deprecate the legacy absolute `move` command once no old clients remain.
+1. **Harden the transport.** Gate or deprecate the legacy absolute `move` command once no old clients remain, and add
+   browser-side manifest-signature verification (the world lab currently trusts the connected host's manifest without
+   verifying it). Decide whether gameplay descriptors should influence portal acceptance/trust beyond each host's own
+   rules.
 2. **Controller depth.** Ramps/steps/height, slopes and moving obstacles; retest `one/game/physics` after One upgrades;
    add falling/step-up logic and server/client reconciliation tests.
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
@@ -216,8 +229,10 @@ Idle).
 . ./bin/activate-hermit
 pnpm --filter @creaton/game-play check
 pnpm --filter @creaton/game-play test          # 4 package smoke tests
+pnpm --filter @creaton/game-framework test     # 37 tests (manifest gameplay coverage)
+pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 58 tests, incl. collision/config//worlds + jump + interact + walk
+pnpm --filter @creaton/world-rooms test        # 63 tests, incl. collision/config//worlds + jump + interact + walk + spawn
 
 # web client/package tests + build
 cd gameweb

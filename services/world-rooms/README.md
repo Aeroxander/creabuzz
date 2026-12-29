@@ -23,8 +23,10 @@ non-portable; the Nostr mutual-follow/mute lists in the client are a separate la
 semantics are in [HOSTING.md](../../docs/game-framework/HOSTING.md#private-social-graph-groups-and-reports-host-local).
 
 **Movement and collision.** Each world can define XZ `collision.boxes`/`collision.circles` (validated at startup,
-≤256 per kind). `GET /worlds` advertises that layout with `boundsHalfExtent`, `playerRadius` (0.38) and Garden
-`interactionRange`. The reference client sends `walk` input intents (`{ moveX, moveZ, sprint?, jump? }`, world-space
+≤256 per kind) and an optional `spawn` (default 0,0, within bounds). Every manifest carries the signed `gameplay`
+descriptor (`schema: "creaton.gameplay.v1"`: collision, `boundsHalfExtent`, `playerRadius`, Garden `interactionRange`,
+`spawn`); `GET /worlds` keeps the equivalent convenience fields plus `spawn`. The reference client sends `walk` input
+intents (`{ moveX, moveZ, sprint?, jump? }`, world-space
 direction); the host runs the shared `CharacterController` per session in ≤1/60s tick substeps — collision sliding,
 walk/run acceleration, grounded-only jump/gravity, flat-ground landing and `y` broadcast in interest. Unrefreshed input
 stops after 4 ticks. The legacy absolute `move` command is still accepted with step/bounds/collision/jump semantics
@@ -35,8 +37,8 @@ in `/worlds`) of the player's rectangle edge and advances claim → plant turnip
 ownership/role checks. Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol still uses
 the reference client's `walk` intents (legacy absolute `move` remains accepted for compatibility), and the client
-farm/A* lab is not host gameplay. The CLI default demo worlds and `examples/local.json` include the four decorative
-pillars as boxes.
+farm/A* lab is not host gameplay. New players start at the configured spawn (existing saved positions are kept). The CLI
+default demo worlds and `examples/local.json` include the four decorative pillars as boxes.
 
 ## Run
 
@@ -71,4 +73,5 @@ moderation and admin CORS preflight, relay offer publish/query with a mock relay
 auth, portal consent, ruleset mismatch, export/import, offers). Collision/vertical/interaction/walk tests cover
 box/circle stop+slide, unchanged empty-obstacle bounds, `/worlds` advertising the layout/range, malformed-config
 rejection, authoritative jump/double-jump/landing, the host-validated `interact` loop, generic `player:action` events
-and 7 `walk` input tests for speeds, stale input, jump, collision and legacy-move switching (58 tests total).
+7 `walk` input tests for speeds, stale input, jump, collision and legacy-move switching, and 5 spawn/manifest-mirror
+tests (63 tests total).
