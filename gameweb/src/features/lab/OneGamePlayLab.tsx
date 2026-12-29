@@ -47,6 +47,7 @@ const MIN_PITCH = 0.22;
 const MAX_PITCH = 1.28;
 const MIN_RADIUS = 5.5;
 const MAX_RADIUS = 18;
+const INTRO_CLOSED_KEY = "creaton.play.lab.introClosed";
 
 const CAFE_BOX = { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 };
 const CRATE_BOX = { id: "crate", minX: 2.6, maxX: 3.8, minZ: 3.9, maxZ: 5.1 };
@@ -316,7 +317,23 @@ export function OneGamePlayLab() {
   if (stateRef.current === null) stateRef.current = createState();
   const state = stateRef.current;
   const [hud, setHud] = useState<Hud>(() => snapshotHud(state, farm));
+  const [infoOpen, setInfoOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem(INTRO_CLOSED_KEY) !== "1";
+    } catch {
+      return true;
+    }
+  });
   const dragRef = useRef<{ id: number; x: number; y: number } | null>(null);
+
+  const setInfo = (open: boolean) => {
+    setInfoOpen(open);
+    try {
+      window.localStorage.setItem(INTRO_CLOSED_KEY, open ? "0" : "1");
+    } catch {
+      // Storage may be unavailable; the toggle still works for this page session.
+    }
+  };
 
   const [{ world, camera }] = useState(() => {
     const world = World.create();
@@ -846,45 +863,96 @@ export function OneGamePlayLab() {
           <Link className="btn btn-ghost btn-sm pointer-events-auto text-ink" href="/lab/world">
             ← World lab
           </Link>
-          <span className="rounded-full bg-white/10 px-3 py-1 text-2xs font-semibold tracking-wide text-mint-ink uppercase">
-            one/game × gameplay layer
-          </span>
-        </div>
-
-        <section className="glass pointer-events-auto max-w-xl rounded-2xl p-4">
-          <h1 className="headline text-3xl">Sprout Hollow</h1>
-          <p className="mt-1 text-sm text-muted">
-            A small cozy gameplay slice on the reusable layer in <span className="font-mono text-ink">@creaton/game-play</span>:
-            camera-relative controller, collision, Idle/Walk/Run/Jump/Use animation states, farm interaction loop and an
-            NPC walking A* paths. One Game renders it; the host protocol is not connected in this solo lab.
-          </p>
-          <p className="mt-2 font-mono text-xs text-mint-ink" data-testid="play-status">
-            {hud.status}
-          </p>
-          {hud.engineError ? (
-            <p className="mt-1 text-xs text-warn" data-testid="play-error">
-              {hud.engineError}
-            </p>
-          ) : null}
-          <p className="mt-2 text-2xs text-muted" data-testid="play-controls">
-            {DEFAULT_HINT}
-          </p>
-          <p className="mt-2 font-mono text-xs text-mint-ink" data-testid="play-hint">
-            {hud.focusPrompt ? `E — ${hud.focusPrompt}` : DEFAULT_HINT}
-          </p>
-          <p className="mt-1 text-xs text-mint-ink" data-testid="play-notice">
-            {hud.notice}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button className="btn btn-ghost btn-sm pointer-events-auto text-ink" data-testid="play-reset" onClick={resetPosition} type="button">
-              Back to start
-            </button>
-            <span className="text-2xs text-muted">
-              {hud.rendererReady ? "WebGPU ready" : "starting renderer…"} · {hud.instances} instances · {Math.round(hud.draws)} draws ·{" "}
-              {Math.round(hud.fps)} fps
+          <div className="flex items-center gap-2">
+            {!infoOpen ? (
+              <button
+                className="btn btn-ghost btn-sm pointer-events-auto text-ink"
+                data-testid="play-info-open"
+                onClick={() => setInfo(true)}
+                type="button"
+              >
+                Show info
+              </button>
+            ) : null}
+            <span className="rounded-full bg-white/10 px-3 py-1 text-2xs font-semibold tracking-wide text-mint-ink uppercase">
+              one/game × gameplay layer
             </span>
           </div>
-        </section>
+        </div>
+
+        {infoOpen ? (
+          <section className="glass pointer-events-auto max-w-xl rounded-2xl p-4" data-testid="play-intro">
+            <div className="flex items-start justify-between gap-3">
+              <h1 className="headline text-3xl">Sprout Hollow</h1>
+              <button
+                aria-label="Close intro"
+                className="btn btn-ghost btn-sm shrink-0 text-ink"
+                data-testid="play-info-close"
+                onClick={() => setInfo(false)}
+                title="Close intro"
+                type="button"
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+            <p className="mt-1 text-sm text-muted">
+              A small cozy gameplay slice on the reusable layer in <span className="font-mono text-ink">@creaton/game-play</span>:
+              camera-relative controller, collision, Idle/Walk/Run/Jump/Use animation states, farm interaction loop and an
+              NPC walking A* paths. One Game renders it; the host protocol is not connected in this solo lab.
+            </p>
+            <p className="mt-2 font-mono text-xs text-mint-ink" data-testid="play-status">
+              {hud.status}
+            </p>
+            {hud.engineError ? (
+              <p className="mt-1 text-xs text-warn" data-testid="play-error">
+                {hud.engineError}
+              </p>
+            ) : null}
+            <p className="mt-2 text-2xs text-muted" data-testid="play-controls">
+              {DEFAULT_HINT}
+            </p>
+            <p className="mt-2 font-mono text-xs text-mint-ink" data-testid="play-hint">
+              {hud.focusPrompt ? `E — ${hud.focusPrompt}` : DEFAULT_HINT}
+            </p>
+            <p className="mt-1 text-xs text-mint-ink" data-testid="play-notice">
+              {hud.notice}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button className="btn btn-ghost btn-sm pointer-events-auto text-ink" data-testid="play-reset" onClick={resetPosition} type="button">
+                Back to start
+              </button>
+              <span className="text-2xs text-muted">
+                {hud.rendererReady ? "WebGPU ready" : "starting renderer…"} · {hud.instances} instances · {Math.round(hud.draws)} draws ·{" "}
+                {Math.round(hud.fps)} fps
+              </span>
+            </div>
+          </section>
+        ) : (
+          <section className="glass pointer-events-auto max-w-xl rounded-2xl px-3 py-2" data-testid="play-compact-hud">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-mono text-xs text-mint-ink" data-testid="play-hint">
+                {hud.focusPrompt ? `E — ${hud.focusPrompt}` : DEFAULT_HINT}
+              </p>
+              <button className="btn btn-ghost btn-sm pointer-events-auto text-ink" data-testid="play-reset" onClick={resetPosition} type="button">
+                Back to start
+              </button>
+            </div>
+            {hud.engineError ? (
+              <p className="mt-1 text-xs text-warn" data-testid="play-error">
+                {hud.engineError}
+              </p>
+            ) : null}
+            {hud.notice ? (
+              <p className="mt-1 text-xs text-mint-ink" data-testid="play-notice">
+                {hud.notice}
+              </p>
+            ) : null}
+            <p className="mt-1 text-2xs text-muted">
+              {hud.rendererReady ? "WebGPU ready" : "starting renderer…"} · {hud.instances} instances · {Math.round(hud.draws)} draws ·{" "}
+              {Math.round(hud.fps)} fps
+            </p>
+          </section>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-3">
           <section className="glass pointer-events-auto rounded-2xl p-4">

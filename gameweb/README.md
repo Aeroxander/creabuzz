@@ -281,7 +281,10 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (73 total, including 4 manifest-verification tests) and `one build` pass.
+  `play-*`; `one check`, `one test` (73 total, including 4 manifest-verification tests) and `one build` pass. The
+  intro card has a **close** button (`play-info-close`); closing it hides the title/description and shows a compact
+  hint/notice strip, and the choice is saved in localStorage (`creaton.play.lab.introClosed`). **Show info**
+  (`play-info-open`) reopens the full card.
 
 The lab itself is solo and local (its `FarmModel`, NPC and A* grid are not the host's). The shared collision/controller
 and animation modules are integrated into `/lab/world` for prediction, host-enforced obstacles, avatars, authoritative
