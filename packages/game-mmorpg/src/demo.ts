@@ -1,7 +1,7 @@
 // Demo worlds for the persistent-world MMORPG/farm genre layer.
 //
 // These are composition examples, not kernel data: one social Plaza and one
-// claim/garden world with five NPCs (Guide, Moss, Pip, Bram, Tilly), the
+// claim/garden world with five NPCs (Wren, Moss, Pip, Bram, Tilly), the
 // Quaternius nature set, homestead props and matching host collision. A host
 // can instead supply its own config via --config.
 
@@ -440,25 +440,27 @@ const DEMO_GARDEN_SCENE: NonNullable<WorldDefinition["scene"]> = {
 };
 
 /**
- * A gentle demo actor that stays in the free centre/left area, clear of the
- * pillars. It greets players at a station near spawn for the first 30s of each
- * 90s cycle, then patrols the original route for the remaining 60s.
+ * Wren, the lane guide: a gentle demo actor who stays in the free centre/left
+ * area, clear of the pillars. She greets players at a station near spawn for the
+ * first 30s of each 90s cycle, then walks her lantern rounds for the remaining
+ * 60s while keeping the original route. Her id stays `guide` for host
+ * compatibility; "Wren" is her village name, matching the wren avatar rig.
  */
 const DEMO_GUIDE_NPC: NpcDefinition = {
   id: "guide",
-  name: "Guide",
+  name: "Wren",
   kind: "guide",
   speed: 1.4,
   loop: true,
   dialogue: [
-    "Welcome, traveler! Good to see you out here.",
-    "The garden is just through the portal, north of the plaza.",
-    "Whatever you grow there goes straight into your pocket.",
+    "Welcome to Larkspur Hollow, neighbour. Mind the step—the lane's older than it looks.",
+    "The Garden gate is just north of the plaza. Whatever you grow there goes straight into your pocket.",
+    "I'll be walking my rounds, so wave if you need a hand finding your way.",
   ],
   dialogueRules: [
-    { maxEnergy: 10, lines: ["You look worn out. Rest a little—the plants will wait."] },
-    { hasItem: "turnip", minCount: 1, lines: ["I see turnips in your pocket. Fine work!"] },
-    { activity: "patrolling", lines: ["I'm making my rounds. Mind the pillars on your way."] },
+    { maxEnergy: 10, lines: ["You look worn through. Sit a spell on the bench—the beds will keep."] },
+    { hasItem: "turnip", minCount: 1, lines: ["Now that's a fine turnip. Bram will be glad to see it on the welcome table."] },
+    { activity: "patrolling", lines: ["Just making my rounds. The lantern posts could use a little company."] },
   ],
   route: [
     { x: -10, z: -8 },
@@ -485,7 +487,7 @@ const DEMO_GUIDE_NPC: NpcDefinition = {
 };
 
 /**
- * Moss the gardener: a stationary villager tending the beds near the well. Uses
+ * Moss the farmer: a stationary villager tending the beds near the well. Uses
  * the gardener avatar and speaks about carrots when the player carries one.
  */
 const DEMO_MOSS_NPC: NpcDefinition = {
@@ -496,9 +498,12 @@ const DEMO_MOSS_NPC: NpcDefinition = {
   speed: 1.2,
   loop: true,
   route: [{ x: 6.5, z: 6.0 }],
-  dialogue: ["The beds are looking healthy today.", "Watering is thirsty work—come back once your turnips are in."],
+  dialogue: [
+    "Morning to you. The beds are still waking up—give them a day or two.",
+    "Water's the whole trick. Well, water and showing up.",
+  ],
   dialogueRules: [
-    { hasItem: "carrot", minCount: 1, lines: ["Carrots! Those will make a fine stew."] },
+    { hasItem: "carrot", minCount: 1, lines: ["Carrots! Pull one of those and the whole lane will smell supper coming."] },
   ],
   schedule: [{ from: 0, to: 86400, activity: "tending", route: [{ x: 6.5, z: 6.0 }] }],
 };
@@ -638,20 +643,26 @@ const DEMO_PIP_NPC: NpcDefinition = {
   speed: 1.2,
   loop: true,
   route: [{ x: 11.5, z: 1.5 }],
-  dialogue: ["Fresh seeds, fair prices—well, fair enough.", "Come back when you've something to trade."],
+  dialogue: [
+    "Seeds, tools, fair trades—Pip's stall is open from first light till the lanterns are lit.",
+    "If it grows in this valley, I've probably got a packet of it. No coin? Bring me a turnip and we'll come to an arrangement.",
+  ],
   dialogueRules: [
-    { hasItem: "tomato", minCount: 1, lines: ["Tomatoes! Fine stock—you grew those yourself?"] },
+    { hasItem: "turnip", minCount: 1, lines: ["A turnip with shoulders! I'll trade you a carrot for it, straight up."] },
+    { hasItem: "tomato", minCount: 1, lines: ["Now that's a tomato. You grew this yourself? I'd say you've a feel for the soil."] },
   ],
   trades: DEMO_PIP_TRADES,
   schedule: [{ from: 0, to: 86400, activity: "trading", route: [{ x: 11.5, z: 1.5 }] }],
 };
 
 /**
- * Bram the elder: a stationary quest-giver in both demo worlds. He offers the
- * host-local `turnip-errand` quest through his dialogue tree and defaults to
- * the wren avatar. Everything is host-local, so it adds no manifest or save
- * fields; his reward grants carrots plus the world-level Hoe, so it stays
- * valid in the plaza as well as the energy-enabled garden.
+ * Bram the elder: the village's kind, unhurried quest-giver in both demo worlds.
+ * He offers the host-local `turnip-errand` quest ("A turnip for the welcome
+ * table") through his dialogue tree and defaults to the wren avatar. Everything
+ * is host-local, so it adds no manifest or save fields; his reward grants
+ * carrots plus the world-level Hoe, so it stays valid in the plaza as well as
+ * the energy-enabled garden. The quest id, need, reward and repeatable flag are
+ * unchanged—only the story copy is new.
  */
 const DEMO_BRAM_NPC: NpcDefinition = {
   id: "bram",
@@ -663,7 +674,7 @@ const DEMO_BRAM_NPC: NpcDefinition = {
   quests: [
     {
       id: "turnip-errand",
-      title: "Bram's Turnip Errand",
+      title: "A turnip for the welcome table",
       need: { item: "turnip", count: 1 },
       reward: { items: { carrot: 2 }, tools: ["hoe"] },
       repeatable: true,
@@ -674,24 +685,30 @@ const DEMO_BRAM_NPC: NpcDefinition = {
     nodes: [
       {
         id: "greet",
-        text: "Evening, traveler. The garden's been restless. Think you can help?",
+        text: "Well met, neighbour. I'm Bram—I keep the welcome table and what's left of the lanterns. Have you a moment?",
         choices: [
-          { id: "offer", label: "What do you need?", next: "errand" },
-          { id: "handin", label: "Here's your turnip.", next: "thanks", completeQuest: "turnip-errand" },
-          { id: "bye", label: "Not today.", next: "farewell" },
+          { id: "offer", label: "What's troubling you?", next: "errand" },
+          { id: "handin", label: "Here's a turnip for the table.", next: "thanks", completeQuest: "turnip-errand" },
+          { id: "bye", label: "I'll let you get on.", next: "farewell" },
         ],
       },
       {
         id: "errand",
-        text: "One fresh turnip would settle it. I'll trade you two carrots for the trouble.",
+        text: "The welcome table is a bowl short of a proper supper. One fresh turnip from your plot would see it right—and I'd not send you off empty-handed.",
         choices: [
-          { id: "accept", label: "I'll bring one.", next: "accepted", acceptQuest: "turnip-errand" },
-          { id: "decline", label: "Maybe later.", next: "farewell" },
+          { id: "accept", label: "I'll bring you one.", next: "accepted", acceptQuest: "turnip-errand" },
+          { id: "decline", label: "Another time.", next: "farewell" },
         ],
       },
-      { id: "accepted", text: "Thank you. A turnip from your plot, mind." },
-      { id: "thanks", text: "Just the thing! Take these carrots, with my thanks." },
-      { id: "farewell", text: "Mind the lantern on your way out." },
+      { id: "accepted", text: "That's the spirit. A turnip from your own ground, mind—no need to make it fancy." },
+      {
+        id: "thanks",
+        text: "Now that's a welcome if ever I saw one. Take these carrots for your supper, and my old hoe for your rows. She's seen better days, but she'll mind you.",
+      },
+      {
+        id: "farewell",
+        text: "Mind the lantern on your way out. The lane looks kindly on folk who stop to say hello.",
+      },
     ],
   },
 };
@@ -717,7 +734,12 @@ const DEMO_TILLY_NPC: NpcDefinition = {
   speed: 1.4,
   loop: false,
   route: [{ x: -4.5, z: 1.5 }],
-  dialogue: ["Busy day in the garden."],
+  dialogue: ["The garden keeps its own hours. I just try to keep up."],
+  dialogueRules: [
+    { activity: "tending", lines: ["These beds are coming along nicely. You've a good hand with them."] },
+    { activity: "resting", lines: ["Just letting my knees catch up with my morning. The weeds will wait."] },
+    { activity: "strolling", lines: ["A little walk to stretch my legs. The beans are already pulling at their stakes."] },
+  ],
   needs: [
     { id: "work", start: 0, max: 100, growthPerSecond: 0.5, weight: 1 },
     { id: "rest", start: 20, max: 100, growthPerSecond: 0.8, weight: 1 },
@@ -776,6 +798,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     tools: DEMO_TOOLS,
     coins: { starting: 30 },
     filterDialogueChoices: true,
+    friendship: { enabled: true, talkGain: 2, tradeGain: 2, questGain: 10, max: 100, hearts: 5 },
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],
   },
   {
@@ -804,6 +827,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     tools: DEMO_GARDEN_TOOLS,
     coins: { starting: 30 },
     filterDialogueChoices: true,
+    friendship: { enabled: true, talkGain: 2, tradeGain: 2, questGain: 10, max: 100, hearts: 5 },
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],
   },
 ];

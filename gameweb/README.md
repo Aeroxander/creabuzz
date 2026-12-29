@@ -33,7 +33,7 @@ screens of the old app are intentionally left out.
 - `@colyseus/sdk` for matchmaking/room joins
 - Existing Godot Web export in an iframe, unchanged
 - `src/ui`, `src/app`, `src/lib` and the selected feature screens are ported from `app/src` and keep the same Tailwind classes and design tokens (`src/styles/app.css` + `retro.css`). A small TanStack Router shim lives in `compat/tanstack-router.tsx`.
-- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join, shared-calendar/shipment/tool-upgrade parsing and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (24 components in 21 files); the container dropped from 4,132 to 2,403 lines after the HUD split, then grew to 2,611 with the shared-calendar, tilling, shipping, tool-upgrade and Cookbook wiring, and to 2,963 with the HM-inspired scene/avatar/crop-atlas and meadow wiring.
+- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join, shared-calendar/shipment/tool-upgrade/friendship parsing and the test hook). Its HUD, menu/travel, journal, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (27 exported components in 21 `.tsx` modules, plus shared helpers, story and styles); the container dropped from 4,132 to 2,403 lines after the HUD split, then grew to 2,611 with the shared-calendar, tilling, shipping, tool-upgrade and Cookbook wiring, and to 2,963 with the HM-inspired scene/avatar/crop-atlas and meadow wiring.
 
 ## Why some features were left out
 
@@ -62,14 +62,14 @@ cd gameweb
 bun install
 one check
 one test
-node scripts/test-unit.mjs   # portable 118-test run without the One binary (Node 24 + installed tsx)
+node scripts/test-unit.mjs   # portable 149-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
 
 The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
-`pnpm test:unit`) runs the same 17 pure helper files without One, using `test-support/` shims for `one/test` and the
-Node 24 test runner. It needs no `one` binary on PATH, and covers all 118 unit tests; keep using `one test` for
+`pnpm test:unit`) runs the same 22 pure helper files without One, using `test-support/` shims for `one/test` and the
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 149 unit tests; keep using `one test` for
 One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
@@ -140,23 +140,29 @@ The screen is a **game HUD**, not a column of lab cards. One of two trees mounts
   `world-lab-status`) and the **Friends** button (`world-lab-friends-button`). Friends opens a left-side **Friends &
   groups** drawer with the invite link, mutual friends, in-range follow/mute and the host-local private
   friends/blocks/groups/reports; Escape or its X closes it. Movement keys are ignored while the drawer or menu is open.
-- **Top-centre** — a second row under the top bar with the environment and season chips (`world-lab-environment`,
-  `world-lab-season`) at full text; on narrow screens they wrap.
+- **Top-centre** — the carved wooden almanac plaque (`world-lab-almanac`) with the weather/day line
+  (`world-lab-environment`), calendar line (`world-lab-calendar`) and season line (`world-lab-season`); on narrow
+  screens the lines wrap inside the plaque.
 - **Top-right** — **Menu** (`world-lab-menu-button`) and **Close** (`world-lab-close` → `/play`), plus a chat toggle on
   mobile. The **Menu** is a modal with tabs: **World & travel** (current world, one-click destination cards for the other
   worlds on this host, destination/import selects, Travel button, and an expandable "Travel to another host" discovery
-  form), **How to play** (controls and things to do), **Cookbook** (only when the world advertises cooking recipes: recipe
+  form), **Journal** (`world-lab-menu-tab-journal`; the story page — Larkspur Hollow masthead and "Today in the valley"
+  almanac, Bram's opening letter, Chapter 1 with four goals derived from live inventory/quest/shipment state, the five
+  villager cards with one live status line each, and "Ahead in the almanac" season/year teasers with no progress),
+  **How to play** (controls and things to do), **Cookbook** (only when the world advertises cooking recipes: recipe
   readiness and Eat buttons), **Settings** (performance/low-power/telemetry), and **Lab tools**
   (world host/connect, world tabs, signed-manifest line, avatar asset status, reference-client notes and lab links).
   Its footer links Friends & social, Home and Close world lab; Escape closes the menu.
-- **Right (desktop)** — Nearby card (`world-lab-nearby`): Players in range (`world-lab-players`, self row + remote names
-  and coordinates), Host NPCs (`world-lab-npcs`, activity and needs rows) and the no-claims note for non-Garden worlds.
-  On mobile a **Nearby** pill in the top bar opens the same card.
-- **Bottom-left** — **Pocket** (`world-lab-pocket`): item counts (`world-lab-inventory`, including owned cooked dishes),
-  energy bar + full readout
-  (`world-lab-energy`), tools/equipped buttons (`world-lab-tools`), tool upgrade buttons (`world-lab-tool-upgrades`),
-  coins when configured (`world-lab-coins`) and, in
-  Garden worlds, the Seed selector (`world-lab-seed`).
+- **Right (desktop)** — Nearby card (`world-lab-nearby`): Players in range (`world-lab-players`, self row + remote names)
+  and Host NPCs (`world-lab-npcs`) as compact neighbour cards with monogram, name, role tag and a single live activity
+  line (plus friendship hearts once the host advertises them). Coordinates/needs stay in titles or debug data rather
+  than the reading line; the non-Garden no-claims note remains. On mobile a **Nearby** pill in the top bar opens the
+  same card.
+- **Bottom-left** — **Pocket** (`world-lab-pocket`): an icon-and-slot inventory (`world-lab-inventory`) with stack
+  counts and a selected-item description strip, a compact coin purse (`world-lab-coins`), energy meter
+  (`world-lab-energy`), tool belt (`world-lab-tools`, upgrades in `world-lab-tool-upgrades`), a compact shipping row
+  (`world-lab-shipping`), and in Garden worlds a seed packet picker (`world-lab-seed`). See
+  [Pocket inventory, neighbours and requests](#pocket-inventory-neighbours-and-requests-2026-12-29-pass).
 - **Bottom-centre** — the interaction-hint chip (`world-lab-interact-hint`) above a contextual card: in Garden worlds a
   **Garden** card with plot chips (`world-lab-plots`, `world-lab-plot-<id>`, `world-lab-plot-button-<id>`) and
   Claim/Plant/Water/Harvest buttons (`world-lab-claim`/`-plant`/`-water`/`-harvest`); when talking to an NPC or beside a
@@ -170,6 +176,61 @@ The screen is a **game HUD**, not a column of lab cards. One of two trees mounts
 - **Mobile (<1024 px)** — a compact column: top bar, environment/season chips, Nearby toggle, then the Pocket and
   contextual card anchored above the on-screen touch controls; quest rows sit in the middle when active. Touch controls
   are anchored to the bottom safe area (no tab bar underneath).
+
+### Pocket inventory, neighbours and requests (2026-12-29 pass)
+
+The second pass replaced the last debug-style text in the HUD with Harvest-Moon-style inventory and relationship
+grammar, while keeping the same host state and all existing test ids.
+
+- **Pocket inventory.** Owned items render as 5-column icon slots (seed packets first, then harvested produce, cooked
+  dishes and any remaining host items), each with an ink count badge; zero-count items are omitted and empty pages are
+  dashed paper slots. A page holds ten stacks and shows `Page N of M` with `world-lab-inventory-prev`/`-next` when there
+  is more than one. Selecting a slot fills the selected-item strip (`world-lab-item-detail`): icon, name, stack count,
+  a short original flavour/use line and, for produce/dishes with a shipping price, a `Ship` button
+  (`world-lab-ship-<item>`) that sends the existing `ship` command. Selecting an owned seed packet also arms it for
+  planting; `world-lab-seed` remains a compact seed picker (all configured crops with owned counts) and a small
+  `world-lab-planting-empty` line explains when the selected seed stack is zero.
+- **Item art.** `gameweb/src/features/lab/world/HmItemIcon.tsx` (27 exported components in 21 `.tsx` modules in the HUD directory) is an original
+  32×32 SVG set: 15 crop illustrations, 15 seed-packet variants + legacy aliases, steel/copper hoe, watering can and
+  sickle, three dishes and 11 interface marks (coin, leaf, basket, heart, sack, journal, sun, moon, cloud, rain,
+  upgrade). No external images, fonts or dependencies; `aria-hidden` so the slot label carries the accessible name.
+- **Selected-item card.** The layout follows the SoSAWL companion reference structurally (icon/name/description card,
+  count, price), with original art and copy only. The reference repos contain a recompiler and a disassembly, not
+  game assets; nothing was copied.
+- **Compact meters and shipping.** The coin purse is icon + number with an accessible label; energy is a leaf caption,
+  a striped bar and `n / max` with the cost/regeneration details in its title and aria-label; shipping is a
+  basket-icon row with an `Open`/`Closed` chip, pending coin count and full tooltip/aria text. Shippable stacks are
+  acted on from the selected-item strip instead of a separate wall of buttons.
+- **Tool belt.** Owned tools are icon slots (`world-lab-tools`), static in stack-mode worlds and clickable
+  `aria-pressed` buttons with `world-lab-tool-<id>` in equip-mode worlds; charge-limited tools show the remaining
+  charges as a badge and keep `Hoe (n/m)` as the accessible label. Owned upgrade offers are coin-priced tool slots
+  (`world-lab-tool-upgrades`, `world-lab-tool-upgrade-<fromToolId>`) whose accessible label is the existing
+  `Upgrade <from> to <to> for N coins` sentence.
+- **Neighbours card.** Players and villagers sit in lean rows: monogram medallion, name, role tag and a single live
+  line (activity, or request state). Old coordinate and needs prose was removed from the reading line; the debug hook
+  still exposes the full NPC state. This card mirrors the reference's friend page structurally (portrait, name/role,
+  personal line, relationship state) without copying its art or text.
+- **Friendship hearts (host-authoritative).** Each world can enable `friendship` (demo default: talk +2 once per NPC
+  per host day, trade +2, quest completion +10, max 100, 5 hearts; see
+  [HM_DIRECTION.md](../../docs/game-framework/HM_DIRECTION.md)). The host persists per-player points in
+  `StoredPlayer.friendship` / `friendshipTalkDays` and sends `world:interest.self.friendship`
+  (`{ npcId, name, points, max, hearts, maxHearts }[]`, only when enabled). The client parses it into
+  `snapshot().friendship` and renders a shared `HmHearts` row in the Nearby neighbour cards
+  (`world-lab-friendship-<npcId>`) and Journal villager cards (`world-lab-journal-friendship-<key>`, e.g.
+  `"Bram: 1 of 5 hearts"`). Hearts only move on real host actions; gifts/likes and heart-gated dialogue are not
+  built yet.
+- **Requests card.** `QuestTracker` is now an HM-style request card: heading **Requests** with an open/all-done pill,
+  villager + Open/Done badge, serif title, item glyph with count pips and `have/count` aria labels, reward chips (item,
+  coins, energy), optional step/timer chips and a repeatable marker with sr-only text. Existing
+  `world-lab-quests`/`world-lab-quest-<npcId>-<questId>` ids are unchanged; done rows read
+  `Delivered — thank you`.
+- **Journal and demo voice.** The menu gains a **Journal** tab with Larkspur Hollow, Bram's letter, Chapter 1 with four
+  live-derived goals, five villager cards with host-sent friendship hearts and season/year chapter teasers in prose; the demo NPCs now speak in the same
+  voice (Bram, Wren, Pip, Tilly, Moss) and Bram's quest is titled `A turnip for the welcome table` (same id, need,
+  reward and repeatable flag). See `world-journal.one.test.ts`.
+- **Accessibility / layout.** All mobile Pocket slots, belt slots, pager buttons, select and Ship button are at least
+  44 px; focus rings come from the shared storybook focus rule. The desktop pocket stays in the bottom-left corner and
+  the centre scene stays unobstructed. No page errors or horizontal overflow at 1400×1000 or 390×844.
 
 The page:
 
@@ -219,11 +280,12 @@ The page:
   then continues plant → water → harvest, with `world-lab-plot-<id>` rows showing `tilled` and `N/M days`. The seed
   selector is built from `/worlds.cropTable` in `crops` order; the demo ships the 15-crop roster (`Turnip`, `Potato`,
   `Cucumber`, `Strawberry`, `Cabbage`, `Tomato`, `Corn`, `Onion`, `Pineapple`, `Pumpkin`, `Eggplant`, `Carrot`,
-  `Sweet Potato`, `Spinach`, `Green Pepper`), and Pip sells all 15 seed packets (4–30 coins each), the pocket counts
-  seed items and harvested produce, and energy reads `daily
-  stamina` (the demo's `regenPerSecond` is 0 and each shared-day rollover restores the pool). Once produce is held or a
-  payout is pending, the Pocket shows a **Shipping** card with `world-lab-shipping-value`, `world-lab-shipping-status`
-  (open/closes at the host cutoff) and `world-lab-ship-<item>` buttons; shipping before the cutoff updates the pending
+  `Sweet Potato`, `Spinach`, `Green Pepper`), and Pip sells all 15 seed packets (4–30 coins each), the Pocket grid counts
+  seed items and harvested produce, and energy is a compact leaf caption + striped bar + `n / max` (the demo's
+  `regenPerSecond` is 0 and each shared-day rollover restores the pool; costs and regeneration live in the title/aria
+  description). Once produce is held or a payout is pending, the Pocket shows a compact **Shipping** row with
+  `world-lab-shipping-value`, `world-lab-shipping-status` (Open/Closed, with the cutoff in the title) and, from the
+  selected produce/dish card, a `world-lab-ship-<item>` button; shipping before the cutoff updates the pending
   total, and the next day rollover pays coins into `world-lab-coins` and logs the new day/payout in chat
   (`garden:new-day`, `garden:shipment-paid`). A browser run at 24 s/day verified buy seed 30→26 coins, till/plant/water,
   three watered nights with daily stamina, harvest `Turnip ×1`, `Shipping: 8 coins pending`, next-day `Coins 34`, and a
@@ -233,7 +295,8 @@ The page:
   crop-aware ingredient counts, stamina/coin benefits and a `world-lab-cook-<id>` button (`aria-label="Cook <name>"`)
   that is disabled while any ingredient stack is short and sends `cook { recipeId }`. Owned cooked dishes appear in the
   Cookbook's `world-lab-prepared-dishes` section with `world-lab-eat-<item>` buttons (disabled at full stamina), in the
-  Pocket inventory line, and in the Shipping card as `world-lab-ship-<item>` buttons at the recipe's `sellPrice`.
+  Pocket inventory grid (as a dish slot), and in the selected-item card as a `world-lab-ship-<item>` button at the
+  recipe's `sellPrice`.
   `garden:cooked`, `garden:ate` and dish shipping log to chat (`cooked Turnip Stew`, `ate Turnip Stew (+30 energy)` and
   the existing shipped line). The client uses the static `/worlds.cooking` catalog only for labels, readiness and
   prices; the host still validates and applies every cook/eat/ship action. The debug hook keeps exposing `energy`,
@@ -273,17 +336,17 @@ The page:
   environment keep the static 70,000-lux baseline, baseline sky/ambient and inert lanterns (`mode: "static"`). Lighting
   is presentation only and resets on world switch/reconnect; the existing `world-lab-daylight` tint and `world-lab-rain`
   streaks remain;
-- shows **owned tools** when `world:interest.self.tools` is non-empty: in the bottom-left Pocket
-  (`world-lab-tools`). In stack-mode hosts (the demo) this is plain text (e.g. `Tools: Hoe` or `Tools: Hoe · Watering
-  Can · Sickle`); when `world:interest.self.equippedTool` is non-null (equip-mode hosts) it renders clickable
+- shows **owned tools** when `world:interest.self.tools` is non-empty: in the bottom-left Pocket tool belt
+  (`world-lab-tools`). Tools are icon slots (see the Pocket pass section); in stack-mode hosts they are static,
+  labelled slots, and when `world:interest.self.equippedTool` is non-null (equip-mode hosts) they are clickable
   `world-lab-tool-<id>` buttons with the active one `aria-pressed="true"`, and clicking sends host-local
   `equipTool { toolId }` (refusals appear in `world-lab-command-error`). Charge-limited tools (host sends `uses` and
-  `usesLeft`) are labelled e.g. `Hoe (2/2)` in the stack line and equip buttons, and `Hoe (0/2)` once exhausted. The
+  `usesLeft`) show the remaining charges as a badge and keep `Hoe (2/2)` / `Hoe (0/2)` as the accessible label. The
   debug hook exposes `tools` (`{ id, name, effect, value, uses?, usesLeft? }[]`) and `equippedTool` (`string | null`).
   Tools are unlocked by completing host quests (Bram's errand in the demo grants the Hoe) or by bartering at a merchant
   (Pip sells the Watering Can/Sickle) or by upgrading. When `world:interest.self.toolUpgrades` is present, the Pocket
-  adds a `world-lab-tool-upgrades` row with one `world-lab-tool-upgrade-<fromToolId>` button per owned source tool
-  (for example `Upgrade Hoe to Copper Hoe for 60 coins`; accessible label is the same), calling
+  adds a `world-lab-tool-upgrades` group with one coin-priced tool slot per owned source tool
+  (`world-lab-tool-upgrade-<fromToolId>`; accessible label e.g. `Upgrade Hoe to Copper Hoe for 60 coins`), calling
   `upgradeTool { toolId: toToolId }`. The host consumes the source tool, grants the upgraded tool and deducts coins;
   the row disappears once no owned tool has an offer, and `tool:upgraded` logs `upgraded Hoe to Copper Hoe for 60
   coins`. The debug hook exposes `toolUpgrades`. The HUD is hidden until a tool is owned or when the host omits tools, and the
@@ -317,25 +380,18 @@ The page:
   is empty — it computes no availability itself. Terminal nodes hide the container; E sends a bare `talk` and restarts
   at the tree root. The debug hook exposes `dialogue` (`npcId`/`nodeId`) and `dialogueChoices`; plain line/rule NPCs
   still show no buttons and keep their existing behavior;
-- shows a **Quests** tracker in the left column (mobile: the middle column) when the host sends `world:interest.self.quests`: each active row reads
-  `Title — item have/count · reward carrot ×1, +4 energy` (`world-lab-quests`, row
-  `world-lab-quest-<npcId>-<questId>`) for single-item quests, or `Title — carrot 2/2 · turnip 1/1 · reward tomato ×1`
-  for multi-objective hosts (the row's `items` array; each `have` is capped at its `count`), and completed quests read
-  `✓ Title`; repeatable quests (host rows with `repeatable: true`) append a `↻` marker after the title in both active and
-  done states; active timed quests (host rows with `expiresAt`/`remainingSeconds`) append a countdown such as
-  `· 6s left` using `Math.ceil(remainingSeconds)`, and expiry removes the row when the host drops the quest. Active
-  sequential quests (host rows with `step`/`stepCount`) prefix the need with `Step N/M · ` and render the host's current
-  step need (single-item or `items[]`), and progress events render `advanced “<title>” (n/m)` in chat. Expiry events
-  render `expired “<title>”` in chat. Quest accept/complete broadcast events add chat lines (`<player> accepted
-  “<title>”` / `completed “<title>”`), and the debug hook exposes `quests` (either row shape, including `repeatable`,
-  timer and `step`/`stepCount` fields when set). Reward text includes `N coins` when the host sends `reward.coins`
-  (coin-configured quests only). The tracker header adds an `N active` count (innerText starts `QUESTS | 1 active | …`).
-  Hosts without quest config omit the field, so the tracker stays hidden; the client only
-  displays quest state — all validation, timers/expiry, step progress, inventory/energy/coin changes, all-or-nothing
-  multi-item consumption and persistence happen host-side;
-- shows a **coin balance** in the bottom-left Pocket (`world-lab-coins`, e.g. `Coins 4`) when the host sends `world:interest.self.coins`; only
-  coin-configured worlds include it (the current demo enables 30 starting coins, so `Coins 30` renders; coin-free legacy
-  worlds show no line). The debug hook exposes `coins`
+- shows a **Requests** card in the left column (mobile: the middle column) when the host sends
+  `world:interest.self.quests` (see the Pocket/neighbours pass section): heading **Requests** with an
+  `N open`/`All done` pill, villager name + Open/Done badge, serif title, item glyph with count pips and
+  `have/count` aria labels, reward chips for items, coins and energy, optional step/timer chips and a repeatable
+  marker with sr-only text. The same `world-lab-quests` and `world-lab-quest-<npcId>-<questId>` test ids and
+  accept/complete chat events remain. Reward tool grants (e.g. Bram's Hoe) are not in `QuestView.reward`, so the
+  dialogue names the tool and the host grants it rather than a tracker chip. Hosts without quest config omit the
+  field, so the card stays hidden; the client only displays quest state — all validation, timers/expiry, step
+  progress, inventory/energy/coin changes, all-or-nothing multi-item consumption and persistence happen host-side;
+- shows a **coin balance** in the bottom-left Pocket (`world-lab-coins`, aria-label e.g. `4 coins`) when the host
+  sends `world:interest.self.coins`; only coin-configured worlds include it (the current demo enables 30 starting
+  coins, so a coin icon + `30` renders; coin-free legacy worlds show no line). The debug hook exposes `coins`
   (`number | null`), and the client never prices trades or changes balances;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
   shows a top-centre toast `Connection lost — waiting for the host…` (`world-lab-reconnecting`) with a `world-lab-reconnect-now`
@@ -910,7 +966,7 @@ lighting inputs. The full decision record, tooling evaluation and limits are in
 - **Cast — ultra-chibi pass.** All five HM characters now scale the body 0.84× and head/hair/headwear 1.2× about the
   neck in the generator, with rig offsets, clips and validator rest pose recomputed; heights are 1.258–1.326 m with
   head-weighted geometry at 51–67% of height (see the character table above). No joints or clips changed.
-- **Verification.** `one check` 0/0; `one test` and `node scripts/test-unit.mjs` **133 pass / 0 fail** (125 existing +
+- **Verification.** `one check` 0/0; `one test` and `node scripts/test-unit.mjs` **149 pass / 0 fail** (125 existing +
   8 new atmosphere palette tests); `one build` succeeds. Live on isolated hosts (hour ≈ 14.9) in rain and clear:
   desktop **60.3 / 60.2 fps**, 337 draws, 456 instances; mobile low-power **31.1 / 30.2 fps**; 0 page/console errors;
   0 horizontal overflow; the rain canvas changes on 43% of pixels per 320 ms and is static under reduced motion; all
@@ -1001,7 +1057,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (133 total, including 12 world-lighting, 8 atmosphere palette, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 133 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (149 total, including 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 11 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 149 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -1019,11 +1075,11 @@ under **Host NPCs** (`world-lab-npcs`, `world-lab-npc-<id>`, e.g. `Guide guide �
 `world-lab-npc-avatar`; the test hook reports `avatar` (`farmer`/`sprout`/`box`), `npcAvatar`
 (`hm-villagers`/`<rig>-fallback`/`box`), `npcAvatarFallback`, `npcAvatars` (`bram`, `pip`, `tilly`, `wren`), per-NPC
 `avatar` (the host hint) and `rig` (the rig actually drawn); the farmer-vs-sprout status is in `world-lab-avatar`. The
-demo has five villagers: Guide (Wren, greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant,
+demo has five villagers: Wren (id `guide`, greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant,
 trading at (11.5, 1.5) with 15 seed trades for the 15-crop roster plus three stock-limited barter trades: Watering Can
 for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)), Bram (elder, host hint
 `wren` but drawn with the Bram rig, standing at
-(3.5, 1.5) with a dialogue tree and the repeatable `Bram's Turnip Errand` fetch quest for 2 carrots and the Hoe tool) and Tilly
+(3.5, 1.5) with a dialogue tree and the repeatable `A turnip for the welcome table` fetch quest for 2 carrots and the Hoe tool) and Tilly
 (gardener with needs-driven utility AI: resting at (2.5, 6.5) 8 s → strolling a three-point route 12 s → tending at
 (-4.5, 1.5) 10 s → repeating in clear daytime; her rain/heat/night preferences bias her to rest in rain, heat and at
 night, and her player preferences make an audience within 4 m of the tend patch boost tending while being watched
@@ -1033,7 +1089,7 @@ focused on a Garden plot, it
 prompts `E — Talk to <name>` for the nearest talkable NPC within the shared 2.5 m range,
 sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `world-lab-dialogue` and the chat log
 (`focus.kind === "npc"` in the test hook; silent NPCs are skipped). Hosts may configure contextual `dialogueRules`
-(active activity, player inventory count, gardening energy) that pick the line pool for each talk; the demo Guide says
+(active activity, player inventory count, gardening energy) that pick the line pool for each talk; Wren (id `guide`) says
 different things when patrolling, when you carry turnips and when energy is low, while cycling base lines otherwise.
 **World scene:** `/lab/world` also renders
 host-local decorative `scene.props` from `/worlds` using the HM-inspired packs (`hm/nature/*.glb`), the Garden

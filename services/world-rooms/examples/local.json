@@ -589,36 +589,44 @@
         "starting": 30
       },
       "filterDialogueChoices": true,
+      "friendship": {
+        "enabled": true,
+        "talkGain": 2,
+        "tradeGain": 2,
+        "questGain": 10,
+        "max": 100,
+        "hearts": 5
+      },
       "npcs": [
         {
           "id": "guide",
-          "name": "Guide",
+          "name": "Wren",
           "kind": "guide",
           "speed": 1.4,
           "loop": true,
           "dialogue": [
-            "Welcome, traveler! Good to see you out here.",
-            "The garden is just through the portal, north of the plaza.",
-            "Whatever you grow there goes straight into your pocket."
+            "Welcome to Larkspur Hollow, neighbour. Mind the step\u2014the lane's older than it looks.",
+            "The Garden gate is just north of the plaza. Whatever you grow there goes straight into your pocket.",
+            "I'll be walking my rounds, so wave if you need a hand finding your way."
           ],
           "dialogueRules": [
             {
               "maxEnergy": 10,
               "lines": [
-                "You look worn out. Rest a little\u2014the plants will wait."
+                "You look worn through. Sit a spell on the bench\u2014the beds will keep."
               ]
             },
             {
               "hasItem": "turnip",
               "minCount": 1,
               "lines": [
-                "I see turnips in your pocket. Fine work!"
+                "Now that's a fine turnip. Bram will be glad to see it on the welcome table."
               ]
             },
             {
               "activity": "patrolling",
               "lines": [
-                "I'm making my rounds. Mind the pillars on your way."
+                "Just making my rounds. The lantern posts could use a little company."
               ]
             }
           ],
@@ -699,15 +707,15 @@
             }
           ],
           "dialogue": [
-            "The beds are looking healthy today.",
-            "Watering is thirsty work\u2014come back once your turnips are in."
+            "Morning to you. The beds are still waking up\u2014give them a day or two.",
+            "Water's the whole trick. Well, water and showing up."
           ],
           "dialogueRules": [
             {
               "hasItem": "carrot",
               "minCount": 1,
               "lines": [
-                "Carrots! Those will make a fine stew."
+                "Carrots! Pull one of those and the whole lane will smell supper coming."
               ]
             }
           ],
@@ -739,15 +747,22 @@
             }
           ],
           "dialogue": [
-            "Fresh seeds, fair prices\u2014well, fair enough.",
-            "Come back when you've something to trade."
+            "Seeds, tools, fair trades\u2014Pip's stall is open from first light till the lanterns are lit.",
+            "If it grows in this valley, I've probably got a packet of it. No coin? Bring me a turnip and we'll come to an arrangement."
           ],
           "dialogueRules": [
+            {
+              "hasItem": "turnip",
+              "minCount": 1,
+              "lines": [
+                "A turnip with shoulders! I'll trade you a carrot for it, straight up."
+              ]
+            },
             {
               "hasItem": "tomato",
               "minCount": 1,
               "lines": [
-                "Tomatoes! Fine stock\u2014you grew those yourself?"
+                "Now that's a tomato. You grew this yourself? I'd say you've a feel for the soil."
               ]
             }
           ],
@@ -1007,7 +1022,7 @@
           "quests": [
             {
               "id": "turnip-errand",
-              "title": "Bram's Turnip Errand",
+              "title": "A turnip for the welcome table",
               "need": {
                 "item": "turnip",
                 "count": 1
@@ -1028,54 +1043,54 @@
             "nodes": [
               {
                 "id": "greet",
-                "text": "Evening, traveler. The garden's been restless. Think you can help?",
+                "text": "Well met, neighbour. I'm Bram\u2014I keep the welcome table and what's left of the lanterns. Have you a moment?",
                 "choices": [
                   {
                     "id": "offer",
-                    "label": "What do you need?",
+                    "label": "What's troubling you?",
                     "next": "errand"
                   },
                   {
                     "id": "handin",
-                    "label": "Here's your turnip.",
+                    "label": "Here's a turnip for the table.",
                     "next": "thanks",
                     "completeQuest": "turnip-errand"
                   },
                   {
                     "id": "bye",
-                    "label": "Not today.",
+                    "label": "I'll let you get on.",
                     "next": "farewell"
                   }
                 ]
               },
               {
                 "id": "errand",
-                "text": "One fresh turnip would settle it. I'll trade you two carrots for the trouble.",
+                "text": "The welcome table is a bowl short of a proper supper. One fresh turnip from your plot would see it right\u2014and I'd not send you off empty-handed.",
                 "choices": [
                   {
                     "id": "accept",
-                    "label": "I'll bring one.",
+                    "label": "I'll bring you one.",
                     "next": "accepted",
                     "acceptQuest": "turnip-errand"
                   },
                   {
                     "id": "decline",
-                    "label": "Maybe later.",
+                    "label": "Another time.",
                     "next": "farewell"
                   }
                 ]
               },
               {
                 "id": "accepted",
-                "text": "Thank you. A turnip from your plot, mind."
+                "text": "That's the spirit. A turnip from your own ground, mind\u2014no need to make it fancy."
               },
               {
                 "id": "thanks",
-                "text": "Just the thing! Take these carrots, with my thanks."
+                "text": "Now that's a welcome if ever I saw one. Take these carrots for your supper, and my old hoe for your rows. She's seen better days, but she'll mind you."
               },
               {
                 "id": "farewell",
-                "text": "Mind the lantern on your way out."
+                "text": "Mind the lantern on your way out. The lane looks kindly on folk who stop to say hello."
               }
             ]
           }
@@ -1094,7 +1109,7 @@
             }
           ],
           "dialogue": [
-            "Busy day in the garden."
+            "The garden keeps its own hours. I just try to keep up."
           ],
           "needs": [
             {
@@ -1189,6 +1204,26 @@
                 "night": -8
               },
               "durationSeconds": 12
+            }
+          ],
+          "dialogueRules": [
+            {
+              "activity": "tending",
+              "lines": [
+                "These beds are coming along nicely. You've a good hand with them."
+              ]
+            },
+            {
+              "activity": "resting",
+              "lines": [
+                "Just letting my knees catch up with my morning. The weeds will wait."
+              ]
+            },
+            {
+              "activity": "strolling",
+              "lines": [
+                "A little walk to stretch my legs. The beans are already pulling at their stakes."
+              ]
             }
           ]
         }
@@ -2150,36 +2185,44 @@
         "starting": 30
       },
       "filterDialogueChoices": true,
+      "friendship": {
+        "enabled": true,
+        "talkGain": 2,
+        "tradeGain": 2,
+        "questGain": 10,
+        "max": 100,
+        "hearts": 5
+      },
       "npcs": [
         {
           "id": "guide",
-          "name": "Guide",
+          "name": "Wren",
           "kind": "guide",
           "speed": 1.4,
           "loop": true,
           "dialogue": [
-            "Welcome, traveler! Good to see you out here.",
-            "The garden is just through the portal, north of the plaza.",
-            "Whatever you grow there goes straight into your pocket."
+            "Welcome to Larkspur Hollow, neighbour. Mind the step\u2014the lane's older than it looks.",
+            "The Garden gate is just north of the plaza. Whatever you grow there goes straight into your pocket.",
+            "I'll be walking my rounds, so wave if you need a hand finding your way."
           ],
           "dialogueRules": [
             {
               "maxEnergy": 10,
               "lines": [
-                "You look worn out. Rest a little\u2014the plants will wait."
+                "You look worn through. Sit a spell on the bench\u2014the beds will keep."
               ]
             },
             {
               "hasItem": "turnip",
               "minCount": 1,
               "lines": [
-                "I see turnips in your pocket. Fine work!"
+                "Now that's a fine turnip. Bram will be glad to see it on the welcome table."
               ]
             },
             {
               "activity": "patrolling",
               "lines": [
-                "I'm making my rounds. Mind the pillars on your way."
+                "Just making my rounds. The lantern posts could use a little company."
               ]
             }
           ],
@@ -2260,15 +2303,15 @@
             }
           ],
           "dialogue": [
-            "The beds are looking healthy today.",
-            "Watering is thirsty work\u2014come back once your turnips are in."
+            "Morning to you. The beds are still waking up\u2014give them a day or two.",
+            "Water's the whole trick. Well, water and showing up."
           ],
           "dialogueRules": [
             {
               "hasItem": "carrot",
               "minCount": 1,
               "lines": [
-                "Carrots! Those will make a fine stew."
+                "Carrots! Pull one of those and the whole lane will smell supper coming."
               ]
             }
           ],
@@ -2300,15 +2343,22 @@
             }
           ],
           "dialogue": [
-            "Fresh seeds, fair prices\u2014well, fair enough.",
-            "Come back when you've something to trade."
+            "Seeds, tools, fair trades\u2014Pip's stall is open from first light till the lanterns are lit.",
+            "If it grows in this valley, I've probably got a packet of it. No coin? Bring me a turnip and we'll come to an arrangement."
           ],
           "dialogueRules": [
+            {
+              "hasItem": "turnip",
+              "minCount": 1,
+              "lines": [
+                "A turnip with shoulders! I'll trade you a carrot for it, straight up."
+              ]
+            },
             {
               "hasItem": "tomato",
               "minCount": 1,
               "lines": [
-                "Tomatoes! Fine stock\u2014you grew those yourself?"
+                "Now that's a tomato. You grew this yourself? I'd say you've a feel for the soil."
               ]
             }
           ],
@@ -2568,7 +2618,7 @@
           "quests": [
             {
               "id": "turnip-errand",
-              "title": "Bram's Turnip Errand",
+              "title": "A turnip for the welcome table",
               "need": {
                 "item": "turnip",
                 "count": 1
@@ -2589,54 +2639,54 @@
             "nodes": [
               {
                 "id": "greet",
-                "text": "Evening, traveler. The garden's been restless. Think you can help?",
+                "text": "Well met, neighbour. I'm Bram\u2014I keep the welcome table and what's left of the lanterns. Have you a moment?",
                 "choices": [
                   {
                     "id": "offer",
-                    "label": "What do you need?",
+                    "label": "What's troubling you?",
                     "next": "errand"
                   },
                   {
                     "id": "handin",
-                    "label": "Here's your turnip.",
+                    "label": "Here's a turnip for the table.",
                     "next": "thanks",
                     "completeQuest": "turnip-errand"
                   },
                   {
                     "id": "bye",
-                    "label": "Not today.",
+                    "label": "I'll let you get on.",
                     "next": "farewell"
                   }
                 ]
               },
               {
                 "id": "errand",
-                "text": "One fresh turnip would settle it. I'll trade you two carrots for the trouble.",
+                "text": "The welcome table is a bowl short of a proper supper. One fresh turnip from your plot would see it right\u2014and I'd not send you off empty-handed.",
                 "choices": [
                   {
                     "id": "accept",
-                    "label": "I'll bring one.",
+                    "label": "I'll bring you one.",
                     "next": "accepted",
                     "acceptQuest": "turnip-errand"
                   },
                   {
                     "id": "decline",
-                    "label": "Maybe later.",
+                    "label": "Another time.",
                     "next": "farewell"
                   }
                 ]
               },
               {
                 "id": "accepted",
-                "text": "Thank you. A turnip from your plot, mind."
+                "text": "That's the spirit. A turnip from your own ground, mind\u2014no need to make it fancy."
               },
               {
                 "id": "thanks",
-                "text": "Just the thing! Take these carrots, with my thanks."
+                "text": "Now that's a welcome if ever I saw one. Take these carrots for your supper, and my old hoe for your rows. She's seen better days, but she'll mind you."
               },
               {
                 "id": "farewell",
-                "text": "Mind the lantern on your way out."
+                "text": "Mind the lantern on your way out. The lane looks kindly on folk who stop to say hello."
               }
             ]
           }
@@ -2655,7 +2705,7 @@
             }
           ],
           "dialogue": [
-            "Busy day in the garden."
+            "The garden keeps its own hours. I just try to keep up."
           ],
           "needs": [
             {
@@ -2750,6 +2800,26 @@
                 "night": -8
               },
               "durationSeconds": 12
+            }
+          ],
+          "dialogueRules": [
+            {
+              "activity": "tending",
+              "lines": [
+                "These beds are coming along nicely. You've a good hand with them."
+              ]
+            },
+            {
+              "activity": "resting",
+              "lines": [
+                "Just letting my knees catch up with my morning. The weeds will wait."
+              ]
+            },
+            {
+              "activity": "strolling",
+              "lines": [
+                "A little walk to stretch my legs. The beans are already pulling at their stakes."
+              ]
             }
           ]
         }

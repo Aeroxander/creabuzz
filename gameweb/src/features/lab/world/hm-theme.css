@@ -946,3 +946,1170 @@ html.retro .hm-world .btn.btn-ghost.hm-wood-btn {
     transform: none;
   }
 }
+
+/* ----------------------------------------------------- pocket inventory grid */
+
+/* The Pocket is an inventory: a recessed leather tray of cream item slots with
+   icon + stack count, followed by one selected-item note and a tool belt. The
+   dense seed/produce/energy/tool text lists are gone; full names stay in each
+   slot's aria-label and the selected-item strip. */
+.hm-world .hm-inventory {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+  padding: 7px;
+  border: 2px solid #7f532b;
+  border-radius: 12px;
+  background-color: #e3c993;
+  background-image:
+    radial-gradient(120% 90% at 15% 0%, rgba(255, 249, 226, 0.42) 0%, rgba(255, 249, 226, 0) 55%),
+    repeating-linear-gradient(0deg, rgba(104, 70, 31, 0.07) 0 1px, transparent 1px 5px),
+    linear-gradient(180deg, #ead4a4, #d9bd85);
+  box-shadow:
+    inset 0 2px 5px rgba(70, 44, 18, 0.28),
+    0 1px 0 rgba(255, 251, 235, 0.75);
+}
+
+.hm-world .hm-inv-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 42px;
+  padding: 3px;
+  color: var(--hm-ink);
+  background-color: #fff8e7;
+  background-image:
+    radial-gradient(90% 80% at 30% 16%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, #fffdf3, #f2e2c0);
+  border: 2px solid #a37743;
+  border-radius: 9px;
+  box-shadow:
+    inset 0 1px 0 #fffef8,
+    inset 0 -2px 0 rgba(150, 106, 56, 0.18),
+    0 2px 0 #8c653c;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.1s ease,
+    background-color 0.1s ease;
+  cursor: pointer;
+}
+
+.hm-world .hm-inv-slot:hover {
+  background-color: #fffdf5;
+  transform: translateY(-1px);
+}
+
+.hm-world .hm-inv-slot:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 3px rgba(78, 48, 19, 0.26),
+    0 0 0 #8c653c;
+}
+
+.hm-world .hm-inv-slot-empty {
+  background-color: rgba(255, 248, 227, 0.32);
+  background-image: none;
+  border: 2px dashed rgba(125, 86, 42, 0.55);
+  box-shadow: inset 0 2px 4px rgba(90, 58, 30, 0.12);
+  cursor: default;
+}
+
+.hm-world .hm-inv-slot-empty:hover,
+.hm-world .hm-inv-slot-empty:active {
+  background-color: rgba(255, 248, 227, 0.32);
+  transform: none;
+  box-shadow: inset 0 2px 4px rgba(90, 58, 30, 0.12);
+}
+
+/* Selected packet/item: a warm gold ring and honey paper, readable on cream. */
+.hm-world .hm-card .hm-inv-slot[aria-pressed="true"],
+.hm-world .hm-card .hm-belt-slot[aria-pressed="true"] {
+  color: var(--hm-ink);
+  border-color: #6b8a37;
+  background-color: #fff5d1;
+  background-image:
+    radial-gradient(90% 80% at 30% 16%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, #fffbe6, #f4e3ac);
+  box-shadow:
+    0 0 0 2px #e4b647,
+    inset 0 1px 0 #fffef2,
+    0 2px 0 #7c5a24;
+}
+
+.hm-world .hm-slot-count {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  min-width: 17px;
+  padding: 0 3px;
+  color: #fff8e7;
+  font-family: var(--hm-font-ui);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.9375rem;
+  text-align: center;
+  text-shadow: none;
+  background-color: #4c3118;
+  border: 1px solid #2d1b0b;
+  border-radius: 999px;
+  box-shadow: 0 1px 0 rgba(30, 18, 6, 0.4);
+}
+
+.hm-world .hm-slot-cost {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 4px 0 3px;
+  color: #3a2410;
+  font-family: var(--hm-font-ui);
+  font-size: 0.5rem;
+  font-weight: 800;
+  line-height: 0.9375rem;
+  background-color: #f3c65b;
+  border: 1px solid #7a5418;
+  border-radius: 999px;
+  box-shadow: 0 1px 0 rgba(60, 38, 15, 0.3);
+}
+
+/* Selected-item note: one short description, then contextual actions. */
+.hm-world .hm-item-detail {
+  margin-top: 8px;
+  padding: 7px 9px;
+  color: var(--hm-ink);
+  border: 1.5px dashed #a27645;
+  border-radius: 11px;
+  background-color: #f5e7c7;
+  background-image: repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.05) 0 1px, transparent 1px 4px);
+}
+
+.hm-world .hm-item-detail-empty {
+  color: #6d5a3d;
+  font-size: 0.6875rem;
+  line-height: 1.05rem;
+}
+
+.hm-world .hm-item-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.hm-world .hm-item-detail-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background-color: #fff8e7;
+  border: 1.5px solid #b08048;
+  border-radius: 9px;
+  box-shadow: inset 0 1px 0 #fffef8;
+}
+
+.hm-world .hm-item-detail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.hm-world .hm-item-detail-name {
+  color: var(--hm-ink);
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.05rem;
+}
+
+.hm-world .hm-item-detail-count {
+  color: #6a5236;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.hm-world .hm-item-detail-tag {
+  padding: 1px 6px;
+  color: #2c4a1c;
+  font-family: var(--hm-font-ui);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: #e3edca;
+  border: 1px solid #91a95f;
+  border-radius: 999px;
+}
+
+.hm-world .hm-item-detail-note {
+  margin-top: 2px;
+  color: #5d4a2f;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  line-height: 0.975rem;
+}
+
+.hm-world .hm-item-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.hm-world .hm-ship-btn {
+  gap: 5px;
+  min-height: 32px;
+  padding: 3px 9px;
+  font-size: 0.6875rem;
+}
+
+.hm-world .hm-ship-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #6a4a16;
+  font-weight: 800;
+}
+
+/* Energy row: caption + numbers above the familiar striped leaf bar. */
+.hm-world .hm-energy {
+  margin-top: 8px;
+}
+
+.hm-world .hm-energy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.hm-world .hm-energy-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hm-leaf-deep);
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-energy-value {
+  color: #4a3a22;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Compact shipping strip: status and pending coins, no sentence-sized text. */
+.hm-world .hm-shipping {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 7px;
+  color: #4a3a22;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  border-top: 1px dashed rgba(138, 96, 50, 0.35);
+}
+
+.hm-world .hm-shipping-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hm-leaf-deep);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-shipping-chip {
+  padding: 1px 7px;
+  font-size: 0.5625rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1.5px solid;
+  border-radius: 999px;
+}
+
+.hm-world .hm-shipping-chip--open {
+  color: #2c4a1c;
+  background-color: #e3edca;
+  border-color: #7b9b52;
+}
+
+.hm-world .hm-shipping-chip--closed {
+  color: #7a3a1f;
+  background-color: #f7dcc9;
+  border-color: #b56a45;
+}
+
+.hm-world .hm-shipping-coins {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  color: #3a2410;
+  font-weight: 800;
+}
+
+/* Tool belt: icon slots instead of "Tools: ..." labels. */
+.hm-world .hm-belt-wrap {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(138, 96, 50, 0.35);
+}
+
+.hm-world .hm-belt-caption {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--hm-leaf-deep);
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-belt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hm-world .hm-belt-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hm-world .hm-belt-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 2px;
+  color: var(--hm-ink);
+  background-color: #fff8e7;
+  background-image: linear-gradient(180deg, #fffdf3, #f0dfbc);
+  border: 2px solid #a37743;
+  border-radius: 9px;
+  box-shadow:
+    inset 0 1px 0 #fffef8,
+    0 2px 0 #8c653c;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.1s ease,
+    background-color 0.1s ease;
+  cursor: pointer;
+}
+
+.hm-world .hm-belt-slot:hover {
+  background-color: #fffdf5;
+  transform: translateY(-1px);
+}
+
+.hm-world .hm-belt-slot-static {
+  cursor: default;
+}
+
+.hm-world .hm-belt-slot-static:hover {
+  background-color: #fff8e7;
+  transform: none;
+}
+
+.hm-world .hm-belt-slot-upgrade {
+  background-color: #fdf0cd;
+  background-image:
+    radial-gradient(90% 80% at 30% 16%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 60%),
+    linear-gradient(180deg, #fff6dc, #f0dba6);
+  border-color: #b38039;
+}
+
+/* Seed picker + count: a small packet satchel row at the bottom of the Pocket. */
+.hm-world .hm-planting-wrap {
+  margin-top: 8px;
+}
+
+.hm-world .hm-planting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 0;
+}
+
+.hm-world .hm-planting .hm-satchel-label {
+  flex: none;
+}
+
+.hm-world .hm-planting-select {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hm-world .hm-planting-select select {
+  min-width: 0;
+  max-width: 9.25rem;
+  min-height: 34px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+.hm-world .hm-planting-count {
+  flex: none;
+  color: #3a2410;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  font-weight: 800;
+}
+
+.hm-world .hm-planting-empty {
+  margin-top: 4px;
+  padding: 0 2px;
+  color: #7a3a1f;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+
+@media (max-width: 1023px) {
+  .hm-world .hm-inv-slot {
+    min-height: 44px;
+  }
+
+  .hm-world .hm-belt-slot {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+
+  .hm-world .hm-planting-select select {
+    min-height: 44px;
+  }
+
+  .hm-world .hm-ship-btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-world .hm-inv-slot,
+  .hm-world .hm-belt-slot {
+    transition: none;
+  }
+
+  .hm-world .hm-inv-slot:hover,
+  .hm-world .hm-belt-slot:hover {
+    transform: none;
+  }
+}
+
+/* ------------------------------------------------------ neighbours card */
+
+.hm-world .hm-nearby-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #5d4a2f;
+  font-family: var(--hm-font-ui);
+  font-size: 0.625rem;
+  font-weight: 800;
+}
+
+.hm-world .hm-nearby-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  color: #4a3a22;
+  background-color: #f5e7c7;
+  border: 1.5px solid #b08a58;
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.8);
+}
+
+.hm-world .hm-nearby-leaf {
+  display: inline-block;
+  width: 8px;
+  height: 11px;
+  background-color: #6e973d;
+  border: 1px solid #3e5c22;
+  border-radius: 80% 0 80% 0;
+  transform: rotate(-18deg);
+}
+
+.hm-world .hm-nearby-player {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hm-world .hm-nearby-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background-color: #8cb05a;
+  border: 1px solid #4e6d2b;
+  border-radius: 50%;
+  box-shadow: inset 0 1px 0 rgba(255, 253, 235, 0.6);
+}
+
+.hm-world .hm-nearby-dot--self {
+  background-color: #e4b647;
+  border-color: #7a5418;
+}
+
+.hm-world .hm-nearby-you {
+  flex: none;
+  padding: 0 5px;
+  color: #2c4a1c;
+  font-family: var(--hm-font-ui);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: #e3edca;
+  border: 1px solid #91a95f;
+  border-radius: 999px;
+}
+
+.hm-world .hm-nearby-quiet {
+  margin-top: 6px;
+  color: #6d5a3d;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+
+.hm-world .hm-npc-medallion {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: #fff9ea;
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  background-color: #6f8f3c;
+  background-image:
+    radial-gradient(circle at 35% 28%, #a4c46a, #6f8f3c 68%, #4e6d2b);
+  border: 2px solid #5a3a1e;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 248, 225, 0.45),
+    0 2px 0 rgba(70, 42, 18, 0.35);
+  text-shadow: 0 1px 0 rgba(46, 26, 10, 0.5);
+}
+
+.hm-world .hm-npc-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.hm-world .hm-npc-name-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hm-world .hm-npc-role {
+  flex: none;
+  padding: 0 5px;
+  color: #5c4628;
+  font-family: var(--hm-font-ui);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  line-height: 0.9375rem;
+  text-transform: capitalize;
+  background-color: #f0e0ba;
+  border: 1px solid #c3a572;
+  border-radius: 999px;
+}
+
+.hm-world .hm-npc-activity {
+  color: #6a5236;
+  font-family: var(--hm-font-ui);
+  font-size: 0.625rem;
+  line-height: 0.9rem;
+  text-transform: capitalize;
+}
+
+/* Friendship hearts: filled hearts are the host's whole-heart count; empty slots are faint. */
+.hm-world .hm-npc-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hm-world .hm-npc-meta-line .hm-hearts {
+  margin-left: auto;
+}
+
+.hm-world .hm-hearts {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  line-height: 0;
+}
+
+.hm-world .hm-heart {
+  opacity: 0.24;
+  filter: grayscale(0.85);
+}
+
+.hm-world .hm-heart.is-full {
+  opacity: 1;
+  filter: none;
+}
+
+/* Pocket pages appear only when the owner carries more than ten stacks. */
+.hm-world .hm-inventory-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.hm-world .hm-pager-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  color: var(--hm-ink);
+  background-color: #f5e7c7;
+  border: 1.5px solid #a37743;
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.8), 0 1px 0 #8c653c;
+  cursor: pointer;
+}
+
+.hm-world .hm-pager-btn:hover:not(:disabled) {
+  background-color: #fff8e7;
+}
+
+.hm-world .hm-pager-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.hm-world .hm-pager-label {
+  color: #5d4a2f;
+  font-family: var(--hm-font-ui);
+  font-size: 0.625rem;
+  font-weight: 700;
+}
+
+@media (max-width: 1023px) {
+  .hm-world .hm-pager-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* --------------------------------------------------------- pocket inventory */
+
+.hm-world .hm-inventory {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+  padding: 7px;
+  background-color: #e4c895;
+  background-image:
+    radial-gradient(120% 100% at 10% 0%, rgba(255, 247, 224, 0.55) 0%, rgba(255, 247, 224, 0) 55%),
+    repeating-linear-gradient(0deg, rgba(104, 72, 36, 0.05) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #ecd6a8, #d8b982);
+  border: 2px solid #8a5a2d;
+  border-radius: 12px;
+  box-shadow:
+    inset 0 2px 5px rgba(72, 46, 18, 0.28),
+    0 1px 0 rgba(255, 250, 235, 0.7);
+}
+
+.hm-world .hm-inv-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 42px;
+  padding: 3px;
+  color: var(--hm-ink);
+  background-color: #fdf6e3;
+  background-image: linear-gradient(180deg, #fffdf4, #f4e6c9);
+  border: 2px solid #a87b48;
+  border-radius: 9px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 254, 245, 0.95),
+    0 2px 0 #9d7a4e;
+  cursor: pointer;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.1s ease,
+    background-color 0.1s ease;
+}
+
+.hm-world .hm-inv-slot:hover {
+  background-color: #fffaf0;
+  transform: translateY(-1px);
+}
+
+.hm-world .hm-inv-slot:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 3px rgba(80, 52, 22, 0.22),
+    0 1px 0 #9d7a4e;
+}
+
+.hm-world .hm-inv-slot-empty {
+  background-color: rgba(255, 250, 238, 0.32);
+  background-image: none;
+  border-style: dashed;
+  border-color: #b59468;
+  box-shadow: inset 0 2px 3px rgba(90, 58, 30, 0.12);
+  cursor: default;
+}
+
+.hm-world .hm-inv-slot-empty:hover,
+.hm-world .hm-inv-slot-empty:active {
+  background-color: rgba(255, 250, 238, 0.32);
+  transform: none;
+  box-shadow: inset 0 2px 3px rgba(90, 58, 30, 0.12);
+}
+
+/* Selected seed/item: a warm gold ring around the slot. Beats the generic pressed-chip rule. */
+.hm-world .hm-card button.hm-inv-slot[aria-pressed="true"]:not(.btn),
+.hm-world .hm-card button.hm-belt-slot[aria-pressed="true"]:not(.btn) {
+  background-color: #fff6d9;
+  background-image: linear-gradient(180deg, #fffbe9, #f8e8b8);
+  border-color: #6e8f3c;
+  box-shadow:
+    0 0 0 2px #e7b94b,
+    inset 0 1px 0 rgba(255, 255, 245, 0.95),
+    0 2px 0 #8a5a1e;
+}
+
+.hm-world .hm-slot-count {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  min-width: 16px;
+  padding: 0 3px;
+  color: #fff8e7;
+  font-family: var(--hm-font-ui);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.875rem;
+  text-align: center;
+  text-shadow: none;
+  background-color: #5a3a1e;
+  border: 1px solid #2f1c0c;
+  border-radius: 999px;
+  box-shadow: 0 1px 0 rgba(30, 18, 6, 0.35);
+}
+
+.hm-world .hm-slot-cost {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 3px;
+  color: #3a2410;
+  font-family: var(--hm-font-ui);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.875rem;
+  background-color: #f3c75f;
+  border: 1px solid #8a5a1e;
+  border-radius: 999px;
+  box-shadow: 0 1px 0 rgba(70, 42, 18, 0.35);
+}
+
+/* --------------------------------------------------------- selected-item card */
+
+.hm-world .hm-item-detail {
+  margin-top: 8px;
+  padding: 7px 9px 8px;
+  color: var(--hm-ink);
+  background-color: #f3e4c5;
+  background-image: repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.05) 0 1px, transparent 1px 4px);
+  border: 1.5px dashed #a27645;
+  border-radius: 11px;
+  box-shadow: inset 0 1px 0 rgba(255, 251, 235, 0.8);
+}
+
+.hm-world .hm-item-detail-empty {
+  color: #5d4a2f;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+
+.hm-world .hm-item-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.hm-world .hm-item-detail-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  background-color: #fffaf0;
+  border: 1.5px solid #b08a58;
+  border-radius: 9px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 245, 0.9);
+}
+
+.hm-world .hm-item-detail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hm-world .hm-item-detail-name {
+  color: var(--hm-ink);
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.05rem;
+}
+
+.hm-world .hm-item-detail-count {
+  color: #5d4a2f;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1.05rem;
+}
+
+.hm-world .hm-item-detail-tag {
+  padding: 0 5px;
+  color: #2c4a1c;
+  font-family: var(--hm-font-ui);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.9375rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: #e3edca;
+  border: 1px solid #91a95f;
+  border-radius: 999px;
+}
+
+.hm-world .hm-item-detail-note {
+  margin-top: 2px;
+  color: #5d4a2f;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  line-height: 0.95rem;
+}
+
+.hm-world .hm-item-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.hm-world .hm-ship-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 3px 9px;
+  font-size: 0.6875rem;
+}
+
+.hm-world .hm-ship-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #3a2410;
+  font-weight: 800;
+}
+
+.hm-world .hm-energy {
+  margin-top: 8px;
+}
+
+.hm-world .hm-energy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.hm-world .hm-energy-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hm-leaf-deep);
+  font-family: var(--hm-font-ui);
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-energy-value {
+  color: #4a3a22;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  font-weight: 800;
+}
+
+/* ------------------------------------------------------------- shipping row */
+
+.hm-world .hm-shipping {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 7px;
+  color: #4a3a22;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  border-top: 1px dashed rgba(138, 96, 50, 0.38);
+}
+
+.hm-world .hm-shipping-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hm-leaf-deep);
+  font-weight: 700;
+}
+
+.hm-world .hm-shipping-chip {
+  padding: 0 6px;
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.9375rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1.5px solid;
+  border-radius: 999px;
+}
+
+.hm-world .hm-shipping-chip--open {
+  color: #2c4a1c;
+  background-color: #e3edca;
+  border-color: #91a95f;
+}
+
+.hm-world .hm-shipping-chip--closed {
+  color: #7a3a1f;
+  background-color: #f7dcc9;
+  border-color: #b56a45;
+}
+
+.hm-world .hm-shipping-coins {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  color: #3a2410;
+  font-weight: 800;
+}
+
+/* ------------------------------------------------------------- tool belt */
+
+.hm-world .hm-belt-wrap {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(138, 96, 50, 0.38);
+}
+
+.hm-world .hm-belt-caption {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--hm-leaf-deep);
+  font-family: var(--hm-font-ui);
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-belt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hm-world .hm-belt-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hm-world .hm-belt-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+  color: var(--hm-ink);
+  background-color: #f5e7c7;
+  background-image: linear-gradient(180deg, #fffaf0, #efdec0);
+  border: 2px solid #a37743;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 253, 240, 0.9),
+    0 2px 0 #8c653c;
+  cursor: pointer;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.1s ease;
+}
+
+.hm-world button.hm-belt-slot:hover {
+  background-color: #fff8e7;
+  transform: translateY(-1px);
+}
+
+.hm-world button.hm-belt-slot:active {
+  transform: translateY(1px);
+}
+
+.hm-world .hm-belt-slot-static {
+  cursor: default;
+  opacity: 0.92;
+}
+
+.hm-world .hm-belt-slot-upgrade {
+  background-color: #f7e2b8;
+  background-image: linear-gradient(180deg, #fff4d6, #efd293);
+  border-color: #a97a2d;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 248, 220, 0.5),
+    0 2px 0 #8d5f1f;
+}
+
+/* ---------------------------------------------------------- seed picker row */
+
+.hm-world .hm-planting-wrap {
+  margin-top: 2px;
+}
+
+.hm-world .hm-planting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hm-world .hm-planting .hm-satchel-label {
+  flex: none;
+}
+
+.hm-world .hm-planting-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hm-world .hm-planting-select select {
+  min-height: 34px;
+  max-width: 148px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.hm-world .hm-planting-count {
+  flex: none;
+  color: #3a2410;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  font-weight: 800;
+}
+
+.hm-world .hm-planting-empty {
+  margin-top: 4px;
+  padding: 0 2px;
+  color: #7a3a1f;
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  line-height: 0.95rem;
+}
+
+@media (max-width: 1023px) {
+  .hm-world .hm-card button.hm-inv-slot:not(.btn),
+  .hm-world .hm-card button.hm-belt-slot:not(.btn),
+  .hm-world .hm-pager-btn,
+  .hm-world .hm-ship-btn {
+    min-height: 44px;
+  }
+
+  .hm-world .hm-inv-slot {
+    min-height: 44px;
+  }
+
+  .hm-world .hm-planting-select select {
+    min-height: 44px;
+  }
+
+  .hm-world .hm-belt-slot {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-world .hm-inv-slot,
+  .hm-world .hm-belt-slot {
+    transition: none;
+  }
+
+  .hm-world .hm-inv-slot:hover,
+  .hm-world .hm-belt-slot:hover,
+  .hm-world .hm-inv-slot:active,
+  .hm-world .hm-belt-slot:active {
+    transform: none;
+  }
+}

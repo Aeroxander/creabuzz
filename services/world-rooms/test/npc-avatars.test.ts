@@ -182,10 +182,10 @@ function successResultOf(result: Awaited<ReturnType<typeof talkAs>>): any {
   return result.result;
 }
 
-/** Original Guide definition, unchanged apart from the resolved default avatar. */
+/** Wren (id `guide`) definition, unchanged apart from her village name and the resolved default avatar. */
 const EXPECTED_GUIDE: ResolvedNpcDefinition = {
   id: "guide",
-  name: "Guide",
+  name: "Wren",
   kind: "guide",
   avatar: "wren",
   route: [
@@ -198,14 +198,14 @@ const EXPECTED_GUIDE: ResolvedNpcDefinition = {
   speed: 1.4,
   loop: true,
   dialogue: [
-    "Welcome, traveler! Good to see you out here.",
-    "The garden is just through the portal, north of the plaza.",
-    "Whatever you grow there goes straight into your pocket.",
+    "Welcome to Larkspur Hollow, neighbour. Mind the step—the lane's older than it looks.",
+    "The Garden gate is just north of the plaza. Whatever you grow there goes straight into your pocket.",
+    "I'll be walking my rounds, so wave if you need a hand finding your way.",
   ],
   dialogueRules: [
-    { maxEnergy: 10, lines: ["You look worn out. Rest a little—the plants will wait."] },
-    { hasItem: "turnip", minCount: 1, lines: ["I see turnips in your pocket. Fine work!"] },
-    { activity: "patrolling", lines: ["I'm making my rounds. Mind the pillars on your way."] },
+    { maxEnergy: 10, lines: ["You look worn through. Sit a spell on the bench—the beds will keep."] },
+    { hasItem: "turnip", minCount: 1, lines: ["Now that's a fine turnip. Bram will be glad to see it on the welcome table."] },
+    { activity: "patrolling", lines: ["Just making my rounds. The lantern posts could use a little company."] },
   ],
   schedule: [
     { from: 0, to: 30, activity: "greeting", route: [{ x: -2, z: 0 }] },
@@ -233,10 +233,12 @@ const EXPECTED_MOSS: ResolvedNpcDefinition = {
   speed: 1.2,
   loop: true,
   dialogue: [
-    "The beds are looking healthy today.",
-    "Watering is thirsty work—come back once your turnips are in.",
+    "Morning to you. The beds are still waking up—give them a day or two.",
+    "Water's the whole trick. Well, water and showing up.",
   ],
-  dialogueRules: [{ hasItem: "carrot", minCount: 1, lines: ["Carrots! Those will make a fine stew."] }],
+  dialogueRules: [
+    { hasItem: "carrot", minCount: 1, lines: ["Carrots! Pull one of those and the whole lane will smell supper coming."] },
+  ],
   schedule: [{ from: 0, to: 86400, activity: "tending", route: [{ x: 6.5, z: 6.0 }] }],
 };
 
@@ -249,10 +251,13 @@ const EXPECTED_PIP: ResolvedNpcDefinition = {
   speed: 1.2,
   loop: true,
   dialogue: [
-    "Fresh seeds, fair prices—well, fair enough.",
-    "Come back when you've something to trade.",
+    "Seeds, tools, fair trades—Pip's stall is open from first light till the lanterns are lit.",
+    "If it grows in this valley, I've probably got a packet of it. No coin? Bring me a turnip and we'll come to an arrangement.",
   ],
-  dialogueRules: [{ hasItem: "tomato", minCount: 1, lines: ["Tomatoes! Fine stock—you grew those yourself?"] }],
+  dialogueRules: [
+    { hasItem: "turnip", minCount: 1, lines: ["A turnip with shoulders! I'll trade you a carrot for it, straight up."] },
+    { hasItem: "tomato", minCount: 1, lines: ["Now that's a tomato. You grew this yourself? I'd say you've a feel for the soil."] },
+  ],
   trades: [
     ...(
       [
@@ -320,30 +325,42 @@ const EXPECTED_BRAM: ResolvedNpcDefinition = {
     nodes: [
       {
         id: "greet",
-        text: "Evening, traveler. The garden's been restless. Think you can help?",
+        text: "Well met, neighbour. I'm Bram—I keep the welcome table and what's left of the lanterns. Have you a moment?",
         choices: [
-          { id: "offer", label: "What do you need?", next: "errand" },
-          { id: "handin", label: "Here's your turnip.", next: "thanks", completeQuest: "turnip-errand" },
-          { id: "bye", label: "Not today.", next: "farewell" },
+          { id: "offer", label: "What's troubling you?", next: "errand" },
+          { id: "handin", label: "Here's a turnip for the table.", next: "thanks", completeQuest: "turnip-errand" },
+          { id: "bye", label: "I'll let you get on.", next: "farewell" },
         ],
       },
       {
         id: "errand",
-        text: "One fresh turnip would settle it. I'll trade you two carrots for the trouble.",
+        text: "The welcome table is a bowl short of a proper supper. One fresh turnip from your plot would see it right—and I'd not send you off empty-handed.",
         choices: [
-          { id: "accept", label: "I'll bring one.", next: "accepted", acceptQuest: "turnip-errand" },
-          { id: "decline", label: "Maybe later.", next: "farewell" },
+          { id: "accept", label: "I'll bring you one.", next: "accepted", acceptQuest: "turnip-errand" },
+          { id: "decline", label: "Another time.", next: "farewell" },
         ],
       },
-      { id: "accepted", text: "Thank you. A turnip from your plot, mind.", choices: [] },
-      { id: "thanks", text: "Just the thing! Take these carrots, with my thanks.", choices: [] },
-      { id: "farewell", text: "Mind the lantern on your way out.", choices: [] },
+      {
+        id: "accepted",
+        text: "That's the spirit. A turnip from your own ground, mind—no need to make it fancy.",
+        choices: [],
+      },
+      {
+        id: "thanks",
+        text: "Now that's a welcome if ever I saw one. Take these carrots for your supper, and my old hoe for your rows. She's seen better days, but she'll mind you.",
+        choices: [],
+      },
+      {
+        id: "farewell",
+        text: "Mind the lantern on your way out. The lane looks kindly on folk who stop to say hello.",
+        choices: [],
+      },
     ],
   },
   quests: [
     {
       id: "turnip-errand",
-      title: "Bram's Turnip Errand",
+      title: "A turnip for the welcome table",
       need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 2 }, energy: null, tools: ["hoe"] },
       repeatable: true,
@@ -361,8 +378,12 @@ const EXPECTED_TILLY: ResolvedNpcDefinition = {
   route: [{ x: -4.5, z: 1.5 }],
   speed: 1.4,
   loop: false,
-  dialogue: ["Busy day in the garden."],
-  dialogueRules: [],
+  dialogue: ["The garden keeps its own hours. I just try to keep up."],
+  dialogueRules: [
+    { activity: "tending", lines: ["These beds are coming along nicely. You've a good hand with them."] },
+    { activity: "resting", lines: ["Just letting my knees catch up with my morning. The weeds will wait."] },
+    { activity: "strolling", lines: ["A little walk to stretch my legs. The beans are already pulling at their stakes."] },
+  ],
   schedule: [],
   needs: [
     { id: "work", start: 0, max: 100, growthPerSecond: 0.5, weight: 1 },
@@ -652,12 +673,12 @@ test("avatar selection leaves talk results, dialogue rules, schedules, and saved
   }
 });
 
-test("CLI defaults and examples/local.json define Guide, Moss, Pip, Bram, and Tilly with avatars and normalized fields", async () => {
+test("CLI defaults and examples/local.json define Wren (id guide), Moss, Pip, Bram, and Tilly with avatars and normalized fields", async () => {
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", await readExampleWorlds()],
   ] as const) {
-    // The Guide stays exactly as before and relies on the wren default: no avatar field in source config.
+    // Wren (id `guide`) relies on the wren default: no avatar field in source config.
     for (const world of worlds) {
       assert.deepEqual(
         world.npcs?.map((npc) => npc.id),
@@ -672,7 +693,11 @@ test("CLI defaults and examples/local.json define Guide, Moss, Pip, Bram, and Ti
       assert.equal(rawTilly.id, "tilly", `${label}/${world.worldId}: Tilly is appended after Bram`);
       assert.equal(rawTilly.avatar, "gardener", `${label}/${world.worldId}: Tilly avatar`);
       assert.equal(rawTilly.loop, false, `${label}/${world.worldId}: Tilly does not loop activity routes`);
-      assert.deepEqual(rawTilly.dialogue, ["Busy day in the garden."], `${label}/${world.worldId}: Tilly dialogue`);
+      assert.deepEqual(
+        rawTilly.dialogue,
+        ["The garden keeps its own hours. I just try to keep up."],
+        `${label}/${world.worldId}: Tilly dialogue`,
+      );
     }
 
     const resolved = resolveConfig("/tmp/creaton-npc-avatars-demo-unused", [...worlds]);
@@ -692,7 +717,7 @@ test("CLI defaults and examples/local.json define Guide, Moss, Pip, Bram, and Ti
   }
 });
 
-test("both demo worlds open, expose all demo avatars, and keep Guide nearest at its station from spawn", async () => {
+test("both demo worlds open, expose all demo avatars, and keep Wren (id guide) nearest at her station from spawn", async () => {
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", await readExampleWorlds()],

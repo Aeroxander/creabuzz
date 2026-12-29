@@ -2832,29 +2832,29 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
     nodes: [
       {
         id: "greet",
-        text: "Evening, traveler. The garden's been restless. Think you can help?",
+        text: "Well met, neighbour. I'm Bram—I keep the welcome table and what's left of the lanterns. Have you a moment?",
         choices: [
-          { id: "offer", label: "What do you need?", next: "errand" },
-          { id: "handin", label: "Here's your turnip.", next: "thanks", completeQuest: "turnip-errand" },
-          { id: "bye", label: "Not today.", next: "farewell" },
+          { id: "offer", label: "What's troubling you?", next: "errand" },
+          { id: "handin", label: "Here's a turnip for the table.", next: "thanks", completeQuest: "turnip-errand" },
+          { id: "bye", label: "I'll let you get on.", next: "farewell" },
         ],
       },
       {
         id: "errand",
-        text: "One fresh turnip would settle it. I'll trade you two carrots for the trouble.",
+        text: "The welcome table is a bowl short of a proper supper. One fresh turnip from your plot would see it right—and I'd not send you off empty-handed.",
         choices: [
-          { id: "accept", label: "I'll bring one.", next: "accepted", acceptQuest: "turnip-errand" },
-          { id: "decline", label: "Maybe later.", next: "farewell" },
+          { id: "accept", label: "I'll bring you one.", next: "accepted", acceptQuest: "turnip-errand" },
+          { id: "decline", label: "Another time.", next: "farewell" },
         ],
       },
-      { id: "accepted", text: "Thank you. A turnip from your plot, mind.", choices: [] },
-      { id: "thanks", text: "Just the thing! Take these carrots, with my thanks.", choices: [] },
-      { id: "farewell", text: "Mind the lantern on your way out.", choices: [] },
+      { id: "accepted", text: "That's the spirit. A turnip from your own ground, mind—no need to make it fancy.", choices: [] },
+      { id: "thanks", text: "Now that's a welcome if ever I saw one. Take these carrots for your supper, and my old hoe for your rows. She's seen better days, but she'll mind you.", choices: [] },
+      { id: "farewell", text: "Mind the lantern on your way out. The lane looks kindly on folk who stop to say hello.", choices: [] },
     ],
   };
   const expectedQuest = {
     id: "turnip-errand",
-    title: "Bram's Turnip Errand",
+    title: "A turnip for the welcome table",
     need: { items: [{ item: "turnip", count: 1 }] },
     reward: { items: { carrot: 2 }, energy: null, tools: ["hoe"] },
     repeatable: true,
@@ -2955,8 +2955,8 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
           assert.equal(greet.nodeId, "greet");
           assert.equal(greet.line, expectedTree.nodes[0]!.text);
           assert.deepEqual(greet.choices, [
-            { id: "offer", label: "What do you need?" },
-            { id: "bye", label: "Not today." },
+            { id: "offer", label: "What's troubling you?" },
+            { id: "bye", label: "I'll let you get on." },
           ]);
 
           clock.advance(250);
@@ -2965,8 +2965,8 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
           ) as Record<string, unknown>;
           assert.equal(errand.nodeId, "errand");
           assert.deepEqual(errand.choices, [
-            { id: "accept", label: "I'll bring one." },
-            { id: "decline", label: "Maybe later." },
+            { id: "accept", label: "I'll bring you one." },
+            { id: "decline", label: "Another time." },
           ]);
 
           clock.advance(250);
@@ -2983,9 +2983,9 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
             await talkAs(runtime, "sA", PLAYER_A, "bram", clock),
           ) as Record<string, unknown>;
           assert.deepEqual(greetWithTurnip.choices, [
-            { id: "offer", label: "What do you need?" },
-            { id: "handin", label: "Here's your turnip." },
-            { id: "bye", label: "Not today." },
+            { id: "offer", label: "What's troubling you?" },
+            { id: "handin", label: "Here's a turnip for the table." },
+            { id: "bye", label: "I'll let you get on." },
           ]);
           clock.advance(250);
           const completed = successResultOf(
@@ -3006,8 +3006,8 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
           // A done quest can be re-accepted, but its hand-in stays hidden until
           // the player accepts it again.
           assert.deepEqual(greetDoneWithTurnip.choices, [
-            { id: "offer", label: "What do you need?" },
-            { id: "bye", label: "Not today." },
+            { id: "offer", label: "What's troubling you?" },
+            { id: "bye", label: "I'll let you get on." },
           ]);
           clock.advance(250);
           const errandAgain = successResultOf(
@@ -3028,9 +3028,9 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
             await talkAs(runtime, "sA", PLAYER_A, "bram", clock),
           ) as Record<string, unknown>;
           assert.deepEqual(greetReactivated.choices, [
-            { id: "offer", label: "What do you need?" },
-            { id: "handin", label: "Here's your turnip." },
-            { id: "bye", label: "Not today." },
+            { id: "offer", label: "What's troubling you?" },
+            { id: "handin", label: "Here's a turnip for the table." },
+            { id: "bye", label: "I'll let you get on." },
           ]);
           clock.advance(250);
           const completedAgain = successResultOf(
@@ -3053,8 +3053,8 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
           assert.deepEqual(
             greetAfterSecondHandin.choices,
             [
-              { id: "offer", label: "What do you need?" },
-              { id: "bye", label: "Not today." },
+              { id: "offer", label: "What's troubling you?" },
+              { id: "bye", label: "I'll let you get on." },
             ],
             `${label}/${world.worldId}: hand-in is hidden again after completion`,
           );
@@ -3067,7 +3067,7 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
                 npcId: "bram",
                 npcName: "Bram",
                 questId: "turnip-errand",
-                title: "Bram's Turnip Errand",
+                title: "A turnip for the welcome table",
                 item: "turnip",
                 count: 1,
                 have: 0,

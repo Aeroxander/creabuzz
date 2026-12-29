@@ -1,0 +1,1260 @@
+/*
+ * Storybook Journal + request-card skin for the One Game world lab.
+ *
+ * Lives beside hm-theme.css and is imported after it, scoped to `.hm-world` so
+ * it stays inside the world lab. The Journal is a cream page laid on the
+ * parchment menu; request cards stay on the existing `.hm-card` paper. Every
+ * colour is a token or warm ink/paper shade already used by the HM theme, with
+ * no images, fonts or dependencies. Rules that override `html.retro` typography
+ * use a higher-specificity `.hm-world .hm-journal ...` selector (the retro
+ * heading rule only targets `h3`), so headings stay serif in the default theme.
+ */
+
+/* ================================================================= journal */
+
+.hm-world .hm-journal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 0.875rem 0.875rem 1rem;
+  color: var(--hm-ink);
+  font-family: var(--hm-font-ui);
+  border: 1.5px solid rgba(138, 90, 45, 0.5);
+  border-radius: 14px;
+  background-color: #fdf6e4;
+  background-image:
+    radial-gradient(120% 80% at 8% 0%, rgba(255, 253, 244, 0.95) 0%, rgba(255, 253, 244, 0) 55%),
+    radial-gradient(100% 80% at 100% 100%, rgba(196, 148, 86, 0.18) 0%, rgba(196, 148, 86, 0) 60%),
+    repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.035) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #fef9ec, #f8eed6 60%, #f2e4c5);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 251, 235, 0.9),
+    inset 0 0 0 4px rgba(206, 167, 110, 0.18),
+    0 2px 0 rgba(90, 58, 30, 0.18),
+    0 10px 20px -14px rgba(40, 25, 8, 0.4);
+  overflow-wrap: anywhere;
+}
+
+.hm-world .hm-journal p,
+.hm-world .hm-journal h3,
+.hm-world .hm-journal h4,
+.hm-world .hm-journal h5,
+.hm-world .hm-journal ul {
+  margin: 0;
+}
+
+/* ---- masthead + today in the valley ---- */
+
+.hm-world .hm-journal-masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.625rem 0.875rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1.5px solid rgba(138, 90, 45, 0.3);
+}
+
+.hm-world .hm-journal-masthead-copy {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.hm-world .hm-journal-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--hm-terracotta-deep);
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 0.95rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-journal-eyebrow svg {
+  flex: none;
+  color: var(--hm-terracotta);
+  transform: rotate(-8deg);
+}
+
+.hm-world .hm-journal .hm-journal-title {
+  margin-top: 0.3rem;
+  color: #4a2c13;
+  font-family: var(--hm-font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: 0.005em;
+  text-transform: none;
+  text-shadow: 0 1px 0 rgba(255, 250, 235, 0.7);
+}
+
+.hm-world .hm-journal-subtitle {
+  margin-top: 0.25rem !important;
+  color: var(--hm-ink-soft);
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  font-style: italic;
+  line-height: 1.2rem;
+}
+
+.hm-world .hm-journal-today {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.5625rem;
+  max-width: 100%;
+  padding: 0.4375rem 0.75rem 0.4375rem 0.5rem;
+  color: var(--hm-cream);
+  border: 2px solid #3f2612;
+  border-radius: 12px;
+  background-color: var(--hm-wood);
+  background-image:
+    linear-gradient(180deg, rgba(255, 235, 190, 0.22) 0%, rgba(255, 235, 190, 0) 42%),
+    repeating-linear-gradient(90deg, rgba(40, 22, 8, 0.16) 0 2px, transparent 2px 12px),
+    linear-gradient(180deg, #8a5a2c, #6c4320 55%, #57351a);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 240, 205, 0.22),
+    0 2px 0 #35200f,
+    0 8px 14px -8px rgba(20, 12, 4, 0.55);
+}
+
+.hm-world .hm-journal-today-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  color: #ffe6a8;
+  border: 2px solid #3f2612;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, #bb8943, #7c5228 70%, #5c3a1b);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 205, 0.45);
+}
+
+.hm-world .hm-journal-today-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.hm-world .hm-journal-today-label {
+  color: #ffdf9c;
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.85rem;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-journal-today-date {
+  color: #fff6e0;
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.1rem;
+}
+
+.hm-world .hm-journal-today-meta {
+  color: #f4d9a8;
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 0.95rem;
+}
+
+/* ---- Bram's letter: a lighter slip with a folded corner and wax seal ---- */
+
+.hm-world .hm-journal-letter {
+  position: relative;
+  padding: 0.75rem 0.875rem 0.75rem;
+  overflow: hidden;
+  border: 1.5px solid #c19a63;
+  border-radius: 12px;
+  background-color: #fffaf0;
+  background-image:
+    radial-gradient(120% 90% at 12% 0%, rgba(255, 255, 250, 0.95) 0%, rgba(255, 255, 250, 0) 60%),
+    repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.045) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #fffbf2, #fbf2de);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 250, 0.9),
+    inset 0 0 0 4px rgba(206, 167, 110, 0.14),
+    0 2px 0 rgba(138, 90, 45, 0.22),
+    0 8px 16px -12px rgba(40, 25, 8, 0.4);
+}
+
+.hm-world .hm-journal-letter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+  background: linear-gradient(225deg, #ead7ae 0 48%, rgba(138, 90, 45, 0.45) 49% 51%, transparent 52%);
+  box-shadow: -1px 1px 2px rgba(60, 40, 16, 0.16);
+}
+
+.hm-world .hm-journal-letter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-right: 1rem;
+}
+
+.hm-world .hm-journal .hm-journal-letter-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--hm-terracotta-deep);
+  font-family: var(--hm-font-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+  letter-spacing: 0.04em;
+}
+
+.hm-world .hm-journal-letter-title svg {
+  flex: none;
+  color: var(--hm-terracotta);
+}
+
+.hm-world .hm-journal-letter-ornament {
+  display: inline-flex;
+  color: #a9804d;
+}
+
+.hm-world .hm-journal-letter-greeting {
+  margin-top: 0.4rem !important;
+  color: #4a3520;
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.2rem;
+}
+
+.hm-world .hm-journal-letter-body {
+  margin-top: 0.3rem !important;
+  color: #4a3520;
+  font-size: 0.8125rem;
+  line-height: 1.35rem;
+}
+
+.hm-world .hm-journal-letter-signoff {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-top: 0.5rem;
+}
+
+.hm-world .hm-journal-signature {
+  color: #3f2a15;
+  font-family: var(--hm-font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+}
+
+.hm-world .hm-journal-signature-role {
+  margin-top: 1px !important;
+  color: var(--hm-ink-soft);
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 0.9rem;
+  letter-spacing: 0.02em;
+}
+
+.hm-world .hm-journal-seal {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  margin-left: auto;
+  color: #ffe9c9;
+  font-family: var(--hm-font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #c96a3f, #9c3f22 62%, #7a2c16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 220, 180, 0.5),
+    inset 0 -2px 4px rgba(60, 18, 6, 0.45),
+    0 0 0 3px rgba(156, 63, 34, 0.16),
+    0 2px 0 #5d2412,
+    0 4px 8px -4px rgba(40, 20, 8, 0.5);
+  transform: rotate(-7deg);
+}
+
+/* ---- chapter card ---- */
+
+.hm-world .hm-journal-chapter {
+  position: relative;
+  padding: 0.875rem 0.875rem 0.8125rem;
+  border: 1.5px solid rgba(138, 90, 45, 0.6);
+  border-radius: 14px;
+  background-color: #fbf2dd;
+  background-image:
+    radial-gradient(120% 90% at 10% 0%, rgba(255, 252, 240, 0.85) 0%, rgba(255, 252, 240, 0) 58%),
+    repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.04) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #fbf4e4, #f4e7ca 60%, #eeddbb);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 251, 235, 0.85),
+    inset 0 0 0 5px rgba(196, 148, 86, 0.16),
+    0 2px 0 #b98a4e,
+    0 10px 18px -12px rgba(40, 25, 8, 0.45);
+}
+
+.hm-world .hm-journal-chapter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4375rem;
+}
+
+.hm-world .hm-journal-ribbon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.1875rem 0.875rem 0.25rem;
+  color: #fff6e4;
+  font-family: var(--hm-font-display);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1rem;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 0 rgba(60, 24, 8, 0.5);
+  background-color: #a8481f;
+  background-image:
+    linear-gradient(180deg, rgba(255, 220, 170, 0.32) 0%, rgba(255, 220, 170, 0) 48%),
+    linear-gradient(180deg, #c9673a, #a8481f 55%, #8b3716);
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0 50%);
+  filter: drop-shadow(0 1px 0 rgba(50, 22, 8, 0.45));
+}
+
+.hm-world .hm-journal-ribbon-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffe1a8;
+  box-shadow: 0 0 0 1.5px rgba(90, 34, 12, 0.35);
+}
+
+.hm-world .hm-journal-chapter-season {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem 0.1875rem;
+  color: #4f3a20;
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 0.9rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  border: 1px solid rgba(138, 90, 45, 0.42);
+  border-radius: 999px;
+  background-color: #f6ead0;
+  background-image: linear-gradient(180deg, #fdf6e6, #f1e2c2);
+  box-shadow: inset 0 1px 0 rgba(255, 253, 244, 0.85);
+}
+
+.hm-world .hm-journal-chapter-season svg {
+  color: var(--hm-leaf);
+}
+
+.hm-world .hm-journal .hm-journal-chapter-title {
+  color: #4a2c13;
+  font-family: var(--hm-font-display);
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.3rem;
+  letter-spacing: 0.005em;
+  text-shadow: 0 1px 0 rgba(255, 250, 235, 0.65);
+}
+
+.hm-world .hm-journal-chapter-body {
+  margin-top: 0.4rem !important;
+  color: #4b3823;
+  font-size: 0.8125rem;
+  line-height: 1.36rem;
+}
+
+/* ---- goals ---- */
+
+.hm-world .hm-journal-goals {
+  margin-top: 0.75rem;
+  padding-top: 0.625rem;
+  border-top: 1px dashed rgba(138, 90, 45, 0.38);
+}
+
+.hm-world .hm-journal-goals-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.hm-world .hm-journal .hm-journal-goals-title {
+  color: var(--hm-terracotta-deep);
+  font-family: var(--hm-font-ui);
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 0.95rem;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-journal-goals-count {
+  flex: none;
+  padding: 0.0625rem 0.5rem 0.125rem;
+  color: #4f3a20;
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 0.9rem;
+  border: 1px solid rgba(138, 90, 45, 0.42);
+  border-radius: 999px;
+  background: #f6ead0;
+}
+
+.hm-world .hm-journal-goals-tally {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.hm-world .hm-journal-goals-inhand {
+  flex: none;
+  padding: 0.0625rem 0.5rem 0.125rem;
+  color: #7a4a18;
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 0.9rem;
+  white-space: nowrap;
+  border: 1px solid rgba(181, 126, 31, 0.5);
+  border-radius: 999px;
+  background: #f8e3c6;
+}
+
+.hm-world .hm-journal-progress {
+  height: 0.5rem;
+  margin-top: 0.4375rem;
+  padding: 2px;
+  overflow: hidden;
+  background-color: #e7d3ac;
+  background-image: linear-gradient(180deg, #d3b98c, #eedcbb);
+  border: 1.5px solid #8a5a2d;
+  border-radius: 999px;
+  box-shadow: inset 0 2px 3px rgba(60, 38, 15, 0.28);
+}
+
+.hm-world .hm-journal-progress-fill {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: 999px;
+  background-color: #6f9a3f;
+  background-image:
+    repeating-linear-gradient(-45deg, rgba(255, 250, 220, 0.22) 0 5px, transparent 5px 10px),
+    linear-gradient(180deg, #a9cf63, #6f9a3f 60%, #537b2c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 225, 0.6);
+  transition: width 0.3s ease;
+}
+
+.hm-world .hm-journal-goal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.hm-world .hm-journal-goal {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.5rem;
+  border: 1px solid rgba(138, 90, 45, 0.28);
+  border-radius: 10px;
+  background-color: rgba(255, 252, 243, 0.62);
+  background-image: repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.03) 0 1px, transparent 1px 4px);
+  box-shadow: inset 0 1px 0 rgba(255, 253, 244, 0.85);
+}
+
+.hm-world .hm-journal-goal.is-done {
+  border-color: rgba(92, 135, 53, 0.5);
+  background-color: rgba(238, 245, 222, 0.82);
+  background-image:
+    radial-gradient(90% 100% at 0% 0%, rgba(255, 255, 240, 0.7) 0%, rgba(255, 255, 240, 0) 60%),
+    repeating-linear-gradient(0deg, rgba(92, 135, 53, 0.045) 0 1px, transparent 1px 4px);
+}
+
+.hm-world .hm-journal-goal.is-in-hand {
+  border-color: rgba(181, 126, 31, 0.5);
+  background-color: rgba(253, 245, 228, 0.88);
+  background-image:
+    radial-gradient(90% 100% at 0% 0%, rgba(255, 252, 236, 0.75) 0%, rgba(255, 252, 236, 0) 60%),
+    repeating-linear-gradient(0deg, rgba(181, 126, 31, 0.04) 0 1px, transparent 1px 4px);
+}
+
+.hm-world .hm-journal-goal-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  color: #fff6e0;
+  border: 1.5px solid #6f4726;
+  border-radius: 50%;
+  background-color: #a8642f;
+  background-image: radial-gradient(circle at 35% 28%, #d99a55, #a8642f 65%, #83481f);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 210, 0.5),
+    0 1px 0 rgba(70, 42, 18, 0.4);
+}
+
+.hm-world .hm-journal-goal.is-done .hm-journal-goal-icon {
+  color: #fffbe8;
+  border-color: #3d5a22;
+  background-color: #5c8735;
+  background-image: radial-gradient(circle at 35% 28%, #94bb5b, #5c8735 65%, #446a27);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 225, 0.55),
+    0 1px 0 rgba(46, 68, 24, 0.45);
+}
+
+.hm-world .hm-journal-goal.is-in-hand .hm-journal-goal-icon {
+  color: #fff6e0;
+  border-color: #7a5418;
+  background-color: #c98d35;
+  background-image: radial-gradient(circle at 35% 28%, #f0c878, #c98d35 65%, #a26c22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 214, 0.6),
+    0 1px 0 rgba(90, 60, 18, 0.4);
+}
+
+.hm-world .hm-journal-goal-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hm-world .hm-journal-goal-title {
+  color: #3a2817;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.05rem;
+}
+
+.hm-world .hm-journal-goal.is-done .hm-journal-goal-title {
+  color: #2f4a1b;
+}
+
+.hm-world .hm-journal-goal-detail {
+  color: var(--hm-ink-soft);
+  font-size: 0.6875rem;
+  line-height: 1.05rem;
+}
+
+.hm-world .hm-journal-goal-state {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  padding: 0.0625rem 0.4375rem 0.125rem;
+  color: #7a5a34;
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border: 1px solid rgba(138, 90, 45, 0.42);
+  border-radius: 999px;
+  background: #f0e2c2;
+}
+
+.hm-world .hm-journal-goal-state.is-done {
+  color: #365b1d;
+  border-color: rgba(92, 135, 53, 0.55);
+  background: #e2edcb;
+}
+
+.hm-world .hm-journal-goal-state.is-in-hand {
+  color: #7a4a18;
+  border-color: rgba(181, 126, 31, 0.55);
+  background: #f8e3c6;
+}
+
+.hm-world .hm-journal-chapter-note {
+  margin-top: 0.5rem !important;
+  color: #7a5a34;
+  font-family: var(--hm-font-display);
+  font-size: 0.6875rem;
+  font-style: italic;
+  line-height: 1rem;
+  text-align: right;
+}
+
+.hm-world .hm-journal-chapter-note--inhand {
+  color: #8a4a1c;
+  font-weight: 600;
+}
+
+.hm-world .hm-journal-chapter-complete {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.5rem !important;
+  padding: 0.4375rem 0.625rem;
+  color: #5a3a16;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.05rem;
+  border: 1.5px dashed #a27645;
+  border-radius: 10px;
+  background-color: #fdf4dd;
+  background-image: linear-gradient(180deg, #fff9e9, #f8ebcd);
+}
+
+.hm-world .hm-journal-chapter-complete svg {
+  flex: none;
+  color: var(--hm-gold-deep);
+}
+
+/* ---- villagers ---- */
+
+.hm-world .hm-journal-villagers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.hm-world .hm-journal-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 0.625rem;
+}
+
+.hm-world .hm-journal .hm-journal-section-title {
+  color: #4a2c13;
+  font-family: var(--hm-font-display);
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.2rem;
+  letter-spacing: 0.005em;
+}
+
+.hm-world .hm-journal-section-sub {
+  color: var(--hm-ink-soft);
+  font-family: var(--hm-font-display);
+  font-size: 0.6875rem;
+  font-style: italic;
+  line-height: 0.95rem;
+}
+
+.hm-world .hm-journal-villager-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.hm-world .hm-journal-villager {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5625rem;
+  min-width: 0;
+  padding: 0.5625rem 0.625rem;
+  border: 1px solid rgba(138, 90, 45, 0.32);
+  border-radius: 12px;
+  background-color: #fffbf1;
+  background-image:
+    radial-gradient(90% 80% at 0% 0%, rgba(255, 255, 250, 0.9) 0%, rgba(255, 255, 250, 0) 60%),
+    linear-gradient(180deg, #fffbf1, #f9efd9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 250, 0.9),
+    0 1px 0 rgba(138, 90, 45, 0.18);
+}
+
+.hm-world .hm-journal-villager-medallion {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  color: #fff6e2;
+  font-family: var(--hm-font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 1px 0 rgba(60, 32, 10, 0.45);
+  border: 2px solid #6f4726;
+  border-radius: 50%;
+  background-color: #c1813f;
+  background-image: radial-gradient(circle at 35% 28%, #e2b06a, #c1813f 60%, #9b5c2a);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 245, 220, 0.35),
+    0 2px 0 rgba(70, 42, 18, 0.38);
+}
+
+.hm-world .hm-journal-villager-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hm-world .hm-journal-villager-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 0.4375rem;
+}
+
+.hm-world .hm-journal-villager-hearts {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding-top: 0.1rem;
+}
+
+.hm-world .hm-journal .hm-journal-villager-name {
+  color: #3f2a15;
+  font-family: var(--hm-font-display);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.1rem;
+  letter-spacing: 0.005em;
+}
+
+.hm-world .hm-journal-villager-role {
+  padding: 0.0625rem 0.375rem 0.125rem;
+  color: var(--hm-terracotta-deep);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.8rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border-radius: 999px;
+  background: rgba(184, 86, 44, 0.12);
+}
+
+.hm-world .hm-journal-villager-bio {
+  color: #57422b;
+  font-size: 0.75rem;
+  line-height: 1.1rem;
+}
+
+.hm-world .hm-journal-villager-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.3125rem;
+  color: #365b1d;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1rem;
+}
+
+.hm-world .hm-journal-villager-status[data-request-state="active"] {
+  color: #8a3f1c;
+}
+
+.hm-world .hm-journal-villager-status svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ---- ahead in the almanac: narrative teasers only, no goals or progress ---- */
+
+.hm-world .hm-journal-ahead {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1.5px dashed rgba(138, 90, 45, 0.36);
+}
+
+.hm-world .hm-journal-ahead-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.hm-world .hm-journal-ahead-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.5rem 0.625rem 0.5625rem;
+  border: 1px dashed rgba(138, 90, 45, 0.48);
+  border-radius: 11px;
+  background-color: rgba(250, 242, 224, 0.62);
+  background-image: repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.03) 0 1px, transparent 1px 4px);
+}
+
+.hm-world .hm-journal-ahead-card.is-in-season {
+  border-style: solid;
+  border-color: rgba(184, 86, 44, 0.5);
+  background-color: rgba(253, 244, 226, 0.9);
+  box-shadow: inset 0 0 0 1px rgba(255, 251, 235, 0.8);
+}
+
+.hm-world .hm-journal-ahead-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 0.4375rem;
+}
+
+.hm-world .hm-journal-ahead-number {
+  color: var(--hm-terracotta-deep);
+  font-family: var(--hm-font-display);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 0.95rem;
+  letter-spacing: 0.04em;
+}
+
+.hm-world .hm-journal-ahead-season {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1875rem;
+  color: #6f5a3a;
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-journal-ahead-season svg {
+  color: #8a6a3e;
+}
+
+.hm-world .hm-journal-ahead-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 0.0625rem 0.375rem 0.125rem;
+  color: #6f5a3a;
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.8rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border: 1px solid rgba(138, 90, 45, 0.32);
+  border-radius: 999px;
+  background: #f0e2c2;
+}
+
+.hm-world .hm-journal-ahead-card.is-in-season .hm-journal-ahead-state {
+  color: #8a3f1c;
+  border-color: rgba(184, 86, 44, 0.45);
+  background: #f8e3c8;
+}
+
+.hm-world .hm-journal-ahead-title {
+  color: #3f2a15;
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.05rem;
+}
+
+.hm-world .hm-journal-ahead-teaser {
+  color: var(--hm-ink-soft);
+  font-size: 0.6875rem;
+  line-height: 1.05rem;
+}
+
+/* ---- narrow phones: one column, tighter page padding ---- */
+
+@media (max-width: 639px) {
+  .hm-world .hm-journal {
+    gap: 0.6875rem;
+    padding: 0.6875rem 0.625rem 0.75rem;
+    border-radius: 12px;
+  }
+
+  .hm-world .hm-journal .hm-journal-title {
+    font-size: 1.42rem;
+  }
+
+  .hm-world .hm-journal-today {
+    width: 100%;
+  }
+
+  .hm-world .hm-journal-letter,
+  .hm-world .hm-journal-chapter {
+    padding-right: 0.6875rem;
+    padding-left: 0.6875rem;
+  }
+
+  .hm-world .hm-journal-chapter {
+    padding-top: 0.75rem;
+  }
+
+  .hm-world .hm-journal-goal {
+    gap: 0.4375rem;
+    padding: 0.375rem 0.4375rem;
+  }
+
+  .hm-world .hm-journal-goal-state {
+    padding-right: 0.3125rem;
+    padding-left: 0.3125rem;
+    font-size: 0.5rem;
+  }
+
+  .hm-world .hm-journal-villager-list {
+    grid-template-columns: 1fr;
+  }
+
+  .hm-world .hm-journal-ahead-list {
+    grid-template-columns: 1fr;
+  }
+
+  .hm-world .hm-journal-ribbon {
+    padding-right: 0.6875rem;
+    padding-left: 0.6875rem;
+  }
+}
+
+/* ========================================================= request tracker */
+
+.hm-world .hm-requests {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.hm-world .hm-card .hm-requests-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.hm-world .hm-requests .hm-requests-title {
+  margin: 0;
+  color: var(--hm-terracotta-deep);
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.hm-world .hm-requests-count {
+  flex: none;
+  padding: 0.0625rem 0.5rem 0.125rem;
+  color: #4f3a20;
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 0.9rem;
+  white-space: nowrap;
+  border: 1px solid rgba(138, 90, 45, 0.42);
+  border-radius: 999px;
+  background: #f6ead0;
+}
+
+.hm-world .hm-requests .hm-request-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hm-world .hm-requests .hm-request {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3125rem;
+  margin: 0;
+  padding: 0.5rem 0.5625rem 0.5625rem;
+  border: 1px solid rgba(138, 90, 45, 0.34);
+  border-radius: 11px;
+  background-color: rgba(255, 250, 240, 0.62);
+  background-image: repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.03) 0 1px, transparent 1px 4px);
+  box-shadow: inset 0 1px 0 rgba(255, 253, 244, 0.85);
+}
+
+.hm-world .hm-requests .hm-request.is-done {
+  border-color: rgba(92, 135, 53, 0.42);
+  background-color: rgba(238, 244, 222, 0.72);
+}
+
+.hm-world .hm-requests .hm-request-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3125rem;
+  min-width: 0;
+}
+
+.hm-world .hm-requests .hm-request-from {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hm-leaf-deep);
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 0.9rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hm-world .hm-requests .hm-request-state {
+  flex: none;
+  margin-left: auto;
+  padding: 0.0625rem 0.375rem 0.125rem;
+  color: #7a4a18;
+  font-size: 0.5625rem;
+  font-weight: 800;
+  line-height: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border: 1px solid rgba(138, 90, 45, 0.42);
+  border-radius: 999px;
+  background: #f3e0b8;
+}
+
+.hm-world .hm-requests .hm-request.is-done .hm-request-state {
+  color: #365b1d;
+  border-color: rgba(92, 135, 53, 0.5);
+  background: #e2edcb;
+}
+
+.hm-world .hm-requests .hm-request-repeat {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: #8a5a2d;
+}
+
+.hm-world .hm-requests .hm-request-title {
+  margin: 0;
+  color: #3f2a15;
+  font-family: var(--hm-font-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+  letter-spacing: 0.005em;
+  text-transform: none;
+}
+
+.hm-world .hm-requests .hm-request-needs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hm-world .hm-requests .hm-request-need {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hm-world .hm-requests .hm-request-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  color: #4a3520;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1rem;
+}
+
+.hm-world .hm-requests .hm-request-glyph {
+  flex: none;
+  color: var(--hm-terracotta);
+}
+
+.hm-world .hm-requests .hm-request-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hm-world .hm-requests .hm-request-pips {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.hm-world .hm-requests .hm-request-pip {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid #a87a45;
+  border-radius: 50%;
+  background-color: #f3e6cc;
+  box-shadow: inset 0 1px 1px rgba(90, 58, 30, 0.2);
+}
+
+.hm-world .hm-requests .hm-request-pip.is-filled {
+  border-color: #4b6f27;
+  background-color: #6f9a3f;
+  background-image: radial-gradient(circle at 35% 30%, #b6d87c, #6f9a3f 70%, #557a2c);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 225, 0.55),
+    0 1px 0 rgba(60, 80, 30, 0.25);
+}
+
+.hm-world .hm-requests .hm-request-bar {
+  flex: 1 1 2.25rem;
+  min-width: 2rem;
+  height: 7px;
+  margin-left: auto;
+  overflow: hidden;
+  border: 1.5px solid #8a5a2d;
+  border-radius: 999px;
+  background: #ead8b6;
+}
+
+.hm-world .hm-requests .hm-request-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background-color: #6f9a3f;
+  background-image: linear-gradient(180deg, #a9cf63, #6f9a3f 65%, #557a2c);
+}
+
+.hm-world .hm-requests .hm-request-have {
+  flex: none;
+  min-width: 2.25em;
+  color: #4a3520;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hm-world .hm-requests .hm-request-rewards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 1px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hm-world .hm-requests .hm-request-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  margin: 0;
+  padding: 0.125rem 0.4375rem 0.125rem 0.3125rem;
+  color: #4a3520;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 0.95rem;
+  border: 1px solid rgba(138, 90, 45, 0.4);
+  border-radius: 999px;
+  background-color: #f6ead0;
+  background-image: linear-gradient(180deg, #fdf6e6, #f1e2c2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 253, 244, 0.9),
+    0 1px 0 rgba(138, 90, 45, 0.22);
+}
+
+.hm-world .hm-requests .hm-request-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hm-world .hm-requests .hm-request-chip-count {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hm-world .hm-requests .hm-request-chip--coins {
+  color: #6b4a12;
+  border-color: rgba(181, 126, 31, 0.55);
+  background-image: linear-gradient(180deg, #fdf0c2, #f2d88e);
+}
+
+.hm-world .hm-requests .hm-request-chip--coins .hm-request-glyph {
+  color: #a8721c;
+}
+
+.hm-world .hm-requests .hm-request-chip--energy {
+  color: #365b1d;
+  border-color: rgba(92, 135, 53, 0.5);
+  background-image: linear-gradient(180deg, #f2f8e2, #e2edcb);
+}
+
+.hm-world .hm-requests .hm-request-chip--energy .hm-request-glyph {
+  color: #4f7a29;
+}
+
+.hm-world .hm-requests .hm-request-delivered {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #365b1d;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1rem;
+}
+
+.hm-world .hm-requests .hm-request-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  color: #7a5a34;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 0.95rem;
+}
+
+.hm-world .hm-requests .hm-request-step,
+.hm-world .hm-requests .hm-request-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.hm-world .hm-requests .hm-request-timer {
+  color: #8a3f1c;
+}

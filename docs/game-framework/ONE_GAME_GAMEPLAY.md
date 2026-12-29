@@ -1138,6 +1138,17 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
 Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-avatar.png) and
 [images/one-game-world-lab-interact.png](images/one-game-world-lab-interact.png).
 
+**Round-two HUD, story and friendship (2026-12-29 follow-up).** The Pocket is now a paged icon inventory
+(`PocketPanel.tsx`, `HmItemIcon.tsx`, `HmHearts.tsx`, `pocketInventoryEntries()` in `helpers.ts`) with a
+selected-item card, compact coin/energy/seed rows, tool belt, and shipping from the selected produce/dish.
+The menu gains a **Journal** tab (original Larkspur Hollow framing, Bram's letter, live-derived Chapter 1
+goals, villager cards and chapter teasers) and the quest/dialogue copy was rewritten in the same original
+voice. Village friendship is host-authoritative: `StoredPlayer.friendship` / `friendshipTalkDays` persist
+points from the first talk per NPC per host day, trades and real quest completions; interest exposes
+`self.friendship` when a world enables the `friendship` block, and Nearby/Journal render the hearts. The
+demo finds Wren (id `guide`), and the live demo host was restarted with the new config while preserving the
+`Traveler ee4734` save. Full reference study, status and roadmap: [HM_DIRECTION.md](HM_DIRECTION.md).
+
 ## Verified evidence
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
@@ -1321,13 +1332,13 @@ pnpm --filter @creaton/game-world-sdk test     # 19 tests (SDK units incl. cache
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test        # 112 genre tests (config/runtime/garden/calendar/tool upgrades/camp cooking/NPC rules)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 507 host tests (498 integration + 9 deterministic simulation; 619 combined with game-mmorpg)
+pnpm --filter @creaton/world-rooms test        # 516 host tests (507 integration + 9 deterministic simulation; 628 combined with game-mmorpg)
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 133 tests, including 55 gameplay + 12 world-lighting + 8 atmosphere palette + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper + 3 crop-visual helper + 4 meadow helper tests
-node scripts/test-unit.mjs     # the same 133 pure tests without the One binary (Node 24 + tsx + test-support shims)
+~/.local/bin/one test          # 149 tests, including 55 gameplay + 12 world-lighting + 8 atmosphere palette + 5 Pocket-inventory + 11 Journal + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper + 3 crop-visual helper + 4 meadow helper tests
+node scripts/test-unit.mjs     # the same 149 pure tests without the One binary (Node 24 + tsx + test-support shims)
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

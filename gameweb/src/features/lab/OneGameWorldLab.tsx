@@ -31,9 +31,11 @@ import {
 import { DialogueTrades, GardenActions, InteractHint } from "./world/ActionCards";
 import { AtmosphereOverlay } from "./world/AtmosphereOverlay";
 import "./world/hm-theme.css";
+import "./world/hm-journal.css";
 import { ChatPanel, MobileChatSheet } from "./world/ChatPanel";
 import { CookbookTab } from "./world/CookbookTab";
 import { HowToPlayTab } from "./world/HowToPlayTab";
+import { JournalTab } from "./world/JournalTab";
 import { LabToolsTab } from "./world/LabToolsTab";
 import { MenuModal } from "./world/MenuModal";
 import { NearbyPanel } from "./world/NearbyPanel";
@@ -69,6 +71,7 @@ import type {
   DialogueChoice,
   DirectoryHost,
   EnvironmentView,
+  FriendshipView,
   ImportMode,
   InteractionFocus,
   InterestPayload,
@@ -393,6 +396,44 @@ function parseToolUpgrades(value: unknown): ToolUpgradeView[] {
   return upgrades;
 }
 
+/**
+ * Validate `world:interest.self.friendship` rows. The host sends every configured NPC in config
+ * order when friendship is enabled; malformed rows are dropped and an absent list stays empty so
+ * older hosts keep working. Points and hearts are rendered as-is (the host owns all gains).
+ */
+function parseFriendship(value: unknown): FriendshipView[] {
+  if (!Array.isArray(value)) return [];
+  const rows: FriendshipView[] = [];
+  for (const row of value) {
+    if (
+      !isRecord(row) ||
+      typeof row.npcId !== "string" ||
+      row.npcId.trim().length === 0 ||
+      typeof row.name !== "string" ||
+      row.name.trim().length === 0 ||
+      !isFiniteNumber(row.points) ||
+      row.points < 0 ||
+      !isFiniteNumber(row.max) ||
+      row.max <= 0 ||
+      !isFiniteNumber(row.hearts) ||
+      row.hearts < 0 ||
+      !isFiniteNumber(row.maxHearts) ||
+      row.maxHearts <= 0
+    ) {
+      continue;
+    }
+    rows.push({
+      npcId: row.npcId,
+      name: row.name,
+      points: row.points,
+      max: row.max,
+      hearts: row.hearts,
+      maxHearts: row.maxHearts,
+    });
+  }
+  return rows;
+}
+
 interface RemoteAvatar {
   entity: number;
   /** True for host NPCs (villager rig), false for remote players (farmer rig). */
@@ -539,6 +580,8 @@ export function OneGameWorldLab() {
   const [selfTools, setSelfTools] = useState<ToolView[]>([]);
   /** Host-configured upgrade offers; empty on worlds that do not configure upgrades. */
   const [selfToolUpgrades, setSelfToolUpgrades] = useState<ToolUpgradeView[]>([]);
+  /** Host-authoritative village friendship rows; empty on worlds/hosts without the feature. */
+  const [selfFriendship, setSelfFriendship] = useState<FriendshipView[]>([]);
   /** Active tool id in equip-mode worlds; null in stack-mode worlds or when none is owned. */
   const [equippedTool, setEquippedTool] = useState<string | null>(null);
   const [lowPower, setLowPower] = useState(false);
@@ -1128,6 +1171,7 @@ export function OneGameWorldLab() {
     let lastEnvironment: EnvironmentView | null = null;
     let lastTools: ToolView[] = [];
     let lastToolUpgrades: ToolUpgradeView[] = [];
+    let lastFriendship: FriendshipView[] = [];
     let lastEquippedTool: string | null = null;
     let meadowEntityIds: number[] = [];
     let meadowSignature = "";
@@ -1200,6 +1244,8 @@ export function OneGameWorldLab() {
     lastTools = [];
     setSelfToolUpgrades([]);
     lastToolUpgrades = [];
+    setSelfFriendship([]);
+    lastFriendship = [];
     setEquippedTool(null);
     lastEquippedTool = null;
     npcTradesRef.current = {};
@@ -1498,6 +1544,10 @@ export function OneGameWorldLab() {
       const incomingToolUpgrades = parseToolUpgrades(payload.self.toolUpgrades);
       lastToolUpgrades = incomingToolUpgrades;
       setSelfToolUpgrades(incomingToolUpgrades);
+      // Friendship hearts are optional host-local rows; absent on hosts/worlds without the feature.
+      const incomingFriendship = parseFriendship(payload.self.friendship);
+      lastFriendship = incomingFriendship;
+      setSelfFriendship(incomingFriendship);
       // Equip-mode worlds pick one active tool; stack-mode worlds send null (or omit the field on older hosts).
       const incomingEquippedTool =
         typeof payload.self.equippedTool === "string" && payload.self.equippedTool.length > 0
@@ -2012,6 +2062,7 @@ export function OneGameWorldLab() {
       lighting: lightingRef.current,
       tools: lastTools,
       toolUpgrades: lastToolUpgrades,
+      friendship: lastFriendship,
       equippedTool: lastEquippedTool,
       lowPower: lowPowerRef.current,
       perf: (() => {
@@ -2228,6 +2279,8 @@ export function OneGameWorldLab() {
       lastTools = [];
       setSelfToolUpgrades([]);
       lastToolUpgrades = [];
+      setSelfFriendship([]);
+      lastFriendship = [];
       setEquippedTool(null);
       lastEquippedTool = null;
       setSelfCoins(null);
@@ -2738,11 +2791,13 @@ export function OneGameWorldLab() {
       status={status}
     />
   );
-  const quests = selfQuests.length > 0 ? <QuestTracker quests={selfQuests} /> : null;
+  const quests =
+    selfQuests.length > 0 ? <QuestTracker activeWorld={activeWorld} quests={selfQuests} /> : null;
   const nearby = (
     <NearbyPanel
       activeWorld={activeWorld}
       displayName={displayName}
+      friendship={selfFriendship}
       hudSelf={hudSelf}
       npcs={npcs}
       playerPubkey={playerPubkey}
@@ -2803,7 +2858,17 @@ export function OneGameWorldLab() {
 
   // ---- Menu panel ----------------------------------------------------------
   const menuPanel =
-    visibleMenuTab === "world" ? (
+    visibleMenuTab === "journal" ? (
+      <JournalTab
+        activeWorld={activeWorld}
+        calendar={calendar}
+        friendship={selfFriendship}
+        inventory={selfInventory}
+        npcs={npcs}
+        quests={selfQuests}
+        shipment={selfShipment}
+      />
+    ) : visibleMenuTab === "world" ? (
       <TravelPanel
         activeWorld={activeWorld}
         connected={connected}

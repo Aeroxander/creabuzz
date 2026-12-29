@@ -75,6 +75,7 @@ import { timeOfDayAt, weatherAt, type EnvironmentView } from "./environment.js";
 import {
   calendarEnvironmentView,
   calendarViewAt,
+  currentCalendarDayIndex,
   ensureCalendarState,
   type CalendarView,
 } from "./calendar.js";
@@ -105,12 +106,17 @@ import {
   getStoredQuestAcceptedAt,
   getStoredQuestStep,
   getStoredQuestStatus,
+  getStoredFriendship,
+  getStoredFriendshipTalkDay,
   getStoredTradeCount,
   grantStoredTools,
   grantStoredToolUses,
   incrementStoredTradeCount,
+  pruneStoredFriendship,
   remainingToolUses,
   removeStoredTools,
+  setStoredFriendship,
+  setStoredFriendshipTalkDay,
   setStoredQuestAcceptedAt,
   setStoredQuestStep,
   setStoredQuestStatus,
@@ -404,6 +410,26 @@ export interface ToolUpgradeView {
   cost: number;
 }
 
+/**
+ * One villager's friendship hearts as exposed through
+ * `world:interest.self.friendship`. Every value is host-authored: clients
+ * render it and never submit points back.
+ */
+export interface FriendshipView {
+  /** Stable configured NPC id. */
+  npcId: string;
+  /** Configured NPC display name. */
+  name: string;
+  /** Current friendship points, clamped into 0..`max`. */
+  points: number;
+  /** Configured friendship point ceiling. */
+  max: number;
+  /** Whole filled hearts: floor(points * maxHearts / max), never above `maxHearts`. */
+  hearts: number;
+  /** Configured number of hearts shown at `max` points. */
+  maxHearts: number;
+}
+
 export interface InterestPayload {
   tick: number;
   worldTimeSeconds: number;
@@ -458,6 +484,14 @@ export interface InterestPayload {
      * empty, so the HUD can show the pending total.
      */
     shipment?: { items: Record<string, number>; value: number };
+    /**
+     * This player's friendship with every configured NPC, in NPC config order
+     * and including zero-point rows. Present only when the world enables
+     * `friendship`, even when the world has no NPCs (`[]`), so worlds without
+     * the feature keep their exact prior self shape. The host owns all gains;
+     * a full row never blocks talking, trading or quest completion.
+     */
+    friendship?: FriendshipView[];
   };
   players: PlayerView[];
   plots: GardenPlotView[];
@@ -859,6 +893,18 @@ export class WorldRuntime {
       }
       if (equippedChanged) this.markDirty();
     }
+    // Host-local friendship is reconciled with the current config on every
+    // open: rows for NPCs the config dropped (or every row when the feature is
+    // disabled, or the world has no NPCs) are removed and saved points are
+    // clamped to the configured maximum. Old saves without either field are
+    // untouched and read as zero.
+    const friendship = this.world.friendship;
+    const friendshipNpcIds = new Set(friendship === undefined ? [] : this.world.npcs.map((npc) => npc.id));
+    let friendshipChanged = false;
+    for (const player of Object.values(this.state.players)) {
+      if (pruneStoredFriendship(player, friendshipNpcIds, friendship?.max ?? 0)) friendshipChanged = true;
+    }
+    if (friendshipChanged) this.markDirty();
     this.grid = new InterestGrid<GridEntity>({
       enterRadius: this.settings.interest.enterRadius,
       exitRadius: this.settings.interest.exitRadius,
@@ -2246,6 +2292,32 @@ export class WorldRuntime {
   }
 
   /**
+   * Build this player's friendship rows: every configured NPC in NPC config
+   * order, including zero-point rows, read from host state and clamped to the
+   * configured maximum. `hearts` counts whole filled hearts at the current
+   * points, so 100 points with 5 hearts shows 5 hearts and 20 points each.
+   * Returns an empty list only when the caller found friendship disabled.
+   */
+  private friendshipViews(player: StoredPlayer): FriendshipView[] {
+    const friendship = this.world.friendship;
+    if (friendship === undefined) return [];
+    return this.world.npcs.map((npc) => {
+      const points = getStoredFriendship(player, npc.id, friendship.max);
+      return {
+        npcId: npc.id,
+        name: npc.name,
+        points,
+        max: friendship.max,
+        hearts: Math.min(
+          friendship.hearts,
+          Math.floor((points * friendship.hearts) / friendship.max),
+        ),
+        maxHearts: friendship.hearts,
+      };
+    });
+  }
+
+  /**
    * Build this player's owned tool view in world tool config order. Only tools
    * still present in the current world config are exposed; ids the player
    * owns from a previous config are ignored without affecting the rest.
@@ -2388,6 +2460,10 @@ export class WorldRuntime {
     // Upgrade offers are opt-in: only worlds with configured upgrade links add
     // `toolUpgrades`, so ordinary tool worlds keep their exact prior self shape.
     const toolUpgrades = this.toolUpgradeViews();
+    // Friendship is opt-in too: only a world that enables it adds `friendship`
+    // (an empty list when no NPC is configured), so all other worlds keep
+    // their exact prior self shape.
+    const friendship = this.world.friendship === undefined ? undefined : this.friendshipViews(player);
     const payload: InterestPayload = {
       tick: this.clock.tick,
       worldTimeSeconds: this.clock.elapsedSeconds,
@@ -2418,6 +2494,7 @@ export class WorldRuntime {
         ...(quests === undefined ? {} : { quests }),
         ...(tools === undefined ? {} : { tools, equippedTool: this.equippedToolId(player) }),
         ...(toolUpgrades.length === 0 ? {} : { toolUpgrades }),
+        ...(friendship === undefined ? {} : { friendship }),
       },
       players,
       plots,
@@ -2848,6 +2925,64 @@ export class WorldRuntime {
   }
 
   /**
+   * Host-day key that limits talk friendship gains to one per NPC per day.
+   * Calendar Gardens use the persisted shared calendar's absolute day index
+   * (`garden:<dayIndex>`), so the limit follows the shared in-game day across
+   * restarts. Every other world uses the UTC day of host time
+   * (`utc:<unixDay>`), which is stable across restarts and independent of the
+   * host timezone.
+   */
+  private friendshipDayKey(now: number): string {
+    const garden = this.world.garden;
+    if (garden?.calendar !== undefined && garden.seasons !== undefined) {
+      if (ensureCalendarState(this.state, garden.calendar, now)) this.markDirty();
+      return `garden:${currentCalendarDayIndex(garden.calendar, this.state.calendar, now)}`;
+    }
+    return `utc:${Math.floor(now / 86400)}`;
+  }
+
+  /**
+   * Grant friendship points for one already-accepted action. Gains are
+   * configured per action and added to the player's stored row, clamped to the
+   * configured maximum. Talk gains additionally require that no talk to this
+   * NPC has granted points on the current host day; tree continuations and
+   * choice replies share that one daily grant. Trade and quest gains have no
+   * daily cap (a repeatable quest pays again on each real completion). A zero
+   * gain, an unconfigured NPC or a disabled world is a no-op. Returns whether
+   * stored points increased.
+   */
+  private awardFriendship(
+    player: StoredPlayer,
+    npcId: string,
+    source: "talk" | "trade" | "quest",
+    now: number,
+  ): boolean {
+    const friendship = this.world.friendship;
+    if (friendship === undefined) return false;
+    if (!this.npcRunners.some((runner) => runner.id === npcId)) return false;
+    if (source === "talk") {
+      if (friendship.talkGain <= 0) return false;
+      const dayKey = this.friendshipDayKey(now);
+      if (getStoredFriendshipTalkDay(player, npcId) === dayKey) return false;
+      // Stamp the day before adding points so a full row still consumes the
+      // day's talk grant while the talk itself, and its dialogue, succeed.
+      setStoredFriendshipTalkDay(player, npcId, dayKey);
+    }
+    const gain =
+      source === "talk"
+        ? friendship.talkGain
+        : source === "trade"
+          ? friendship.tradeGain
+          : friendship.questGain;
+    if (gain <= 0) return false;
+    const current = getStoredFriendship(player, npcId, friendship.max);
+    const next = Math.min(friendship.max, current + gain);
+    if (next === current) return false;
+    setStoredFriendship(player, npcId, next, friendship.max);
+    return true;
+  }
+
+  /**
    * Grant one resolved quest reward, shared by the final completion reward and
    * each intermediate step's optional reward. The caller has already consumed
    * the handed-in stacks, so an item both consumed and rewarded nets out
@@ -2937,6 +3072,7 @@ export class WorldRuntime {
     const line = lines[lineIndex]!;
     cursors[npc.id] = { poolKey, index: (lineIndex + 1) % lines.length };
     session.lastTalkAt = context.now;
+    this.awardFriendship(player, npc.id, "talk", context.now);
     this.broadcastEvent({
       type: "npc:talk",
       data: {
@@ -3160,6 +3296,9 @@ export class WorldRuntime {
     // An item-only trade grants no tools and so never records a selection.
     if (trade.receive.tools.length > 0) this.ensureEquippedTool(player);
     if (trade.stock !== null) incrementStoredTradeCount(player, npc.id, trade.id, trade.stock);
+    // Every accepted barter trade earns the configured friendship gain, with
+    // no daily cap; host stock and affordability checks already gate it.
+    this.awardFriendship(player, npc.id, "trade", context.now);
     this.broadcastEvent({
       type: "trade",
       data: {
@@ -3427,6 +3566,10 @@ export class WorldRuntime {
         // Completion also clears the intermediate step counter so a repeatable
         // re-accept starts at step 1.
         deleteStoredQuestStep(player, npc.id, quest.id);
+        // Only a real completion earns friendship: accepts, intermediate
+        // hand-ins and refused hand-ins never reach this branch. A repeatable
+        // quest pays again on its next real completion.
+        this.awardFriendship(player, npc.id, "quest", context.now);
       }
     }
     // An intermediate step's configured line replaces the destination node's
@@ -3447,6 +3590,9 @@ export class WorldRuntime {
       delete session.npcDialogueNodes[npc.id];
     }
     session.lastTalkAt = context.now;
+    // Every successful tree reply (bare talk, continuation or choice) shares
+    // the same once-per-host-day talk grant for this NPC.
+    this.awardFriendship(player, npc.id, "talk", context.now);
     // Filtering happens after any effect so the offered replies reflect the
     // player's post-effect quest status and inventory. A node whose configured
     // choices are all hidden stays active and simply offers `choices: []`.

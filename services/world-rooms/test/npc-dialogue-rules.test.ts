@@ -1234,16 +1234,16 @@ test("rules-only NPCs are talkable and return npc_no_dialogue when no rule match
 // Demo configuration
 // ---------------------------------------------------------------------------
 
-test("demo config adds the three Guide dialogue rules in order on both worlds while keeping base lines", async () => {
+test("demo config adds Wren's three dialogue rules in order on both worlds while keeping base lines", async () => {
   const demoBaseLines = [
-    "Welcome, traveler! Good to see you out here.",
-    "The garden is just through the portal, north of the plaza.",
-    "Whatever you grow there goes straight into your pocket.",
+    "Welcome to Larkspur Hollow, neighbour. Mind the step—the lane's older than it looks.",
+    "The Garden gate is just north of the plaza. Whatever you grow there goes straight into your pocket.",
+    "I'll be walking my rounds, so wave if you need a hand finding your way.",
   ];
   const demoRules: NpcDialogueRule[] = [
-    { maxEnergy: 10, lines: ["You look worn out. Rest a little—the plants will wait."] },
-    { hasItem: "turnip", minCount: 1, lines: ["I see turnips in your pocket. Fine work!"] },
-    { activity: "patrolling", lines: ["I'm making my rounds. Mind the pillars on your way."] },
+    { maxEnergy: 10, lines: ["You look worn through. Sit a spell on the bench—the beds will keep."] },
+    { hasItem: "turnip", minCount: 1, lines: ["Now that's a fine turnip. Bram will be glad to see it on the welcome table."] },
+    { activity: "patrolling", lines: ["Just making my rounds. The lantern posts could use a little company."] },
   ];
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],

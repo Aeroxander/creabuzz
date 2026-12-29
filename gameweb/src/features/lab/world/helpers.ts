@@ -461,6 +461,146 @@ export interface ShippableItem {
   sellPrice: number;
 }
 
+/** A short, original flavour line for each garden crop, used by the Pocket's selected-item strip. */
+const POCKET_CROP_FLAVOR: Record<string, string> = {
+  turnip: "Sweet, crisp and quick to grow. A friendly first crop.",
+  potato: "Earthy and filling. Roasts well after a day in the sun.",
+  cucumber: "Cool and crunchy. Best picked young from the vine.",
+  strawberry: "Sun-warmed and sweet. A spring treat that keeps giving.",
+  cabbage: "A big, patient head that rewards a little watering.",
+  tomato: "Juicy and bright. Perfect for salads and soups.",
+  corn: "Tall, golden and sweet. A summer favourite.",
+  onion: "Papery gold with a sharp, honest bite.",
+  pineapple: "Slow to grow, but worth the wait. Bright and tropical.",
+  pumpkin: "Ribbed and round, made for autumn pies and lanterns.",
+  eggplant: "Glossy purple and mellow. Lovely roasted.",
+  carrot: "Crisp, orange and reliable. A farm staple.",
+  "sweet-potato": "Rich and honeyed. Even better after a cure.",
+  spinach: "Tender dark leaves, ready in no time.",
+  "green-pepper": "Crisp and bright with a gentle green bite.",
+};
+
+/** One owned thing in the Pocket inventory grid. */
+export interface PocketInventoryEntry {
+  /** Stable key for selection, e.g. "seed:turnip" or "produce:turnip". */
+  key: string;
+  kind: "seed" | "produce" | "dish" | "other";
+  /** Item id passed to the icon set; seed entries use the crop/seed id. */
+  item: string;
+  label: string;
+  count: number;
+  /** Short selected-item description, already written for the player. */
+  description: string;
+  /** Seed crop id for seed entries (drives the Garden seed picker). */
+  seedId?: SeedCrop;
+  /** Host ship command target and unit sell price, when this entry can be shipped. */
+  ship?: { item: string; sellPrice: number };
+}
+
+/**
+ * The owned inventory shown in the Pocket grid: seed packets first, then harvested produce,
+ * cooked dishes and any remaining host items. Zero-count entries are omitted so the Pocket
+ * reflects what the player actually carries. Seeds and produce with the same crop id are
+ * separate entries (e.g. "Turnip seeds" and "Turnip"), so each gets its own icon and count.
+ */
+export function pocketInventoryEntries(
+  world: WorldInfo | null | undefined,
+  inventory: Record<string, number>,
+): PocketInventoryEntry[] {
+  const entries: PocketInventoryEntry[] = [];
+  const seen = new Set<string>();
+  const sentenceCase = (text: string): string =>
+    text.length > 0 ? `${text[0]!.toUpperCase()}${text.slice(1)}` : text;
+  const owned = (item: string): number => {
+    const count = inventory[item] ?? 0;
+    return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  };
+  const seedOptions = seedOptionsFor(world ?? null);
+  for (const option of seedOptions) {
+    const crop = world?.cropTable?.[option.id];
+    const item = crop?.seedItem ?? option.id;
+    const count = owned(item);
+    if (count === 0) continue;
+    const key = `seed:${option.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const cropName = crop?.name || sentenceCase(option.label);
+    const days = crop ? crop.days.reduce((sum, daysForStage) => sum + daysForStage, 0) : null;
+    const regrow = crop?.regrow ? " It keeps producing after harvest." : "";
+    entries.push({
+      key,
+      kind: "seed",
+      item,
+      label: `${cropName} seeds`,
+      count,
+      description: days === null
+        ? "Plant in a tilled plot and water daily."
+        : `Plant in a tilled plot and water daily. Ripens in ${days} days.${regrow}`,
+      seedId: option.id,
+    });
+  }
+  if (world?.cropTable) {
+    for (const crop of Object.values(world.cropTable)) {
+      const count = owned(crop.harvestItem);
+      if (count === 0) continue;
+      const key = `produce:${crop.harvestItem}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const flavor = POCKET_CROP_FLAVOR[crop.id] ?? "Fresh from your garden.";
+      const price = typeof crop.sellPrice === "number" && crop.sellPrice > 0
+        ? ` Ships for ${crop.sellPrice} coins.`
+        : "";
+      const ship = typeof crop.sellPrice === "number" && crop.sellPrice > 0
+        ? { item: crop.harvestItem, sellPrice: crop.sellPrice }
+        : null;
+      entries.push({
+        key,
+        kind: "produce",
+        item: crop.harvestItem,
+        label: crop.name || crop.id,
+        count,
+        description: `${flavor}${price}`,
+        ...(ship ? { ship } : {}),
+      });
+    }
+  }
+  for (const dish of preparedDishes(world?.cooking, inventory)) {
+    const key = `dish:${dish.item}`;
+    if (seen.has(key) || dish.count <= 0) continue;
+    seen.add(key);
+    const energy = typeof dish.energy === "number" ? `Restores ${dish.energy} energy.` : "";
+    const price = typeof dish.sellPrice === "number" ? ` Ships for ${dish.sellPrice} coins.` : "";
+    const ship = typeof dish.sellPrice === "number"
+      ? { item: dish.item, sellPrice: dish.sellPrice }
+      : null;
+    entries.push({
+      key,
+      kind: "dish",
+      item: dish.item,
+      label: dish.name,
+      count: dish.count,
+      description: `${energy}${price}`.trim() || "Made with care in your kitchen.",
+      ...(ship ? { ship } : {}),
+    });
+  }
+  for (const [item, rawCount] of Object.entries(inventory)) {
+    const count = owned(item);
+    if (count === 0) continue;
+    const alreadyShown = entries.some((entry) => entry.kind !== "other" && entry.item === item);
+    if (alreadyShown || seen.has(`other:${item}`)) continue;
+    seen.add(`other:${item}`);
+    entries.push({
+      key: `other:${item}`,
+      kind: "other",
+      item,
+      label: sentenceCase(itemLabel(world, item)),
+      count,
+      description: "A little something for the road.",
+    });
+  }
+  return entries;
+}
+
 /**
  * Owned shippable crops (crop-table order) followed by owned dishes with a `sellPrice`
  * (recipe order). Crops are aggregated exactly as the existing Shipping row did.

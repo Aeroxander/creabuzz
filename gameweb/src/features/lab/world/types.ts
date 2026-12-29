@@ -144,6 +144,26 @@ export interface ShipmentView {
   value: number;
 }
 
+/**
+ * One villager's host-authoritative friendship row from `world:interest.self.friendship`
+ * (present only when the world enables friendship). Clients render these values; points are
+ * never submitted back.
+ */
+export interface FriendshipView {
+  /** Stable configured NPC id. */
+  npcId: string;
+  /** Configured NPC display name. */
+  name: string;
+  /** Current friendship points, clamped to 0..max by the host. */
+  points: number;
+  /** Configured friendship point ceiling. */
+  max: number;
+  /** Whole filled hearts derived by the host. */
+  hearts: number;
+  /** Configured number of hearts displayed at max points. */
+  maxHearts: number;
+}
+
 /** Host-authoritative current season, sent in `world:interest.season` only when seasons are enabled. */
 export interface SeasonView {
   index: number;
@@ -330,6 +350,8 @@ export interface InterestPayload {
     equippedTool?: string | null;
     /** Pending shipping bin contents; sent in calendar Gardens that configure shipping. */
     shipment?: ShipmentView;
+    /** This player's friendship with every configured NPC, in config order; only when friendship is enabled. */
+    friendship?: FriendshipView[];
   };
   players: PlayerView[];
   plots: PlotView[];
@@ -382,7 +404,7 @@ export interface ChatLine {
 }
 
 /** Game menu sections, in tab order. */
-export type MenuTab = "world" | "play" | "cook" | "settings" | "lab";
+export type MenuTab = "world" | "journal" | "play" | "cook" | "settings" | "lab";
 
 /** Profile import mode offered by portal travel. */
 export type ImportMode = "new-character" | "merge" | "visitor-snapshot";

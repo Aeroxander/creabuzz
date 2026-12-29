@@ -1493,8 +1493,14 @@ test("both demo configs give Pip fifteen seed trades and three stock-limited bar
     speed: 1.2,
     loop: true,
     route: [{ x: 11.5, z: 1.5 }],
-    dialogue: ["Fresh seeds, fair prices—well, fair enough.", "Come back when you've something to trade."],
-    dialogueRules: [{ hasItem: "tomato", minCount: 1, lines: ["Tomatoes! Fine stock—you grew those yourself?"] }],
+    dialogue: [
+      "Seeds, tools, fair trades—Pip's stall is open from first light till the lanterns are lit.",
+      "If it grows in this valley, I've probably got a packet of it. No coin? Bring me a turnip and we'll come to an arrangement.",
+    ],
+    dialogueRules: [
+      { hasItem: "turnip", minCount: 1, lines: ["A turnip with shoulders! I'll trade you a carrot for it, straight up."] },
+      { hasItem: "tomato", minCount: 1, lines: ["Now that's a tomato. You grew this yourself? I'd say you've a feel for the soil."] },
+    ],
     schedule: [{ from: 0, to: 86400, activity: "trading", route: [{ x: 11.5, z: 1.5 }] }],
   };
 
@@ -1523,7 +1529,11 @@ test("both demo configs give Pip fifteen seed trades and three stock-limited bar
       const { trades, ...rest } = pip;
       assert.deepEqual(trades, resolvedTrades, `${label}/${world.worldId}: resolved Pip trades`);
       assert.deepEqual(rest, expectedPipRest, `${label}/${world.worldId}: resolved Pip keeps original fields`);
-      assert.equal(pip.dialogueRules.length, 1, `${label}/${world.worldId}: Pip keeps his dialogue rule`);
+      assert.equal(
+        pip.dialogueRules.length,
+        expectedPipRest.dialogueRules.length,
+        `${label}/${world.worldId}: Pip keeps his dialogue rules`,
+      );
       assert.deepEqual(
         world.npcs.filter((npc) => npc.trades !== undefined).map((npc) => npc.id),
         ["pip"],

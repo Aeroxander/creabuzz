@@ -6,6 +6,7 @@ import {
   Globe2,
   LogOut,
   type LucideIcon,
+  NotebookPen,
   Settings,
   Users,
   X,
@@ -16,6 +17,7 @@ import type { MenuTab } from "./types";
 
 const MENU_TABS: ReadonlyArray<{ id: MenuTab; label: string; icon: LucideIcon }> = [
   { id: "world", label: "World & travel", icon: Globe2 },
+  { id: "journal", label: "Journal", icon: NotebookPen },
   { id: "play", label: "How to play", icon: BookOpen },
   { id: "cook", label: "Cookbook", icon: CookingPot },
   { id: "settings", label: "Settings", icon: Settings },

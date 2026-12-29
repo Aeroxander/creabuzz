@@ -3576,7 +3576,7 @@ test("both demo configs append Tilly after Bram with the exact needs/activities 
       assert.equal(rawTilly.speed, 1.4);
       assert.equal(rawTilly.loop, false);
       assert.deepEqual(rawTilly.route, [{ x: -4.5, z: 1.5 }], "plain placeholder base route");
-      assert.deepEqual(rawTilly.dialogue, ["Busy day in the garden."]);
+      assert.deepEqual(rawTilly.dialogue, ["The garden keeps its own hours. I just try to keep up."]);
       assert.equal("schedule" in rawTilly, false, "utility Tilly has no schedule");
       assert.deepEqual(rawTilly.needs, EXPECTED_TILLY_NEEDS, `${label}/${world.worldId}: raw needs`);
       assert.deepEqual(rawTilly.activities, RAW_TILLY_ACTIVITIES, `${label}/${world.worldId}: raw activities`);
@@ -3599,8 +3599,12 @@ test("both demo configs append Tilly after Bram with the exact needs/activities 
         route: [{ x: -4.5, z: 1.5 }],
         speed: 1.4,
         loop: false,
-        dialogue: ["Busy day in the garden."],
-        dialogueRules: [],
+        dialogue: ["The garden keeps its own hours. I just try to keep up."],
+        dialogueRules: [
+          { activity: "tending", lines: ["These beds are coming along nicely. You've a good hand with them."] },
+          { activity: "resting", lines: ["Just letting my knees catch up with my morning. The weeds will wait."] },
+          { activity: "strolling", lines: ["A little walk to stretch my legs. The beans are already pulling at their stakes."] },
+        ],
         schedule: [],
         needs: EXPECTED_TILLY_NEEDS,
         activities: EXPECTED_TILLY_ACTIVITIES,

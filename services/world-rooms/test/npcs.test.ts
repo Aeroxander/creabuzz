@@ -600,7 +600,7 @@ test("npc simulation leaves player state and saves unchanged, and resets to the 
   }
 });
 
-test("example host config resolves the demo Guide for both worlds outside the pillar footprints", async () => {
+test("example host config resolves the demo Wren (id guide) for both worlds outside the pillar footprints", async () => {
   const raw = JSON.parse(await readFile(new URL("../examples/local.json", import.meta.url), "utf8")) as Partial<WorldHostConfig>;
   assert.ok(Array.isArray(raw.worlds));
   const config = resolveHostConfig({
@@ -619,8 +619,8 @@ test("example host config resolves the demo Guide for both worlds outside the pi
       `${world.worldId} demo NPC order`,
     );
     const npc = world.npcs.find((entry) => entry.id === "guide");
-    assert.ok(npc, `${world.worldId} should have a demo Guide`);
-    assert.equal(npc.name, "Guide");
+    assert.ok(npc, `${world.worldId} should have a demo Wren (id guide)`);
+    assert.equal(npc.name, "Wren");
     assert.equal(npc.kind, "guide");
     assert.equal(npc.avatar, "wren");
     assert.equal(npc.speed, 1.4);

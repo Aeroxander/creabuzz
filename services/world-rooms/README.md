@@ -44,7 +44,7 @@ pnpm --filter @creaton/game-mmorpg check   # genre layer
 pnpm --filter @creaton/game-mmorpg test    # 112 tests
 pnpm --filter @creaton/game-world-sdk check && pnpm --filter @creaton/game-world-sdk test   # 19 SDK tests
 pnpm --filter @creaton/world-rooms check   # host transports
-pnpm --filter @creaton/world-rooms test    # 507 tests (498 host integration + 9 deterministic simulation)
+pnpm --filter @creaton/world-rooms test    # 516 tests (507 host integration + 9 deterministic simulation)
 pnpm --filter @creaton/world-rooms sim -- --seed 12 --out /tmp/world-sim.json
 pnpm --filter @creaton/world-rooms sim -- --replay /tmp/world-sim.json
 ```
@@ -52,8 +52,8 @@ pnpm --filter @creaton/world-rooms sim -- --replay /tmp/world-sim.json
 The previous 586-test `world-rooms` suite was split without losing coverage: the original 90 pure package tests moved
 to `packages/game-mmorpg/test`, while the 496 integration tests that need the host, example config, moderation or
 social code stay here. The shared-calendar slice adds 12 package tests, the tool-upgrade slice 3 more and the
-camp-cooking slice 7 more, the HM-inspired art/crop-roster slice a few more and the deterministic-simulation slice 9,
-so the current total is **619** (112 + 507; the 19 SDK tests are separate).
+camp-cooking slice 7 more, the HM-inspired art/crop-roster slice a few more, the deterministic-simulation slice 9 and
+the friendship-hearts slice 9 more, so the current total is **628** (112 + 516; the 19 SDK tests are separate).
 
 ## Deterministic simulation (DST)
 

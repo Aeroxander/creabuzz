@@ -3,6 +3,7 @@ import type { ClaimStore } from "@creaton/game-claims";
 import type { SoftState, TransferLedgerSnapshot } from "@creaton/game-world-sdk";
 import {
   MAX_COINS,
+  MAX_FRIENDSHIP_POINTS,
   MAX_NPC_NEED_VALUE,
   MAX_PLAYER_TOOLS,
   MAX_TOOL_ID_LENGTH,
@@ -29,6 +30,9 @@ export const MAX_QUEST_STEP = 7;
 /** Upper bound for a persisted count of random utility draws consumed by one NPC. */
 export const MAX_NPC_UTILITY_DRAWS = 1_000_000_000;
 
+/** Upper bound on a persisted friendship host-day key, in characters. */
+export const MAX_FRIENDSHIP_DAY_KEY_LENGTH = 64;
+
 /** Lifecycle of one player's NPC quest: accepted and hand-in pending, or completed. */
 export type QuestStatus = "active" | "done";
 
@@ -43,6 +47,12 @@ export type StoredPlayerQuestSteps = Record<string, Record<string, number>>;
 
 /** Per-player completed trade counts keyed by NPC id, then trade id. Host-local only. */
 export type StoredPlayerTradeCounts = Record<string, Record<string, number>>;
+
+/** Per-player villager friendship points keyed by NPC id. Host-local only. */
+export type StoredPlayerFriendship = Record<string, number>;
+
+/** Per-player host-day key of the last friendship-awarding talk, keyed by NPC id. Host-local only. */
+export type StoredPlayerFriendshipTalkDays = Record<string, string>;
 
 export interface StoredPlayer {
   pubkey: string;
@@ -85,6 +95,20 @@ export interface StoredPlayer {
    * world-save top level.
    */
   tradeCounts?: StoredPlayerTradeCounts;
+  /**
+   * Host-local villager friendship points keyed by NPC id, capped at the
+   * configured world maximum when awarded. Absent until the player first earns
+   * points; never part of portable soft state, soft exports/imports, portal
+   * payloads or the world-save top level.
+   */
+  friendship?: StoredPlayerFriendship;
+  /**
+   * Host-local host-day key of the last talk that granted friendship points,
+   * keyed by NPC id. Keeps talk gains to one per NPC per host day. Absent until
+   * the player first earns talk points; never part of portable soft state,
+   * soft exports/imports, portal payloads or the world-save top level.
+   */
+  friendshipTalkDays?: StoredPlayerFriendshipTalkDays;
   /**
    * Host-local tool ids unlocked by NPC quest rewards or barter trades, in
    * grant order. Absent until the player first unlocks a tool; never part of
@@ -496,6 +520,41 @@ export function validateWorldSave(value: unknown): value is WorldSave {
           ) {
             return false;
           }
+        }
+      }
+    }
+    // Friendship points are host-local and optional so old saves and worlds
+    // without friendship keep their exact shape; present values must be a
+    // plain npcId -> non-negative integer map bounded by MAX_FRIENDSHIP_POINTS.
+    // Empty maps are valid. A save may still name an NPC the current config
+    // dropped; the runtime prunes those on open.
+    if (player.friendship !== undefined) {
+      if (!isPlainObject(player.friendship)) return false;
+      for (const [npcId, points] of Object.entries(player.friendship)) {
+        if (!isNonEmptyString(npcId)) return false;
+        if (
+          typeof points !== "number" ||
+          !Number.isInteger(points) ||
+          points < 0 ||
+          points > MAX_FRIENDSHIP_POINTS
+        ) {
+          return false;
+        }
+      }
+    }
+    // Last talk-gain host-day keys are host-local and optional too; present
+    // values must be a plain npcId -> bounded non-empty trimmed string map.
+    if (player.friendshipTalkDays !== undefined) {
+      if (!isPlainObject(player.friendshipTalkDays)) return false;
+      for (const [npcId, dayKey] of Object.entries(player.friendshipTalkDays)) {
+        if (!isNonEmptyString(npcId)) return false;
+        if (
+          typeof dayKey !== "string" ||
+          dayKey.length === 0 ||
+          dayKey.length > MAX_FRIENDSHIP_DAY_KEY_LENGTH ||
+          dayKey !== dayKey.trim()
+        ) {
+          return false;
         }
       }
     }
@@ -980,11 +1039,143 @@ export function incrementStoredTradeCount(
 }
 
 /**
+ * Get one player's friendship map, creating it lazily as a null-prototype
+ * record so arbitrary NPC ids cannot collide with object prototype keys.
+ * Loaded saves keep their existing maps.
+ */
+export function ensureStoredFriendship(player: StoredPlayer): StoredPlayerFriendship {
+  if (isPlainObject(player.friendship)) return player.friendship;
+  const created = Object.create(null) as StoredPlayerFriendship;
+  player.friendship = created;
+  return created;
+}
+
+/**
+ * Read one player's friendship points for an NPC, clamped into 0..`max`.
+ * Missing entries and malformed maps read as zero without creating any state.
+ */
+export function getStoredFriendship(player: StoredPlayer, npcId: string, max: number): number {
+  const friendship = player.friendship;
+  if (!isPlainObject(friendship) || !Object.hasOwn(friendship, npcId)) return 0;
+  const points = friendship[npcId];
+  if (typeof points !== "number" || !Number.isFinite(points)) return 0;
+  return Math.min(Math.max(0, Math.trunc(points)), max);
+}
+
+/**
+ * Set one player's friendship points for an NPC, clamping into 0..`max`.
+ * A zero result removes the entry (and an empty player map), so the host only
+ * stores rows that actually hold points.
+ */
+export function setStoredFriendship(player: StoredPlayer, npcId: string, points: number, max: number): void {
+  const clamped = Math.min(Math.max(0, Math.trunc(points)), max);
+  if (clamped === 0) {
+    deleteStoredFriendship(player, npcId);
+    return;
+  }
+  const friendship = ensureStoredFriendship(player);
+  defineRecordValue(friendship, npcId, clamped);
+}
+
+/** Remove one player's friendship points for an NPC, pruning empty maps. */
+export function deleteStoredFriendship(player: StoredPlayer, npcId: string): void {
+  const friendship = player.friendship;
+  if (!isPlainObject(friendship) || !Object.hasOwn(friendship, npcId)) return;
+  delete friendship[npcId];
+  if (Object.keys(friendship).length === 0) delete player.friendship;
+}
+
+/** Read one player's last friendship-awarding talk day key for an NPC without creating state. */
+export function getStoredFriendshipTalkDay(player: StoredPlayer, npcId: string): string | undefined {
+  const days = player.friendshipTalkDays;
+  if (!isPlainObject(days) || !Object.hasOwn(days, npcId)) return undefined;
+  const dayKey = days[npcId];
+  return typeof dayKey === "string" ? dayKey : undefined;
+}
+
+/**
+ * Record one player's host-day key for the talk that granted friendship
+ * points, creating the map lazily as a null-prototype record.
+ */
+export function setStoredFriendshipTalkDay(player: StoredPlayer, npcId: string, dayKey: string): void {
+  let days = player.friendshipTalkDays;
+  if (!isPlainObject(days)) {
+    days = player.friendshipTalkDays = Object.create(null) as StoredPlayerFriendshipTalkDays;
+  }
+  defineRecordValue(days, npcId, dayKey);
+}
+
+/**
+ * Reconcile one player's friendship state with the current world config.
+ * Unknown NPC ids, malformed entries, zero-point rows and points above the
+ * configured maximum are removed or clamped, as are talk-day keys for unknown
+ * NPCs. Returns true when anything changed so the caller can mark the save
+ * dirty. An empty configured set (feature disabled or no NPCs) clears both
+ * fields, keeping old saves and feature-off worlds free of friendship state.
+ */
+export function pruneStoredFriendship(
+  player: StoredPlayer,
+  configuredNpcIds: ReadonlySet<string>,
+  max: number,
+): boolean {
+  let changed = false;
+  const friendship = player.friendship;
+  if (friendship !== undefined) {
+    if (!isPlainObject(friendship)) {
+      delete player.friendship;
+      changed = true;
+    } else {
+      for (const [npcId, rawPoints] of Object.entries(friendship)) {
+        const points =
+          typeof rawPoints === "number" && Number.isFinite(rawPoints) ? Math.trunc(rawPoints) : 0;
+        const clamped = Math.min(Math.max(0, points), max);
+        if (!configuredNpcIds.has(npcId) || clamped === 0) {
+          delete friendship[npcId];
+          changed = true;
+        } else if (clamped !== rawPoints) {
+          friendship[npcId] = clamped;
+          changed = true;
+        }
+      }
+      if (Object.keys(friendship).length === 0) {
+        delete player.friendship;
+        changed = true;
+      }
+    }
+  }
+  const talkDays = player.friendshipTalkDays;
+  if (talkDays !== undefined) {
+    if (!isPlainObject(talkDays)) {
+      delete player.friendshipTalkDays;
+      changed = true;
+    } else {
+      for (const [npcId, dayKey] of Object.entries(talkDays)) {
+        if (
+          !configuredNpcIds.has(npcId) ||
+          typeof dayKey !== "string" ||
+          dayKey.length === 0 ||
+          dayKey.length > MAX_FRIENDSHIP_DAY_KEY_LENGTH ||
+          dayKey !== dayKey.trim()
+        ) {
+          delete talkDays[npcId];
+          changed = true;
+        }
+      }
+      if (Object.keys(talkDays).length === 0) {
+        delete player.friendshipTalkDays;
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+/**
  * Portable soft view of one player: display name, inventory counts and imported
  * profile fields. Claims, plots, crops, host-local gardening energy, NPC quest
  * progress, intermediate quest-step counts, timed quest acceptance times, trade
- * counts, owned tools, remaining tool charges, the equipped tool and coins are
- * deliberately absent.
+ * counts, friendship points and talk-day keys, owned tools, remaining tool
+ * charges, the equipped tool and coins are deliberately absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};

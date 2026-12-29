@@ -1178,6 +1178,41 @@ export interface ResolvedWorldCoins {
 }
 
 /**
+ * Optional host-local villager friendship configuration for one world. The
+ * block itself opts the world in; `enabled: false` opts it back out and
+ * resolves to no configuration. Friendship points are earned only from
+ * host-accepted actions (one talk per NPC per host day, trades, and completed
+ * dialogue-tree quests) and are never signed into the manifest, exported,
+ * imported or portalled. Unknown fields are dropped on resolve.
+ */
+export interface WorldFriendshipDefinition {
+  /** Whether the world tracks friendship at all. Defaults to true when the block is present. */
+  enabled?: boolean;
+  /** Points for the first successful talk with an NPC each host day; integer 0..1000. Defaults to 2. */
+  talkGain?: number;
+  /** Points for each successful barter trade; integer 0..1000. Defaults to 2. */
+  tradeGain?: number;
+  /** Points for each completed dialogue-tree quest; integer 0..1000. Defaults to 10. */
+  questGain?: number;
+  /** Friendship point ceiling per NPC; integer 1..1000000. Defaults to 100. */
+  max?: number;
+  /** Whole hearts shown at `max` points; integer 1..100. Defaults to 5. */
+  hearts?: number;
+}
+
+/**
+ * Normalized host-local friendship configuration. Present only when the world
+ * enables friendship, so all other worlds keep their exact resolved shape.
+ */
+export interface ResolvedWorldFriendship {
+  talkGain: number;
+  tradeGain: number;
+  questGain: number;
+  max: number;
+  hearts: number;
+}
+
+/**
  * Optional host-local NPC crowd separation. After every NPC tick, overlapping
  * NPCs are nudged apart within walkable space so host NPCs do not stack on
  * each other. Purely a host simulation detail: never signed into the manifest,
@@ -1253,6 +1288,14 @@ export interface WorldDefinition {
    * the world has no coins and keeps the exact prior config and runtime shape.
    */
   coins?: WorldCoinsDefinition;
+  /**
+   * Optional host-local villager friendship. The block opts the world in;
+   * `enabled: false` opts it back out. Points come only from host-accepted
+   * talks, trades and completed dialogue-tree quests. Never signed into the
+   * manifest, exposed through `/worlds`, stored at the world-save top level,
+   * exported or portalled. Omitted means no friendship state or payload field.
+   */
+  friendship?: WorldFriendshipDefinition;
   /**
    * Optional host-local NPC crowd separation. Omitted means no separation pass
    * and keeps the exact prior runtime behavior and resolved world shape.
@@ -1370,6 +1413,8 @@ export interface ResolvedWorldDefinition {
   tools?: ResolvedToolDefinition[];
   /** Normalized host-local coins; present only when configured, so coin-free worlds keep their exact shape. */
   coins?: ResolvedWorldCoins;
+  /** Normalized host-local friendship; present only when enabled, so other worlds keep their exact shape. */
+  friendship?: ResolvedWorldFriendship;
   /** Normalized host-local NPC crowd separation; present only when configured. */
   npcSeparation?: ResolvedNpcSeparation;
   /** Normalized host-local NPC player avoidance; present only when configured. */
@@ -1684,6 +1729,12 @@ export const MAX_TRADE_ITEMS = 4;
 export const MAX_TRADE_TOOLS = 4;
 /** Largest allowed host-local coin balance, starting balance and coin amount. */
 export const MAX_COINS = 1_000_000_000;
+/** Largest allowed friendship gain for one accepted talk, trade or completed quest. */
+export const MAX_FRIENDSHIP_GAIN = 1000;
+/** Largest allowed per-NPC friendship point ceiling, also the save validation bound. */
+export const MAX_FRIENDSHIP_POINTS = 1_000_000;
+/** Largest allowed whole-heart count displayed at the friendship ceiling. */
+export const MAX_FRIENDSHIP_HEARTS = 100;
 /** Upper bound on tool ids one player may own, so a save stays bounded. */
 export const MAX_PLAYER_TOOLS = 32;
 /** Tool effects accepted by world configuration. */
@@ -4404,6 +4455,51 @@ function resolveWorldCoins(worldId: string, raw: unknown): ResolvedWorldCoins | 
 }
 
 /**
+ * Validate and normalize one world's optional host-local friendship. Only the
+ * documented fields are copied, so unknown fields never reach the runtime.
+ * Omitted `friendship`, or `enabled: false`, returns `undefined` so worlds
+ * without the feature keep their exact resolved shape, interest payload and
+ * save state.
+ */
+function resolveWorldFriendship(worldId: string, raw: unknown): ResolvedWorldFriendship | undefined {
+  if (raw === undefined) return undefined;
+  const prefix = `world-host: world "${worldId}" friendship`;
+  if (!isRecord(raw)) throw new Error(`${prefix} must be an object`);
+  if (raw.enabled !== undefined && typeof raw.enabled !== "boolean") {
+    throw new Error(`${prefix}.enabled must be a boolean`);
+  }
+  const boundedInteger = (
+    value: unknown,
+    field: "talkGain" | "tradeGain" | "questGain" | "max" | "hearts",
+    fallback: number,
+    min: number,
+    max: number,
+  ): number => {
+    if (value === undefined) return fallback;
+    if (
+      typeof value !== "number" ||
+      !Number.isFinite(value) ||
+      !Number.isInteger(value) ||
+      value < min ||
+      value > max
+    ) {
+      throw new Error(`${prefix}.${field} must be an integer between ${min} and ${max}`);
+    }
+    return value;
+  };
+  // Bounds are validated even when the block is disabled, so a later
+  // re-enable cannot surface a value that was never checked.
+  const resolved: ResolvedWorldFriendship = {
+    talkGain: boundedInteger(raw.talkGain, "talkGain", 2, 0, MAX_FRIENDSHIP_GAIN),
+    tradeGain: boundedInteger(raw.tradeGain, "tradeGain", 2, 0, MAX_FRIENDSHIP_GAIN),
+    questGain: boundedInteger(raw.questGain, "questGain", 10, 0, MAX_FRIENDSHIP_GAIN),
+    max: boundedInteger(raw.max, "max", 100, 1, MAX_FRIENDSHIP_POINTS),
+    hearts: boundedInteger(raw.hearts, "hearts", 5, 1, MAX_FRIENDSHIP_HEARTS),
+  };
+  return raw.enabled === false ? undefined : resolved;
+}
+
+/**
  * Validate and normalize one world's optional host-local NPC crowd separation.
  * Only `radius` and `strength` are copied, so unknown fields never reach the
  * runtime. Omitted `npcSeparation` returns `undefined` so unconfigured worlds
@@ -4704,6 +4800,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     // Coins resolve before tools so tool-upgrade costs can be gated on coins,
     // and tools resolve before NPCs so quest/trade ids can be checked.
     const coins = resolveWorldCoins(world.worldId, world.coins);
+    const friendship = resolveWorldFriendship(world.worldId, world.friendship);
     const tools = resolveWorldTools(world.worldId, world.tools, coins !== undefined);
     const toolMode = resolveWorldToolMode(world.worldId, world.toolMode, tools);
     const filterDialogueChoices = resolveWorldFilterDialogueChoices(
@@ -4814,6 +4911,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       npcs,
       ...(tools === undefined ? {} : { tools }),
       ...(coins === undefined ? {} : { coins }),
+      ...(friendship === undefined ? {} : { friendship }),
       ...(npcSeparation === undefined ? {} : { npcSeparation }),
       ...(npcPlayerAvoidance === undefined ? {} : { npcPlayerAvoidance }),
       toolMode,

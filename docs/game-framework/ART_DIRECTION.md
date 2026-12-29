@@ -14,7 +14,7 @@ glassmorphism / retro arcade UI.
 | --- | --- | --- |
 | Cast | **Ultra-chibi pass** on all five original HM-inspired characters: body 0.84×, head/hair/headwear 1.2× about the neck; rig offsets, clips and validator recomputed. Heights 1.258–1.326 m; head-weighted geometry 51–67% of height. | [`scripts/world-assets/hm-characters/README.md`](../../scripts/world-assets/hm-characters/README.md), 15 regenerated previews and manifest; Khronos 0 errors/warnings; independent validator PASS. |
 | HUD | **“Parchment & Wood Storybook”** — cream parchment cards in chestnut frames, stitched borders, carved wooden almanac plaque, serif headings, honey/leaf/wood buttons, paper ledger rows, wooden touch controls. | `gameweb/src/features/lab/world/hm-theme.css`, 9 restyled components, `top`/`WorldHud` class hooks; 50 desktop / 44 mobile test ids, none missing; 0 console/page errors; mobile HUD 0 sub-44 px targets. |
-| Atmosphere + rain | **Hand-painted storybook atmosphere** — authored cumulus banks, sun/moon glow, light shafts, pollen/fireflies/stars, meadow-frond frame, paper grain; three-layer canvas rain with batched streaks, rain curtains, ground splashes/ripples and mist. Engine `Scene.ColorGrade`/`Bloom` sit underneath. | `world/painted-atmosphere.ts`, `world/rain-field.ts`, `world/atmosphere-palette.ts`, `world/AtmosphereOverlay.tsx`; 8 new unit tests; 133 tests total. |
+| Atmosphere + rain | **Hand-painted storybook atmosphere** — authored cumulus banks, sun/moon glow, light shafts, pollen/fireflies/stars, meadow-frond frame, paper grain; three-layer canvas rain with batched streaks, rain curtains, ground splashes/ripples and mist. Engine `Scene.ColorGrade`/`Bloom` sit underneath. | `world/painted-atmosphere.ts`, `world/rain-field.ts`, `world/atmosphere-palette.ts`, `world/AtmosphereOverlay.tsx`; 8 new unit tests; 149 tests total after the inventory/journal pass. |
 | Verdicts | Two independent pairwise judges (HUD A vs B, atmosphere A vs B), then the lead reviewed, merged and re-verified the winners. | `hud-verdict.md` and `atmos-verdict.md` (tournament artifacts under `/tmp/ghibli-tournament/judging/` at the time of writing). |
 
 Screenshots from the merged build (daytime, 1400×1000 and 390×844):
@@ -95,11 +95,31 @@ issues that only showed up in the real runtime.
 | **TypeGPU / typegpu-kit** | MIT GPU toolkit on TypeGPU: lit scenes, Gaussian splats, post-processing, particles, text, glTF. It expects to own the WebGPU loop/canvas/targets. | **No new dependency.** `typegpu` is already a gameweb dependency and One Game exposes TypeGPU-native `Scene.ColorGrade`, `Bloom`, `Sky`, `Effect`, `Particles`, `material({ light })`, `sampleSceneColor`, etc. `typegpu-kit` would duplicate the loop. Use the engine hooks directly; keep a custom `Scene.effect` as a follow-up only if the native hooks become limiting. |
 | **Open-license asset packs** | Existing original HM packs + the integrated **Quaternius Stylized Nature MegaKit (CC0)**. Other CC0 sources: Quaternius, KayKit, Kenney, Poly Haven and ambientCG (textures). | **No blanket pack swap.** Keep the original chibi cast, crops and buildings. If more art is imported, use one consistent CC0 family with a manifest and credits; Poly Haven/ambientCG textures and hand-painted cards are the best next investment for the painted look. Avoid GPL, NC, mixed Sketchfab licenses and AI “Ghibli-style” assets. |
 
+### 3D world-building tools reviewed (follow-up, same day)
+
+The user also shared four MIT-licensed agent-oriented 3D tools. None contains Harvest Moon art or
+code, and none replaces the current Baku/One Game pipeline this pass; they are relevant to the next
+3D asset pass (animals, buildings, props) and to art-direction QA.
+
+| Tool | What it is | Verdict for this project |
+| --- | --- | --- |
+| [**world-taste**](https://github.com/StarKnightt/world-taste) | MIT agent skill for Three.js / R3F / WebGPU worlds: declare one hero shot, pick from 21 art directions with real lighting/fog/palette numbers, collect credited reference photos, build one system at a time, then capture fixed cameras in a real browser and compare against references. | **Best reference for process, not a dependency.** Adopt its fixed-camera contact-sheet discipline and its “hero shot first” framing for the next world pass. Its WebGPU kit targets a different render loop than One Game and its references are other artists' photos; do not ship those images or copy its sample content. |
+| [**blender-skills**](https://github.com/EL4CTEO/blender-skills) | MIT; 28 Blender skills + 45 headless tools for Blender 5.2 LTS/5.3: modeling, UVs, PBR, baking, rigging, animation, export QA. | **Most capable general asset pipeline; requires Blender 5.2/5.3.** This machine currently has Baku (`ba 0.7.5`) and no system Blender, so it would be a deliberate pipeline addition. Worth trialling on the first livestock or building pass if we need stronger rigging/bake/export QA than the procedural Baku generators give. |
+| [**bob**](https://github.com/Bndrwe/bob) | MIT; a single dependency-free Python modeling/lighting/rendering engine with a path tracer, fur/grass, weather, buildings, skeletons and GLB clips, CLI + MCP. | **Useful for hero renders and prototypes.** Strong candidate for promotional stills or quick animal/prop looks where a path-traced preview helps. It would be a second modeler beside Baku, so keep it out of the build until a concrete asset needs it. |
+| [**sculta**](https://github.com/wrong-nebula/sculta) | MIT; a small Rust B-rep CAD/modeling engine with CLI/MCP, validation and GLB export; no GPU or Blender required. | **Useful for hard-surface props, not organic assets.** A good complement for tools, lanterns, fences, wells, shipping bins or greenhouse frames that want clean solid geometry; it is not the right tool for chibi characters, animals, foliage or rigging. |
+
+`ChrisNonyminus/hmawl` is a *decompilation* of the GameCube game, not a 3D asset or tool library: no
+art/audio, no licence file, assembly and build tooling only. It informed the systems study in
+[HM_DIRECTION.md](HM_DIRECTION.md), but no code or assets from it (or from the Windows game) may be
+copied into this MIT-style project. If the goal is to match the original's Pocket/friend/animal
+layout, screenshots from a legitimately owned copy are the useful reference; extracted models,
+textures and story text are not.
+
 ## Verification (merged build)
 
 - `one check`: 0 errors, 0 warnings.
-- `one test`: **133 pass, 0 fail**; `node scripts/test-unit.mjs`: 133 pass, 0 fail (125 existing + 8
-  new atmosphere palette tests). `one build`: success.
+- `one test`: **149 pass, 0 fail**; `node scripts/test-unit.mjs`: 149 pass, 0 fail (125 existing + 8
+  atmosphere palette + 5 Pocket-inventory + 11 Journal tests). `one build`: success.
 - Live on an isolated host at afternoon (`hour ≈ 14.9`) in rain and clear:
   - desktop 1400×1000: **60.3 fps** rain / **60.2 fps** clear, 337 draws, 456 instances;
   - mobile 390×844: **31.1 fps** rain / **30.2 fps** clear (low-power tier);
@@ -110,7 +130,7 @@ issues that only showed up in the real runtime.
   320 ms; `prefers-reduced-motion` changes **0** pixels and buttons have `transition: none`; the
   low-power tier runs at ~30 fps. All overlay hit-tests (Menu, Friends, Chat, plot selection) resolve
   to HUD controls.
-- HUD audit: all five menu tabs, social drawer, walk-to-Bram dialogue (`role=status`,
+- HUD audit: all menu tabs (five in the first pass; six after the Journal landed), social drawer, walk-to-Bram dialogue (`role=status`,
   `aria-live=polite`, one nameplate, two choices), plot selection, 15-option seed picker, desktop
   chat send/collapse, mobile chat sheet open/send/close, Nearby toggle, Jump, mobile menu; 0 errors
   throughout. All 9 decorative icons are `aria-hidden`.

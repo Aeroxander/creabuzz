@@ -213,18 +213,19 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `quests` add fetch quests accepted/completed through those choices and optional `trades` add barter offers; optional
   `needs` + `activities` replace fixed routes/schedules with needs-driven utility activity selection; see "Talking to
   NPCs", "Trading with NPCs" and "Needs-driven NPCs" below. The CLI defaults and
-  `examples/local.json` include five NPCs in plaza and garden: **Guide** (avatar `wren`; 90 s greeting/patrolling
+  `examples/local.json` include five NPCs in plaza and garden: **Wren** (id `guide`, avatar `wren`; 90 s greeting/patrolling
   schedule, three base lines and low-energy/turnip/patrolling rules), **Moss** (avatar `gardener`; stationary at
   `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
-  `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule, 15 seed trades for the 15-crop roster (4–30 coins
+  `(11.5, 1.5)` with activity `trading`, base lines, turnip and tomato rules, 15 seed trades for the 15-crop roster (4–30 coins
   each) and three stock-limited barter trades — Watering Can for 2 carrots (stock 1), Sickle
   for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)) and **Bram** (kind `elder`, default `wren`
-  avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one repeatable fetch quest, `Bram's Turnip Errand`: bring 1
+  avatar; stationary at `(3.5, 1.5)`; a five-node dialogue tree with one repeatable fetch quest, `A turnip for the welcome table`: bring 1
   turnip for 2 carrots and the **Hoe** tool, and accept it again after each completion; the demo worlds enable
   `filterDialogueChoices` so unusable quest replies are hidden; no energy reward so the same NPC config is valid in both
   worlds) and **Tilly** (kind
   `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI: rests at `(2.5, 6.5)` for 8 s, strolls a three-point
-  route for 12 s and tends at `(-4.5, 1.5)` for 10 s, repeating as needs change; one talk line).
+  route for 12 s and tends at `(-4.5, 1.5)` for 10 s, repeating as needs change; one base talk line plus tending, resting
+  and strolling lines via `dialogueRules`).
 - `scene.props` are **decorative only**, rendered by the reference client from the original **HM-inspired packs**
   (`/world-assets/hm/{nature,buildings}/*.glb`: oak, pine, bush, flower-bush, flowers, grass-tall, rock, mushroom,
   reeds, lilypad, farmhouse, barn, chicken-coop, shipping-bin, windmill, village-store) plus the older Baku
@@ -1268,6 +1269,23 @@ timer and later `expiresAt`. Farming and handing in before that deadline complet
 completed) and the done row carried no `expiresAt`/`remainingSeconds`. Screenshot:
 `images/one-game-world-lab-quest-timed.png`.
 
+**Friendship hearts.** A world may opt in with `friendship: { enabled?, talkGain?, tradeGain?, questGain?, max?, hearts? }`
+(defaults 2 / 2 / 10 / 100 / 5; `enabled` defaults true when the block is present, and `false` resolves to no feature,
+the same shape as an omitted block). Gains are bounds-validated integers (`*Gain` 0..1000, `max` 1..1000000, `hearts`
+1..100); bad values fail host startup. The host keeps per-player points in `StoredPlayer.friendship` and the last
+gain day in `StoredPlayer.friendshipTalkDays`: the first accepted `talk` with an NPC per player per host day adds
+`talkGain` (a Garden calendar day key `garden:<dayIndex>` when the world has a calendar, otherwise a UTC day key
+`utc:<floor(epoch/86400)>`; persisted so a restart cannot repeat it), each accepted `trade` adds `tradeGain`, and each
+real dialogue-tree quest completion (repeatables included) adds `questGain`. Failed or rate-limited talks, failed
+trades and incomplete hand-ins add nothing; client-supplied point fields are ignored; clamping at `max` never blocks an
+action. `world:interest.self.friendship` is present only when enabled, in NPC config order, including zero rows
+(`[]` with no NPCs): `{ npcId, name, points, max, hearts, maxHearts }[]`, where `hearts = floor(points * maxHearts /
+max)`. State validates on load, old saves start at zero, rows for NPCs no longer configured are pruned/clamped on open,
+and disabling the feature clears it. It is host-local and never enters soft exports, portals, manifests or `/worlds`.
+The demo worlds and `examples/local.json` enable the default block. `/lab/world` renders the hearts in Nearby and the
+Journal; see [HM_DIRECTION.md](HM_DIRECTION.md) for the UI and the roadmap (gifts/likes and heart-gated dialogue are
+not built yet).
+
 **Trading with NPCs.** Any talkable NPC (base `dialogue`, at least one `dialogueRules` entry or a `dialogueTree`) may
 define `trades` (1..8 per NPC): each is `{ id, label, give: { items?: { <item>: count }, coins?: number }, receive: {
 items?: { ... }, tools?: [toolId], coins?: number }, stock?: number }`. Limits: trimmed unique `id` ≤32 chars, trimmed
@@ -1439,8 +1457,8 @@ travel** panel set the target host to `http://127.0.0.1:4211`, choose **Find wor
 click **Travel**. The lab signs the auth proofs, export, consent and ticket flow for you.
 
 The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
-`test/federation.test.ts`; the host suite is 507 tests (498 protocol/host integration + 9 deterministic simulation), plus 112 genre tests in
-`pnpm --filter @creaton/game-mmorpg test`, 619 combined). It starts two CLI processes with temporary data dirs and verifies:
+`test/federation.test.ts`; the host suite is 516 tests (507 protocol/host integration + 9 deterministic simulation), plus 112 genre tests in
+`pnpm --filter @creaton/game-mmorpg test`, 628 combined). It starts two CLI processes with temporary data dirs and verifies:
 
 1. both hosts sign different manifests with the same ruleset hash;
 2. a player joins A's Plaza with a signed join proof, and A exports signed soft state with an export proof;
@@ -1489,7 +1507,7 @@ the real runtime with a seeded state-aware policy, real signed joins, network dr
 graceful and crash restarts, rejected saves and snapshot-corruption checks. It records an exact event log; replaying
 it reproduces the event order, command counters and canonical state hash. `test/sim.test.ts` covers determinism,
 replay, every season/crop/quest/cooking/shipping/tool path, fault recovery, corrupt snapshots, restart equivalence
-and concurrent duplicate delivery. Current counts: **507 host tests** (498 protocol/host integration + 9 simulation),
+and concurrent duplicate delivery. Current counts: **516 host tests** (507 protocol/host integration + 9 simulation),
 **112 genre tests**, **19 SDK tests**.
 
 ## Rotating manifests and keys (current v0 reality)

@@ -2,7 +2,7 @@
 
 Persistent-world MMORPG/farm **genre layer** for the Creaton game framework. It owns the host-side simulation and
 content that used to live in `services/world-rooms`: world config/resolution, the authoritative runtime, save schema,
-optional claims/garden, NPCs, dialogue/quests, trades, coins, tools, seasons, pests and the world environment. It is
+optional claims/garden, NPCs, dialogue/quests, trades, coins, villager friendship, tools, seasons, pests and the world environment. It is
 composed by the reference host (`services/world-rooms`), which keeps the generic Colyseus/HTTP transport, portals,
 directory, social and moderation surface. The Garden also has an opt-in shared-day farm loop: a host calendar with
 weekdays, seasons and daily weather, watered-night crop growth from a crop table, daily stamina, tilling, a seed shop
@@ -17,14 +17,14 @@ runtime/tick model (deterministic rollback for racing, high-rate simulated input
 
 | Module | What it owns |
 | --- | --- |
-| [`src/config.ts`](src/config.ts) | World/host config types and resolution: garden/claims, energy, seasons, shared calendar, crop table, shipping, cooking recipes, pests, tools, NPCs, dialogue trees, quests, trades, coins, rest spots, scene props, environment and spawned worlds |
-| [`src/runtime.ts`](src/runtime.ts) | `WorldRuntime` — authoritative simulation, interest snapshots, commands, NPC A*/schedules/utility AI, dialogue/quests/trades/coins, persistence and portal/export hooks; `manifestForWorld` / `worldGenreFields` |
+| [`src/config.ts`](src/config.ts) | World/host config types and resolution: garden/claims, energy, seasons, shared calendar, crop table, shipping, cooking recipes, pests, tools, NPCs, dialogue trees, quests, trades, coins, friendship, rest spots, scene props, environment and spawned worlds |
+| [`src/runtime.ts`](src/runtime.ts) | `WorldRuntime` — authoritative simulation, interest snapshots, commands, NPC A*/schedules/utility AI, dialogue/quests/trades/coins/friendship, persistence and portal/export hooks; `manifestForWorld` / `worldGenreFields` |
 | [`src/state.ts`](src/state.ts) | `WorldSave` schema, soft-state mapping, tool/quest/trade/NPC counters, calendar/tilled/shipment state and structural validation |
 | [`src/garden.ts`](src/garden.ts) | Optional garden `WorldFeatureModule` (claims, plots, crops, tilling, energy, seasons, calendar growth, shipping, cooking, pests, tools, weather watering) |
 | [`src/calendar.ts`](src/calendar.ts) | Pure shared-calendar helpers: date/weekday/year math, per-day deterministic weather, crop stage progress, calendar and environment views, shipping cutoff |
 | [`src/environment.ts`](src/environment.ts) | Day/night and weather clock helpers |
 | [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five NPCs, 15 seed trades, 15-crop daily farm calendar, HM-inspired farmstead/store/nature scenes, meadow-ready collision, environment) |
-| `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 507 integration tests live in `services/world-rooms/test` |
+| `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 516 integration tests live in `services/world-rooms/test` |
 
 Two small worlds share the same protocol/client:
 
@@ -65,13 +65,13 @@ session-ephemeral, reset on reconnect). Optional `dialogueRules` (≤8 per NPC) 
 order from live state: active `activity`, `hasItem`/`minCount` inventory, and inclusive `minEnergy`/`maxEnergy` bounds
 (only when Garden energy is enabled); first match wins, else base `dialogue`; an empty chosen pool returns
 `npc_no_dialogue`. Rules only choose configured lines; client payload fields beyond `npcId` are ignored. The CLI
-defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling`
+defaults and `examples/local.json` include a looping, talkable **Wren** (id `guide`) with a 90 s `greeting` (0..30) / `patrolling`
 (30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling). Both worlds also include
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule), **Pip** (avatar `merchant`,
 activity `trading` at (11.5,1.5), tomato rule, 15 seed trades for coins (one packet per crop in the 15-crop roster,
 4–30 coins each) and three stock-limited barter trades: Watering Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1)
 and Carrot for 1 turnip (stock 2)), **Bram** (kind `elder`, default `wren` avatar, stationary at
-(3.5,1.5), a five-node dialogue tree and repeatable `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe
+(3.5,1.5), a five-node dialogue tree and repeatable `A turnip for the welcome table`: bring 1 turnip for 2 carrots and the Hoe
 tool per cycle) and
 **Tilly** (kind `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI cycling resting at (2.5,6.5) 8 s,
 strolling a three-point route 12 s and tending at (-4.5,1.5) 10 s in clear daytime, with rain/heat/night modifiers biasing
@@ -515,6 +515,29 @@ gave `Coins 4`; buying gave `Coins 1`/stock `1 left`; a second purchase was refu
 restart `Coins 0`, carrot ×2 and sold-out persisted. That run used a coin-free config; the current demo starts both
 worlds at 30 coins so seeds can be bought before the first harvest.
 
+Worlds can opt into host-local **villager friendship** with `friendship: { enabled?, talkGain?, tradeGain?, questGain?,
+max?, hearts? }`. The block itself opts in (`enabled` defaults true); `enabled: false` resolves to no configuration,
+exactly like omitting it. Gains are integers 0..1000 (defaults 2/2/10 for talk/trade/quest), `max` is an integer
+1..1,000,000 (default 100) and `hearts` an integer 1..100 (default 5); malformed values fail
+`world-host: world "<worldId>" friendship ...`, and bounds are checked even when the block is disabled. Only
+host-accepted actions earn points: the first successful `talk` with an NPC each host day (bare, continuation and
+choice replies share one grant; the talk cooldown still refuses rapid repeats), each successful `trade` (no daily cap;
+stock/ownership/affordability still gate it) and each real dialogue-tree quest completion (accepts, intermediate
+hand-ins and refused hand-ins pay nothing; repeatable quests pay again on each real completion). A full row never
+blocks talking, trading or quest completion, and client-supplied point fields are ignored. The talk-day key is the
+persisted shared calendar's absolute day (`garden:<dayIndex>`) in calendar Gardens and the UTC day of host time
+(`utc:<unixDay>`) elsewhere. Points live in optional `StoredPlayer.friendship` (`npcId → integer 0..max`) and the last
+awarding talk day in optional `StoredPlayer.friendshipTalkDays` (`npcId → bounded trimmed string`); both are validated
+on load, persist across reconnect/restart, never enter soft state, exports/imports, portals, manifests, `/worlds` or
+the world-save top level, and are pruned on open for NPCs the config no longer names (saved points above the current
+maximum clamp; disabling the feature clears them). Old saves without either field load at zero. When friendship is
+enabled, `world:interest.self.friendship` is an array in NPC config order covering **every** configured NPC, including
+zero-point rows (and `[]` when no NPC is configured): `{ npcId, name, points, max, hearts, maxHearts }`, where
+`hearts = floor(points * maxHearts / max)` (so max 100 / hearts 5 shows 5 hearts at 20 points each). Worlds without
+the feature keep their exact prior self payload, config and save shape. Both demo worlds enable
+`{ enabled: true, talkGain: 2, tradeGain: 2, questGain: 10, max: 100, hearts: 5 }` identically in `src/demo.ts` and
+`examples/local.json`.
+
 An optional world-level `npcSeparation` (`{ radius?, strength? }`; radius finite 0.5..5 default 1.5, strength finite 0..1
 default 0.5; unknown fields dropped; resolved only when configured) nudges overlapping NPCs apart after every NPC tick,
 before need/edit sync and interest snapshots. Malformed values fail startup with `world-host: world "<worldId>"
@@ -759,7 +782,7 @@ equivalence and concurrent duplicate delivery. See
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test
 
-# host transport + genre integration (507 tests; 619 total with the genre layer)
+# host transport + genre integration (516 tests; 628 total with the genre layer)
 pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 ```
@@ -767,7 +790,8 @@ pnpm --filter @creaton/world-rooms test
 The pure package test files moved here (`garden`, `calendar-farm`, `calendar-runtime`, `tool-upgrades`, `cooking`, `npc-dialogue-trees`,
 `npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 507 tests stay with the
 host because they drive a real in-process/Colyseus host or the example config. The 112 package tests are the original
-90 plus 12 shared-calendar, 3 tool-upgrade and 7 camp-cooking tests; the combined suite is now 619.
+90 plus 12 shared-calendar, 3 tool-upgrade and 7 camp-cooking tests; the 9 friendship tests stay host-local too, so the
+combined suite is now 628.
 
 Tests: 11 calendar-farm tests (dates/weekdays/weather/clock views, config and demo resolution, till/seed/stamina costs,
 watered-night growth, rain watering, season/winter clearing, regrow harvests, shipping cutoff and next-day payout,
@@ -914,4 +938,4 @@ baseline equality; connected-player detours with per-tick radius clearance and t
 non-avoidance; target/start-cell holds with speed 0 and recovery; inclusive radius boundary and radius changes; multiple
 players; connected-only rules (offline/record-less ignored, disconnect resumes); base/schedule/utility routes with timers
 and resets during holds; loop/multi-tick/large-dt resume; determinism; separation combination; interest shape/speed,
-no events, unchanged player state; 619 tests total across this package and the host integration suite).
+no events, unchanged player state; 628 tests total across this package and the host integration suite).
