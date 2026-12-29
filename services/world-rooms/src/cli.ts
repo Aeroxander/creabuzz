@@ -322,6 +322,7 @@ const DEMO_BRAM_NPC: NpcDefinition = {
       title: "Bram's Turnip Errand",
       need: { item: "turnip", count: 1 },
       reward: { items: { carrot: 2 }, tools: ["hoe"] },
+      repeatable: true,
     },
   ],
   dialogueTree: {

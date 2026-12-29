@@ -42,7 +42,8 @@ defaults and `examples/local.json` include a looping, talkable `Guide` with a 90
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule), **Pip** (avatar `merchant`,
 activity `trading` at (11.5,1.5), tomato rule and three stock-limited barter trades: Watering Can for 2 carrots (stock
 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)), **Bram** (kind `elder`, default `wren` avatar, stationary at
-(3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe tool) and
+(3.5,1.5), a five-node dialogue tree and repeatable `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe
+tool per cycle) and
 **Tilly** (kind `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI cycling resting at (2.5,6.5) 8 s,
 strolling a three-point route 12 s and tending at (-4.5,1.5) 10 s in clear daytime, with rain/heat/night modifiers biasing
 her to rest and player-presence preferences — an audience within 4 m of the tend patch boosts tending, being watched
@@ -72,10 +73,14 @@ number> }` (plain object, 1..4 entries, trimmed unique keys ≤32 chars, integer
 supplying both or neither is rejected. Malformed config fails startup with `world-host: npc "<id>" quests ...` (e.g.
 `quests[i].need must supply item/count or items`, `quests[i].need must not combine item/count with items`,
 `quests[i].need.items must contain between 1 and 4 entries`); every quest resolves internally to `need: { items:
-[{ item, count }, ...] }`. Quests require a `dialogueTree`; every quest must be
+[{ item, count }, ...] }`. A quest may also set `repeatable: true` (optional boolean, default false; non-boolean fails
+`world-host: npc "<id>" quests[i].repeatable must be a boolean`). Quests require a `dialogueTree`; every quest must be
 referenced by at least one choice with `acceptQuest` and at least one with `completeQuest`; a choice sets at most one
-effect and must name a quest on the same NPC. A bare `talk {npcId}` never applies an effect. Accept is idempotent (sets
-`active` only when no status exists; active/done unchanged, no event). Complete requires status `active` and **every**
+effect and must name a quest on the same NPC. A bare `talk {npcId}` never applies an effect. Accept activates when no
+status exists, or when status is `done` and the quest is `repeatable` (`done → active`, the only added transition);
+active accepts and done non-repeatable accepts stay idempotent (no event). Every activating accept (including a
+repeatable re-accept) re-runs the prerequisite gate. A completed repeatable quest stays `done` until re-accepted, and
+each completed cycle grants its rewards again (tools deduped, energy clamped). Complete requires status `active` and **every**
 required item stack in the player's inventory (all-or-nothing; having only some stacks is not a partial hand-in):
 absent → `quest_not_active` "That errand is not active."; done → `quest_not_active` "That errand is already complete.";
 any stack short → `quest_not_ready` "You don't have everything for that errand yet." — all before the 250 ms cooldown
@@ -88,23 +93,29 @@ as `StoredPlayer.quests` (`npcId → questId → "active" | "done"`), validated 
 exports/imports/portals. When any NPC defines quests, `world:interest.self.quests` lists the player's stored-status
 quests in NPC/quest config order. Single-stack quests keep the legacy `{ item, count, have }` fields (`have =
 min(inventory[item], count)`); multi-objective quests carry `items: [{ item, count, have }, ...]` in config order with
-each `have` capped at its `count`, and omit the legacy three fields. The client shows a **Quests** tracker (joining
-multi rows as e.g. `carrot 2/2 · turnip 1/1`); saves keep the same `StoredPlayer.quests` status map and no manifest/
-`/worlds`/export fields are added. A two-client browser run verified accept, tracker/reward text, both incomplete
+each `have` capped at its `count`, and omit the legacy three fields. Repeatable quests additionally carry
+`repeatable: true` (omitted for non-repeatable rows, active and done). The client shows a **Quests** tracker (joining
+multi rows as e.g. `carrot 2/2 · turnip 1/1` and appending `↻` for repeatable rows); saves keep the same
+`StoredPlayer.quests` status map and no manifest/`/worlds`/export fields are added. A two-client browser run verified accept, tracker/reward text, both incomplete
 hand-in refusals, farming (energy 6→3→1→0), hand-in (turnip consumed, carrot ×1, energy 0→4, `✓` tracker,
 accepted/completed chat) and the observer's lack of a tracker. A multi-objective browser run (2 carrots + 1 turnip →
 tomato ×1) showed the active row with `items` and no legacy fields, tracker progress `carrot 0/2 · turnip 0/1` →
 `1/2` → `2/2` → `carrot 2/2 · turnip 1/1`, an early hand-in refused with no mutation, and a successful hand-in consuming
-both stacks and granting tomato ×1 (energy 50 → 41); the demo's single-item Bram tracker stays unchanged.
+both stacks and granting tomato ×1 (energy 50 → 41); the demo's single-item Bram tracker keeps its single-item row. A
+repeatable browser run (`turnip-run`: 1 turnip → carrot ×1, `repeatable: true`) showed tracker `… ↻ — turnip 0/1`;
+hand-in → `✓ … ↻` (carrot 1, energy 47); a duplicate hand-in without re-accept returned "That errand is already
+complete." unchanged; offer → accept re-activated it; second farm + hand-in gave carrot 2 total and accepted/completed
+chat counts of 2 (energy 44). On the live demo a fresh player completed repeatable Bram twice: `↻` active → `✓` with
+carrot 2 + Hoe, re-accept active again, second hand-in carrot 4, chat counts 2/2.
 
 A quest can declare a prerequisite `requires: { npcId, questId }` (both trimmed 1..32 chars) naming a quest on the same
 or another NPC in the same world. Startup validates that the NPC exists, the quest exists on it, and the whole-world
 dependency graph is acyclic (self/cycles fail with `world-host: npc "<id>" quests[i].requires ...`; forward/cross-NPC
 references are allowed). Accepting a quest that has a prerequisite is locked until that prerequisite is `done` for the
 player: a newly activating accept fails `quest_locked` ("Finish the earlier errand first.") with no mutation, node
-advance, event or cooldown stamp; after the prerequisite is done the same choice succeeds. Already-active/done accepts
-stay idempotent and completion is unaffected; locked quests are not listed in `self.quests` until accepted. QuestView
-is unchanged. The CLI defaults and `examples/local.json` now include **Bram** in both worlds (see above) so the demo
+advance, event or cooldown stamp; after the prerequisite is done the same choice succeeds. Already-active accepts and
+done non-repeatable accepts stay idempotent (a repeatable quest re-accepts from done under the same gate); completion is
+unaffected; locked quests are not listed in `self.quests` until accepted. The CLI defaults and `examples/local.json` now include **Bram** in both worlds (see above) so the demo
 offers a playable quest-giver; a two-client browser run verified a cross-NPC chain (Mara's carrot-soup quest locked
 until Bram's turnip errand was done, then accepted/completed for +3 energy) and a live-demo check verified Bram's tree
 and tracker on `:4200`.
@@ -440,4 +451,8 @@ equip-mode tool trades; demo Pip's three trades and loop), 7 multi-quest tests (
 normalized array, every malformed form rejected, legacy single form and one-entry `items` still legacy tracker rows;
 all-or-nothing completion with `quest_not_ready` and no mutation; consumption/rewards/tools/energy/events/net rewards;
 mixed single/multi interest views; multi quest across a prerequisite chain and save restart; manifest/export/import/
-`/worlds` unchanged; demo Bram untouched; 389 tests total).
+`/worlds` unchanged; demo Bram untouched), 7 repeat-quest tests (repeatable config default/true/non-boolean; resolved
+shape; done re-accept re-activates with accepted event while active accepts stay idempotent; two-cycle rewards for items,
+clamped energy and deduped tools; multi-objective repeat cycles; hand-in without re-accept refused; prerequisite gate on
+first and re-accept and repeatable prerequisite chains; interest `repeatable` only for repeatable single/multi rows;
+persistence and manifest/export/`/worlds` unchanged; demo Bram two cycles in both worlds; 396 tests total).

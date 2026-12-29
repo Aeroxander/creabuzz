@@ -245,6 +245,8 @@ interface QuestView {
   have?: number;
   /** Multi-objective quest needs, in config order; `have` is capped at each `count`. */
   items?: Array<{ item: string; count: number; have: number }>;
+  /** Present only for repeatable quests (they can be accepted and completed again). */
+  repeatable?: boolean;
   status: "active" | "done";
   reward: { items: Record<string, number>; energy: number | null };
 }
@@ -550,6 +552,23 @@ function questNeedsText(quest: QuestView): string {
     return quest.items.map((entry) => `${entry.item} ${entry.have}/${entry.count}`).join(" · ");
   }
   return `${quest.item ?? "?"} ${quest.have ?? 0}/${quest.count ?? 0}`;
+}
+
+/** Visual marker for repeatable quests (accept + complete again after a done cycle). */
+function questRepeatableMark(quest: QuestView) {
+  return quest.repeatable ? (
+    <>
+      {" "}
+      <span
+        aria-label="Repeatable quest"
+        className="font-mono text-2xs text-muted"
+        role="img"
+        title="Repeatable quest"
+      >
+        ↻
+      </span>
+    </>
+  ) : null;
 }
 
 const ENVIRONMENT_PHASE_LABELS: Record<TimeOfDayView["phase"], string> = {
@@ -2677,10 +2696,14 @@ export function OneGameWorldLab() {
               {selfQuests.map((quest) => (
                 <li data-testid={`world-lab-quest-${quest.npcId}-${quest.questId}`} key={`${quest.npcId}:${quest.questId}`}>
                   {quest.status === "done" ? (
-                    <span className="text-mint-ink">✓ {quest.title}</span>
+                    <span className="text-mint-ink">
+                      ✓ {quest.title}
+                      {questRepeatableMark(quest)}
+                    </span>
                   ) : (
                     <>
                       <span className="font-semibold">{quest.title}</span>
+                      {questRepeatableMark(quest)}
                       <span className="text-muted">
                         {" "}
                         — {questNeedsText(quest)} · reward {questRewardText(quest)}

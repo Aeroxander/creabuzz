@@ -212,8 +212,9 @@ world). The page:
   `Title — item have/count · reward carrot ×1, +4 energy` (`world-lab-quests`, row
   `world-lab-quest-<npcId>-<questId>`) for single-item quests, or `Title — carrot 2/2 · turnip 1/1 · reward tomato ×1`
   for multi-objective hosts (the row's `items` array; each `have` is capped at its `count`), and completed quests read
-  `✓ Title`. Quest accept/complete broadcast events add chat lines (`<player> accepted “<title>”` /
-  `completed “<title>”`), and the debug hook exposes `quests` (either row shape). Hosts without quest config omit the
+  `✓ Title`; repeatable quests (host rows with `repeatable: true`) append a `↻` marker after the title in both active and
+  done states. Quest accept/complete broadcast events add chat lines (`<player> accepted “<title>”` /
+  `completed “<title>”`), and the debug hook exposes `quests` (either row shape, including `repeatable` when set). Hosts without quest config omit the
   field, so the tracker stays hidden; the client only displays quest state — all validation, inventory/energy changes,
   all-or-nothing multi-item consumption and persistence happen host-side;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
@@ -325,10 +326,20 @@ Verified in Chromium with WebGPU:
   2 and 1; energy 50 → 41). Handing in at Mira set `✓ Mira's Basket Order`, logged
   `completed “Mira's Basket Order”`, consumed both carrots and the turnip and granted `tomato ×1`; the done row retained
   `items` with haves 0. Screenshot: `docs/game-framework/images/one-game-world-lab-quest-multi.png`.
+- **Repeatable quest:** in a Garden with Mira at (2.2, 2.2) offering `Mira's Turnip Run` (1 turnip → carrot ×1,
+  `repeatable: true`; grow 2 s, energy max 60/start 50, costs 1/1/1), accepting showed the active row with
+  `repeatable: true` and tracker `Mira's Turnip Run ↻ — turnip 0/1 · reward carrot ×1`. After farming and handing in,
+  the tracker read `✓ Mira's Turnip Run ↻` with carrot 1 (energy 47). A second hand-in without re-accepting was
+  refused with `That errand is already complete.`; the quest stayed done, inventory stayed carrot 1 and the node stayed
+  at `greet`. Offer → accept re-activated it (`active`, `turnip 0/1`, `↻`); a second farm + hand-in gave carrot 2
+  (energy 44) with accepted and completed chat messages twice each. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-quest-repeat.png`. On the live demo, a fresh player completed Bram's
+  repeatable errand twice: tracker `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2` → `✓ Bram's Turnip Errand ↻`
+  with carrot 2 + Hoe, re-accept active again, second hand-in carrot 4, accepted/completed chat counts 2 each.
 - **Demo quest-giver:** against the live demo host (`:4200` Garden, then four NPCs including Bram at (3.5, 1.5)), walking
   from spawn to Bram showed `Talk to Bram`; `offer` → `accept` set the quest active with tracker
-  `Bram's Turnip Errand — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` holding the active
-  row. Screenshot: `docs/game-framework/images/one-game-world-lab-demo-quest.png`.
+  `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` holding the active
+  row with `repeatable: true`. Screenshot: `docs/game-framework/images/one-game-world-lab-demo-quest.png`.
 - **Environment:** with a 10 s day, 4 s clear/rain/heat weather cycle (regen ×1/×1.5/×0.75), base regen 0.5/s and
   energy start 10, 174 samples over 16.5 s saw all four phases and all three weather states. HUD samples included
   `Day · 17:12 · Heat · regen ×0.75`, `Dusk · 18:04 · Heat · regen ×0.75`, `Night · 20:01 · Clear` and
@@ -605,7 +616,7 @@ reports `npcAvatar` / `npcAvatarFallback` / `npcAvatars` and per-NPC `avatar`. T
 greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant, trading near the café with three
 stock-limited barter trades: Watering Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1
 turnip (stock 2)), Bram (elder with the default Wren rig, standing at
-(3.5, 1.5) with a dialogue tree and the `Bram's Turnip Errand` fetch quest for 2 carrots and the Hoe tool) and Tilly
+(3.5, 1.5) with a dialogue tree and the repeatable `Bram's Turnip Errand` fetch quest for 2 carrots and the Hoe tool) and Tilly
 (gardener with needs-driven utility AI: resting at (2.5, 6.5) 8 s → strolling a three-point route 12 s → tending at
 (-4.5, 1.5) 10 s → repeating in clear daytime; her rain/heat/night preferences bias her to rest in rain, heat and at
 night, and her player preferences make an audience within 4 m of the tend patch boost tending while being watched
@@ -637,8 +648,9 @@ and stacks with seasons), and free rain auto-watering of dry crops when a weathe
 3D lighting, cloud/rain physics, pests or cross-host calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
 host-local per-player status, item/energy/tool rewards, optional multi-objective item needs (1–4 stacks handed in
 all-or-nothing) and one optional prerequisite (same- or cross-NPC chains, acyclic by config validation; locked accepts
-fail with `quest_locked`). Multi-objective rows render `items` in the tracker; there are no sequential steps,
-repeatable or timed objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
+fail with `quest_locked`). Repeatable quests can be re-accepted after done and completed again for fresh rewards
+(`repeatable: true`, `↻` marker); multi-objective rows render `items` in the tracker; there are no sequential steps,
+timed objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
 trades at NPCs (Pip sells the Watering Can and Sickle and exchanges turnips for carrots, each with a per-player stock
 limit persisted host-side), with no currency, starting tool or durability; tool switching is opt-in via host
@@ -653,7 +665,7 @@ dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
-auto-watering, branching dialogue, fetch quests (including multi-objective needs), prerequisite chains, quest-unlocked tools with opt-in equip-mode
+auto-watering, branching dialogue, fetch quests (including multi-objective needs and repeatable quests), prerequisite chains, quest-unlocked tools with opt-in equip-mode
 switching, stock-limited NPC barter trades, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are

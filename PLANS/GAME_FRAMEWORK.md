@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 347 new host tests (world-rooms 389); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 354 new host tests (world-rooms 396); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -91,16 +91,26 @@ The generic v0 plan below is implemented on `gameframework`:
   references allowed; startup validates references and rejects any cycle → `world-host: npc "<id>" quests[i].requires ...`).
   Newly accepting a quest whose prerequisite is not `done` fails `quest_locked` ("Finish the earlier errand first.") with
   no mutation/node advance/event/cooldown stamp; already-active/done accepts stay idempotent and completion is unaffected.
-  Demo worlds (CLI defaults + examples/local.json) now include **Bram** (default Wren avatar, stationary at (3.5, 1.5))
-  with a five-node tree and `Bram's Turnip Errand` (1 turnip → 2 carrots and the Hoe; no energy reward, so both worlds
-  are valid). A
+  A quest may also set `repeatable: true` (optional boolean, default false; non-boolean fails `quests[i].repeatable must
+  be a boolean`): a done repeatable quest can be accepted again (`done → active`, prerequisite gate re-run) and completed
+  again for fresh rewards (items/clamped energy/deduped tools); active accepts and done non-repeatable accepts stay
+  idempotent; a completed repeatable quest must be re-accepted before another hand-in. Interest rows for repeatable quests
+  carry `repeatable: true` (omitted otherwise); no new save fields (status map only). Demo worlds (CLI defaults +
+  examples/local.json) now include **Bram** (default Wren avatar, stationary at (3.5, 1.5)) with a five-node tree and
+  repeatable `Bram's Turnip Errand` (1 turnip → 2 carrots and the Hoe per cycle; no energy reward, so both worlds are
+  valid). A
   two-client browser run verified Mara's carrot-soup quest locked before Bram's errand, unlocked afterward, then
   completed (+3 energy, energy 4→7, both rows ✓, chat events on both clients); a live-demo check verified Bram's tree and
   active tracker on `:4200`. A multi-objective browser run (Mira's Basket Order: 2 carrots + 1 turnip → tomato ×1, grow
   2 s, energy 60/50 costs 1/1/1) showed the active row with `items` and no legacy fields, tracker `carrot 0/2 · turnip
   0/1` → `carrot 1/2` → `carrot 2/2` → `carrot 2/2 · turnip 1/1`, an early hand-in refused with no mutation, and a
   successful hand-in consuming both stacks and granting tomato ×1 (✓ row, completed chat, energy 50 → 41); demo Bram's
-  single-item tracker stayed unchanged (`turnip 0/1`). Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
+  single-item tracker stayed unchanged (`turnip 0/1`). A repeatable browser run (`Mira's Turnip Run`: 1 turnip → carrot
+  ×1, grow 2 s, energy 60/50 costs 1/1/1) showed tracker `Mira's Turnip Run ↻ — turnip 0/1`; hand-in → `✓ Mira's Turnip
+  Run ↻` with carrot 1; duplicate hand-in without re-accept returned "That errand is already complete." unchanged;
+  offer → accept re-activated it; second farm + hand-in gave carrot 2 total and accepted/completed chat counts of 2,
+  energy 50 → 47 → 44. On the live demo a fresh identity completed repeatable Bram twice: tracker `↻`, first hand-in
+  carrot 2 + Hoe, re-accept active again, second hand-in carrot 4, chat counts 2/2. Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
   `lengthSeconds` 1..86400 default 60 and 1..8 entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 default 1 and
   `cropGrowthMultiplier` 0.25..4 default 1) derives `timeOfDay { hour, phase, darkness }` (night/dawn/day/dusk, darkness
   0.45/0.2/0/0.2) and optional `weather { index, id, name, energyRegenMultiplier, cropGrowthMultiplier, progress,
@@ -249,9 +259,9 @@ The generic v0 plan below is implemented on `gameframework`:
   spring/turnip, summer/tomato, autumn/carrot, winter-fallow cycle. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, deeper quests (sequential multi-step, repeatable/timed
-  objectives, locked-choice filtering), dynamic replanning/crowd separation or random utility weighting are absent
-  (contextual rules, branching dialogue trees, fetch quests including multi-item objectives, single-prerequisite/cross-NPC chains and deterministic
+  controller is flat-ground without slopes/steps or Jolt, deeper quests (sequential multi-step, timed objectives,
+  locked-choice filtering), dynamic replanning/crowd separation or random utility weighting are absent
+  (contextual rules, branching dialogue trees, fetch quests including multi-item and repeatable quests, single-prerequisite/cross-NPC chains and deterministic
   needs-driven utility NPCs with weather/day-night and player-presence modifiers, persisted need values and a needs HUD
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct

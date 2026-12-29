@@ -207,8 +207,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
   `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule and three stock-limited barter trades — Watering Can
   for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)) and **Bram** (kind `elder`, default `wren`
-  avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one fetch quest, `Bram's Turnip Errand`: bring 1 turnip for
-  2 carrots and the **Hoe** tool; no energy reward so the same NPC config is valid in both worlds) and **Tilly** (kind
+  avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one repeatable fetch quest, `Bram's Turnip Errand`: bring 1
+  turnip for 2 carrots and the **Hoe** tool, and accept it again after each completion; no energy reward so the same NPC
+  config is valid in both worlds) and **Tilly** (kind
   `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI: rests at `(2.5, 6.5)` for 8 s, strolls a three-point
   route for 12 s and tends at `(-4.5, 1.5)` for 10 s, repeating as needs change; one talk line).
 - `scene.props` are **decorative only**, rendered by the reference client from the Baku-generated GLBs:
@@ -602,8 +603,9 @@ the source manifest from trust, verifies the export
   node, `start` naming a node, not combined with `dialogue`/`dialogueRules`); optional quests (1..4 per NPC, id ≤32,
   title ≤60, need either legacy item ≤32 + integer count 1..1000 or 1..4 item entries with keys ≤32 and integer counts
   1..1000 (forms not combinable), reward items ≤8 with integer counts 1..1000, energy reward >0 and
-  ≤10000 only when Garden energy is enabled, optional `requires { npcId, questId }` each ≤32 chars naming a quest on an
-  NPC in the same world, acyclic dependency graph, each quest referenced by accept and complete choices, choice effects
+  ≤10000 only when Garden energy is enabled, optional `repeatable` boolean (default false), optional `requires { npcId,
+  questId }` each ≤32 chars naming a quest on an NPC in the same world, acyclic dependency graph, each quest referenced
+  by accept and complete choices, choice effects
   mutually exclusive and naming an existing quest on that NPC); `avatar` must be `wren`, `gardener` or `merchant`
   (default `wren`); all active routes are path-found and validated when the runtime is created.
 - Scene props: at most 64 per world, supported assets `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence`, x/z within
@@ -812,7 +814,10 @@ integer counts 1..1000, map order preserved); supplying both forms or neither fa
 `world-host: npc "<id>" quests[i].need ...` (`need must supply item/count or items`, `need must not combine item/count
 with items`, `need.items must contain between 1 and 4 entries`, `need.items key "<item>" is duplicated`,
 `need.items["<item>"] must be an integer between 1 and 1000`, etc.; legacy errors are unchanged). Internally every
-quest resolves to `need: { items: [{ item, count }, ...] }` in config/map order. A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
+quest resolves to `need: { items: [{ item, count }, ...] }` in config/map order. A quest may also declare `repeatable: true`
+(optional boolean, default false; non-boolean values fail `world-host: npc "<id>" quests[i].repeatable must be a
+boolean`): after a repeatable quest is `done`, a later accept re-activates it, and each completion grants its rewards
+again. A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
 referenced NPC must exist in the same world and define that quest; the dependency graph across all quests in the world
 must be acyclic (self-references and cycles fail startup with `world-host: npc "<id>" quests[i].requires ...`; forward
 and cross-NPC references are allowed, so a chain can span two villagers in one world). At least one reward kind is
@@ -820,11 +825,13 @@ required; unknown fields are dropped; malformed values fail startup with `world-
 must be referenced by at least one tree choice with
 `acceptQuest` and at least one with `completeQuest`; a choice may set at most one effect and its value must name a quest
 on that same NPC (otherwise startup fails). Effects run only for a selected choice (a bare `talk { npcId }` that
-restarts never applies one). **Accept** is idempotent: it sets status `active` only when the player has no stored status
-for that NPC/quest and never resets active/done status. When an accept would newly activate a quest that has a
-prerequisite, the prerequisite must already be `done` for that player; otherwise the choice fails with
-`{ ok:false, code:"quest_locked", error:"Finish the earlier errand first." }` and no mutation, node advance, event or
-cooldown stamp. Accepting an already-active/done quest stays idempotent even if the prerequisite state is unusual.
+restarts never applies one). **Accept** activates a quest when the player has no stored status for that NPC/quest, or when
+the status is `done` and the quest is `repeatable` (the only added transition is `done → active`); both activating cases
+run the prerequisite gate when `requires` is configured, and the prerequisite must be `done` for that player or the
+choice fails with `{ ok:false, code:"quest_locked", error:"Finish the earlier errand first." }` and no mutation, node
+advance, event or cooldown stamp. Accepting an already-active quest, or a done non-repeatable quest, stays idempotent
+(no reset, no event) even if the prerequisite state is unusual. Re-accepting a done repeatable quest emits the same
+`quest: accepted` result/event/chat as a first accept.
 **Complete** requires an `active` quest and **every** required item stack in the player's inventory (all-or-nothing:
 2 carrots + 1 turnip needs both stacks; having only one is not a partial hand-in); otherwise the talk fails with no
 mutation, node advance or event (`quest_not_active` — "That errand is not active." / "That errand is already complete."
@@ -833,7 +840,8 @@ untouched. The tree's normal 250 ms cooldown applies and is checked after eligib
 rate-limited hand-in consumes nothing. On success (after cooldown) the host consumes every required stack (deleting
 inventory keys at zero), then adds the reward items (so an item both required and rewarded nets out), adds/clamps the
 energy reward to the Garden's current pool, grants any reward tools to `StoredPlayer.tools` (deduplicated), marks the
-quest `done`,
+quest `done` (a repeatable quest stays `done` until accepted again; handing it in again without re-accepting returns
+"already complete", and each completed cycle grants rewards again including clamped energy and deduped tools),
 advances the node, broadcasts `npc:talk` followed by `world:event`
 `{ type:"quest", data:{ from, name, npcId, questId, title, status:"accepted"|"completed", at } }` when state changed, and
 adds `quest: { npcId, questId, status }` to the talk result only for that change. Quest state lives on the player as
@@ -844,17 +852,27 @@ is **host-local**: soft exports/imports and portals never include or clear it. `
 required stack (legacy single-item quests **and** `items` with one entry), with `have` the live inventory count capped at
 `count`. Quest rows with two or more stacks instead carry `{ npcId, npcName, questId, title, items: [{ item, count, have },
 ...], status, reward }` in config order, each `have` capped at its `count`, and omit the legacy `item`/`count`/`have`
-keys; row ordering, stored-status filtering, done rows and reward objects are the same. `/lab/world` shows a **Quests**
+keys; row ordering, stored-status filtering, done rows and reward objects are the same. Both row shapes gain
+`repeatable: true` only when the quest is repeatable (omitted for non-repeatable quests, so prior rows stay identical).
+`/lab/world` shows a **Quests**
 tracker (`world-lab-quests`, rows `world-lab-quest-<npcId>-<questId>`) with `item have/count · reward` (joining several
-stacks as `carrot 2/2 · turnip 1/1`) while active and `✓ <title>` when done, and chat lines for accept/complete events.
+stacks as `carrot 2/2 · turnip 1/1`) while active and `✓ <title>` when done, plus a `↻` marker after the title for
+repeatable quests, and chat lines for accept/complete events.
 Locked quests are not listed in interest/tracker until accepted. Quest saves keep the same `StoredPlayer.quests` status
-map; multi-item quests require no new save fields and add nothing to manifests, `/worlds` or exports. The demo NPCs and
-`examples/local.json` are unchanged: Bram still has the legacy 1-turnip errand rewarding 2 carrots and the Hoe (no
-energy reward, so the same config is valid in plaza and Garden) and its tracker row stays single-item; the other demo
-villagers keep their line/rule dialogue. A browser run with a custom multi-objective quest (`items: { carrot: 2, turnip:
-1 }`, reward tomato ×1) showed the tracker `carrot 0/2 · turnip 0/1` → `carrot 1/2` → `carrot 2/2` → `carrot 2/2 ·
-turnip 1/1`, refused an early hand-in with "You don't have everything for that errand yet." without mutation, then
-consumed 2 carrots + 1 turnip and granted 1 tomato on hand-in (done row `✓`, chat completed, energy 50 → 41).
+map; multi-item and repeatable quests require no new save fields and add nothing to manifests, `/worlds` or exports. The
+demo NPCs and `examples/local.json` give Bram the legacy 1-turnip errand rewarding 2 carrots and the Hoe (no energy
+reward, so the same config is valid in plaza and Garden) with **`repeatable: true`**; its tracker row stays single-item
+and shows `↻`. The other demo villagers keep their line/rule dialogue. A browser run with a custom multi-objective quest
+(`items: { carrot: 2, turnip: 1 }`, reward tomato ×1) showed the tracker `carrot 0/2 · turnip 0/1` → `carrot 1/2` →
+`carrot 2/2` → `carrot 2/2 · turnip 1/1`, refused an early hand-in with "You don't have everything for that errand yet."
+without mutation, then consumed 2 carrots + 1 turnip and granted 1 tomato on hand-in (done row `✓`, chat completed,
+energy 50 → 41). A repeatable-quest browser run (`turnip-run`: 1 turnip → carrot ×1, repeatable) showed the tracker
+`Mira's Turnip Run ↻ — turnip 0/1 · reward carrot ×1`; after hand-in `✓ Mira's Turnip Run ↻` with carrot 1; a repeat
+hand-in without re-accept returned "That errand is already complete." with inventory/state unchanged;
+offer → accept re-activated it (`active`, fresh `turnip 0/1`); a second farm and hand-in granted carrot 2 (total),
+with accepted/completed chat twice (energy 50 → 47 → 44). On the live demo, a fresh player completed Bram's repeatable
+errand twice: `↻` active → `✓ … ↻` with carrot 2 + Hoe, re-accept → active again, second hand-in → carrot 4 with
+accepted/completed chat counts of 2 each; the tracker read `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2`.
 
 **Trading with NPCs.** Any talkable NPC (base `dialogue`, at least one `dialogueRules` entry or a `dialogueTree`) may
 define `trades` (1..8 per NPC): each is `{ id, label, give: { items: { <item>: count } }, receive: { items?: { ... },
@@ -888,7 +906,8 @@ lowered stock can make it sold out immediately and a raised stock adds remaining
 a stock chip (`world-lab-trade-stock-<id>`: `N left` or `Sold out`) for stocked trades and the button disabled at zero;
 chat shows `<name> traded: <label>`. The demo NPCs and `examples/local.json` give **Pip** three trades: Watering Can for
 2 carrots (`stock: 1`), Sickle for 2 turnips (`stock: 1`) and Carrot for 1 turnip (`stock: 2`, repeatable twice); Bram's
-errand still rewards 2 carrots + the Hoe, so the loop is grow a turnip → hand it to Bram or exchange turnips for carrots
+repeatable errand still rewards 2 carrots + the Hoe each cycle, so the loop is grow a turnip → hand it to Bram or
+exchange turnips for carrots
 with Pip (up to 2) → buy the Watering Can → farm faster. A two-client browser run verified Alice's carrot trade went
 `2 left` → `1 left` → `Sold out` (button disabled), Bob still had `2 left` with his own `remaining: 2`, an unlimited
 tomato trade had no chip/`remaining`, the save held `tradeCounts.pip["carrot-for-turnip"] = 2` only, and after a real

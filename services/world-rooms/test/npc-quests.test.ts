@@ -468,9 +468,10 @@ test("npc quest config resolves quests, effect choices and defaults while droppi
       title: "Turnip Run",
       need: { items: [{ item: "turnip", count: 2 }] },
       reward: { items: { carrot: 1, tomato: 2 }, energy: 3 },
+      repeatable: false,
     },
   ]);
-  assert.deepEqual(Object.keys(guide!.quests![0]!), ["id", "title", "need", "reward"]);
+  assert.deepEqual(Object.keys(guide!.quests![0]!), ["id", "title", "need", "reward", "repeatable"]);
   assert.deepEqual(Object.keys(guide!.quests![0]!.need), ["items"]);
   assert.deepEqual(Object.keys(guide!.quests![0]!.need.items[0]!), ["item", "count"]);
   assert.deepEqual(Object.keys(guide!.quests![0]!.reward), ["items", "energy"]);
@@ -503,6 +504,40 @@ test("npc quest config resolves quests, effect choices and defaults while droppi
   // NPCs without quests keep their exact pre-quest shape.
   assert.equal("quests" in plain!, false);
   assert.equal("dialogueTree" in plain!, false);
+});
+
+test("npc quest repeatable defaults to false, accepts true, and rejects non-boolean values with the exact error", () => {
+  const defaulted = resolveQuestConfig([rawQuestNpc([rawQuest("q1")], rawQuestTree(["q1"], ["q1"]))]);
+  const defaultQuest = defaulted.worlds[0]!.npcs[0]!.quests![0]!;
+  assert.deepEqual(defaultQuest, {
+    id: "q1",
+    title: "Turnip Run",
+    need: { items: [{ item: "turnip", count: 2 }] },
+    reward: { items: { carrot: 1 }, energy: null },
+    repeatable: false,
+  });
+  assert.deepEqual(Object.keys(defaultQuest), ["id", "title", "need", "reward", "repeatable"]);
+
+  for (const value of [true, false]) {
+    const resolved = resolveQuestConfig([rawQuestNpc([rawQuest("q1", { repeatable: value })])]);
+    assert.equal(resolved.worlds[0]!.npcs[0]!.quests![0]!.repeatable, value, `repeatable ${value}`);
+  }
+
+  for (const [label, value] of [
+    ["string true", "true"],
+    ["string false", "false"],
+    ["number", 1],
+    ["zero", 0],
+    ["null", null],
+    ["array", []],
+    ["object", {}],
+  ] as const) {
+    assertQuestRejected(
+      [rawQuest("q1", { repeatable: value })],
+      /world-host: npc "guide" quests\[0\]\.repeatable must be a boolean$/,
+      `repeatable ${label}`,
+    );
+  }
 });
 
 test("npc quest rewards resolve items-only and energy-only shapes with energy defaulting to null", () => {
@@ -599,6 +634,7 @@ test("npc quest ids, titles and need items enforce trimmed limits, types and uni
     title: "Title",
     need: { items: [{ item: "turnip", count: 1 }] },
     reward: { items: { carrot: 1 }, energy: null },
+    repeatable: false,
   });
 
   for (const [label, value] of [
@@ -1202,6 +1238,115 @@ test("multi-item quest status persists in the unchanged status map across a rest
   }
 });
 
+test("a repeatable quest's status map persists across save/restart without adding save fields", async () => {
+  const quest: NpcQuestDefinition = {
+    id: "basket",
+    title: "Basket",
+    need: { item: "turnip", count: 1 },
+    reward: { items: { carrot: 1 } },
+    repeatable: true,
+  };
+  const world = questWorld([simpleQuestNpc("guide", "Guide", [quest])]);
+  const clock = makeClock();
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-quests-repeat-persist-"));
+  try {
+    let runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const player = runtime.state.players[PLAYER_A]!;
+      await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+      clock.advance(250);
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock);
+      player.inventory = { turnip: 1 };
+      clock.advance(250);
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock);
+      assert.equal(player.quests!.guide!.basket, "done");
+      clock.advance(250);
+      const reactivated = successResultOf(
+        await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock),
+      ) as Record<string, unknown>;
+      assert.deepEqual(reactivated.quest, { npcId: "guide", questId: "basket", status: "accepted" });
+      assert.equal(player.quests!.guide!.basket, "active");
+      await runtime.flush();
+
+      // The save carries only the existing status map: no repeatable marker,
+      // completion counter or any other new player field.
+      const saved = JSON.parse(await readFile(runtime.storePath, "utf8")) as {
+        players: Record<string, Record<string, unknown>>;
+      };
+      assert.equal(validateWorldSave(saved), true);
+      const savedPlayer = saved.players[PLAYER_A]!;
+      assert.deepEqual(plain(savedPlayer.quests), { guide: { basket: "active" } });
+      assert.equal("repeatable" in savedPlayer, false);
+      assert.equal(JSON.stringify(savedPlayer).includes("repeatable"), false);
+      assert.deepEqual(
+        Object.keys(savedPlayer).filter((key) => /repeat|completion|counter/i.test(key)),
+        [],
+      );
+    } finally {
+      await runtime.dispose();
+    }
+
+    // First restart: the re-accepted status and the repeatable tracker marker
+    // survive, and completing again writes only `done` to the same map.
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      assert.equal(validateWorldSave(runtime.state), true);
+      assert.deepEqual(plain(runtime.state.players[PLAYER_A]!.quests), { guide: { basket: "active" } });
+      const a = new MockTransport();
+      await join(runtime, "sA-2", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.tick(100);
+      assert.deepEqual(
+        a.latestInterest().self.quests?.map((row) => [row.questId, row.status, row.repeatable]),
+        [["basket", "active", true]],
+      );
+      const player = runtime.state.players[PLAYER_A]!;
+      await talkAs(runtime, "sA-2", PLAYER_A, "guide", clock);
+      clock.advance(250);
+      player.inventory.turnip = 1;
+      assert.equal(
+        (await talkChoiceAs(runtime, "sA-2", PLAYER_A, "guide", "complete-0", clock)).ok,
+        true,
+      );
+      assert.equal(player.quests!.guide!.basket, "done");
+      await runtime.flush();
+      const saved = JSON.parse(await readFile(runtime.storePath, "utf8")) as {
+        players: Record<string, Record<string, unknown>>;
+      };
+      assert.deepEqual(plain(saved.players[PLAYER_A]!.quests), { guide: { basket: "done" } });
+      assert.equal(JSON.stringify(saved.players[PLAYER_A]).includes("repeatable"), false);
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Second restart: the persisted `done` status can still be re-accepted.
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      assert.equal(validateWorldSave(runtime.state), true);
+      assert.deepEqual(plain(runtime.state.players[PLAYER_A]!.quests), { guide: { basket: "done" } });
+      const a = new MockTransport();
+      await join(runtime, "sA-3", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.tick(100);
+      assert.deepEqual(
+        a.latestInterest().self.quests?.map((row) => [row.questId, row.status, row.repeatable]),
+        [["basket", "done", true]],
+      );
+      await talkAs(runtime, "sA-3", PLAYER_A, "guide", clock);
+      clock.advance(250);
+      const reactivated = successResultOf(
+        await talkChoiceAs(runtime, "sA-3", PLAYER_A, "guide", "accept-0", clock),
+      ) as Record<string, unknown>;
+      assert.deepEqual(reactivated.quest, { npcId: "guide", questId: "basket", status: "accepted" });
+      assert.equal(runtime.state.players[PLAYER_A]!.quests!.guide!.basket, "active");
+    } finally {
+      await runtime.dispose();
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 test("soft exports and imports neither carry nor clear quest progress", async () => {
   const world = questWorld();
   const source = await makeRuntime("export-source", world);
@@ -1263,12 +1408,13 @@ test("soft exports and imports neither carry nor clear quest progress", async ()
   }
 });
 
-test("multi-item quest needs stay host-local: saves, exports/imports, manifests and /worlds are unchanged", async () => {
+test("multi-item repeatable quest needs stay host-local: saves, exports/imports, manifests and /worlds are unchanged", async () => {
   const multi: NpcQuestDefinition = {
     id: "basket",
     title: "Basket",
     need: { items: { carrot: 2, turnip: 1 } },
     reward: { items: { tomato: 1 } },
+    repeatable: true,
   };
   const multiWorld = questWorld([simpleQuestNpc("guide", "Guide", [multi])]);
   const withoutQuestsWorld = questWorld([guideNpc({ dialogueTree: PLAIN_TREE, quests: undefined })]);
@@ -1281,7 +1427,7 @@ test("multi-item quest needs stay host-local: saves, exports/imports, manifests 
   assert.deepEqual(withMultiManifest.gameplay, withoutQuestsManifest.gameplay);
   assert.deepEqual({ ...withMultiManifest, signature: "" }, { ...withoutQuestsManifest, signature: "" });
   const manifestJson = JSON.stringify(withMultiManifest);
-  for (const marker of ["basket", "carrot", "turnip", '"quests"', '"need"']) {
+  for (const marker of ["basket", "carrot", "turnip", '"quests"', '"need"', '"repeatable"']) {
     assert.equal(manifestJson.includes(marker), false, `the signed manifest never carries ${marker}`);
   }
 
@@ -1304,17 +1450,19 @@ test("multi-item quest needs stay host-local: saves, exports/imports, manifests 
     assert.equal("need" in saved.players[PLAYER_A]!, false);
     assert.equal("needs" in saved.players[PLAYER_A]!, false);
     assert.equal("questNeeds" in saved.players[PLAYER_A]!, false);
+    assert.equal("repeatable" in saved.players[PLAYER_A]!, false);
+    assert.equal(JSON.stringify(saved.players[PLAYER_A]).includes("repeatable"), false);
 
     // Soft exports carry inventory but never the need or quest progress.
     const envelope = source.runtime.createPlayerExport(PLAYER_A);
     const keys = envelope.payload.entries.map((entry) => entry.key).sort();
     assert.deepEqual(keys, ["displayName", "inventory.carrot", "inventory.turnip"]);
     const exportJson = JSON.stringify(envelope);
-    for (const marker of ["basket", '"quests"', '"need"', '"items"']) {
+    for (const marker of ["basket", '"quests"', '"need"', '"items"', "repeatable"]) {
       assert.equal(exportJson.includes(marker), false, `the export payload never mentions ${marker}`);
     }
     const soft = softStateOf(source.runtime.state.players[PLAYER_A]!);
-    assert.equal(Object.keys(soft).some((key) => /quest|need/i.test(key)), false);
+    assert.equal(Object.keys(soft).some((key) => /quest|need|repeat/i.test(key)), false);
 
     // Importing into a player with this multi quest done leaves the status map
     // alone while still merging the soft inventory.
@@ -1358,7 +1506,7 @@ test("multi-item quest needs stay host-local: saves, exports/imports, manifests 
     const response = await fetch(`http://127.0.0.1:${port}/worlds`);
     assert.equal(response.status, 200);
     const body = await response.text();
-    for (const marker of ["basket", '"quests"', '"need"', '"items"']) {
+    for (const marker of ["basket", '"quests"', '"need"', '"items"', "repeatable"]) {
       assert.equal(body.includes(marker), false, `/worlds exposes no ${marker}`);
     }
   } finally {
@@ -1526,6 +1674,248 @@ test("accepting a quest is idempotent and never resets active or done progress",
       a.events("quest").map((event) => event.data.status),
       ["accepted", "completed"],
     );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("accept of a done repeatable quest re-activates it, while an active repeatable accept stays idempotent", async () => {
+  const repeatable: NpcQuestDefinition = { ...TURNIP_QUEST, repeatable: true };
+  const { runtime, dataDir, clock } = await makeRuntime(
+    "repeatable-reaccept",
+    questWorld([guideNpc({ quests: [repeatable] })]),
+  );
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+
+    await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+    clock.advance(250);
+    const accepted = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(accepted.quest, { npcId: "guide", questId: "turnip-run", status: "accepted" });
+    assert.equal(accepted.nodeId, "accepted");
+    assert.equal(player.quests!.guide!["turnip-run"], "active");
+
+    // Accepting while active stays an idempotent no-op that still advances to `accepted`.
+    clock.advance(250);
+    await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+    clock.advance(250);
+    const activeAgain = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept", clock),
+    ) as Record<string, unknown>;
+    assert.equal("quest" in activeAgain, false);
+    assert.equal(activeAgain.nodeId, "accepted");
+    assert.equal(player.quests!.guide!["turnip-run"], "active");
+    assert.equal(a.countEvents("quest"), 1);
+
+    // Complete the first cycle.
+    player.inventory.turnip = 2;
+    clock.advance(250);
+    await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+    clock.advance(250);
+    const completed = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "turnin", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(completed.quest, { npcId: "guide", questId: "turnip-run", status: "completed" });
+    assert.equal(player.quests!.guide!["turnip-run"], "done");
+    assert.deepEqual(player.inventory, { carrot: 1, tomato: 2 });
+    assert.equal(player.energy, 7);
+    assert.equal(a.countEvents("quest"), 2);
+
+    // Re-accepting the done repeatable quest moves it back to active and
+    // advances the greeting node like a fresh accept, emitting `quest: accepted`.
+    clock.advance(250);
+    await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+    clock.advance(250);
+    const at = clock.seconds();
+    const reactivated = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept", clock),
+    ) as Record<string, unknown>;
+    assert.equal(reactivated.nodeId, "accepted");
+    assert.equal(reactivated.line, ACCEPTED_TEXT);
+    assert.deepEqual(reactivated.quest, { npcId: "guide", questId: "turnip-run", status: "accepted" });
+    assert.equal(player.quests!.guide!["turnip-run"], "active");
+    assert.equal(a.countEvents("quest"), 3);
+    assert.deepEqual(a.events().slice(-3).map((event) => event.type), ["npc:talk", "quest", "player:action"]);
+    assert.deepEqual(a.events("quest").at(-1), {
+      type: "quest",
+      data: {
+        from: PLAYER_A,
+        name: "Ada",
+        npcId: "guide",
+        questId: "turnip-run",
+        title: "Turnip Run",
+        status: "accepted",
+        at,
+      },
+    });
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("a failed repeatable re-accept or hand-in leaves state and cooldown untouched, and hand-in without re-accept stays refused", async () => {
+  const quest: NpcQuestDefinition = {
+    id: "basket",
+    title: "Basket",
+    need: { item: "turnip", count: 2 },
+    reward: { items: { carrot: 1 } },
+    repeatable: true,
+  };
+  const { runtime, dataDir, clock } = await makeRuntime(
+    "repeatable-cooldown",
+    questWorld([simpleQuestNpc("guide", "Guide", [quest])]),
+  );
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    const snapshot = () =>
+      plain({
+        inventory: player.inventory,
+        energy: player.energy,
+        quests: player.quests,
+        tools: player.tools,
+      });
+
+    await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+    clock.advance(250);
+    assert.equal((await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock)).ok, true);
+    player.inventory = { turnip: 2 };
+    clock.advance(250);
+    const completed = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(completed.quest, { npcId: "guide", questId: "basket", status: "completed" });
+    assert.equal(player.quests!.guide!.basket, "done");
+    assert.deepEqual(player.inventory, { carrot: 1 });
+    assert.equal(a.countEvents("quest"), 2);
+    assert.equal(a.countEvents("npc:talk"), 3);
+
+    // The done check runs before the cooldown: an immediate hand-in without a
+    // re-accept is refused as already complete and mutates nothing.
+    const doneSnapshot = snapshot();
+    assert.deepEqual(
+      failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock)),
+      QUEST_ALREADY_DONE,
+    );
+    assert.deepEqual(snapshot(), doneSnapshot);
+    assert.equal(a.countEvents("quest"), 2);
+    assert.equal(a.countEvents("npc:talk"), 3);
+
+    // The re-accept is eligible (done + repeatable), then the cooldown check
+    // runs: pressing immediately is rate-limited without mutating state, the
+    // hub node or the cooldown.
+    assert.deepEqual(
+      failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock)),
+      RATE_LIMITED,
+    );
+    assert.deepEqual(snapshot(), doneSnapshot);
+    assert.equal(player.quests!.guide!.basket, "done");
+    assert.equal(a.countEvents("quest"), 2);
+    assert.equal(a.countEvents("npc:talk"), 3);
+
+    clock.advance(249);
+    assert.deepEqual(
+      failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock)),
+      RATE_LIMITED,
+    );
+    clock.advance(1);
+    const at = clock.seconds();
+    const reactivated = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock),
+    ) as Record<string, unknown>;
+    assert.equal(reactivated.nodeId, "hub");
+    assert.equal(reactivated.at, at);
+    assert.deepEqual(reactivated.quest, { npcId: "guide", questId: "basket", status: "accepted" });
+    assert.equal(player.quests!.guide!.basket, "active");
+    assert.equal(a.countEvents("quest"), 3);
+    assert.equal(a.countEvents("npc:talk"), 4);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("a repeatable multi-objective quest completes twice with fresh rewards, clamped energy and deduped tools", async () => {
+  const multi: NpcQuestDefinition = {
+    id: "basket",
+    title: "Basket",
+    need: { items: { carrot: 2, turnip: 1 } },
+    reward: { items: { tomato: 1 }, energy: 3, tools: ["hoe"] },
+    repeatable: true,
+  };
+  const world = questWorld([simpleQuestNpc("guide", "Guide", [multi])], {
+    tools: [{ id: "hoe", name: "Hoe", effect: "harvestBonus", value: 2 }],
+    toolMode: "equip",
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("repeatable-multi-cycle", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+
+    await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+    clock.advance(250);
+    assert.equal((await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock)).ok, true);
+    assert.equal(player.quests!.guide!.basket, "active");
+
+    // First cycle: both required stacks are consumed, then items, clamped
+    // energy and the tool are granted.
+    player.inventory = { carrot: 2, turnip: 1 };
+    player.energy = 9;
+    clock.advance(250);
+    const firstDone = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(firstDone.quest, { npcId: "guide", questId: "basket", status: "completed" });
+    assert.deepEqual(player.inventory, { tomato: 1 }, "every required stack is consumed");
+    assert.equal(player.energy, 10, "energy reward clamps at the configured max");
+    assert.deepEqual(player.tools, ["hoe"]);
+    assert.equal(player.equippedTool, "hoe");
+    assert.equal(player.quests!.guide!.basket, "done");
+
+    // A hand-in without re-accept stays refused; the hub node remains active.
+    assert.deepEqual(
+      failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock)),
+      QUEST_ALREADY_DONE,
+    );
+
+    // Re-accept, then complete a second time: the same need is consumed again
+    // and every reward is granted again except the already-owned tool.
+    clock.advance(250);
+    const secondAccept = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(secondAccept.quest, { npcId: "guide", questId: "basket", status: "accepted" });
+    assert.equal(player.quests!.guide!.basket, "active");
+    player.inventory = { carrot: 2, turnip: 1, tomato: 1 };
+    player.energy = 9;
+    clock.advance(250);
+    const secondDone = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(secondDone.quest, { npcId: "guide", questId: "basket", status: "completed" });
+    assert.deepEqual(player.inventory, { tomato: 2 }, "the second cycle consumes all stacks again");
+    assert.equal(player.energy, 10, "energy reward clamps again");
+    assert.deepEqual(player.tools, ["hoe"], "the tool reward is deduped");
+    assert.equal(player.equippedTool, "hoe");
+    assert.equal(player.quests!.guide!.basket, "done");
+    assert.deepEqual(
+      a.events("quest").map((event) => [event.data.questId, event.data.status]),
+      [
+        ["basket", "accepted"],
+        ["basket", "completed"],
+        ["basket", "accepted"],
+        ["basket", "completed"],
+      ],
+    );
+    assert.equal(a.countEvents("quest"), 4);
   } finally {
     await runtime.dispose();
     await rm(dataDir, { recursive: true, force: true });
@@ -2135,6 +2525,127 @@ test("interest rows keep the legacy single-stack shape and expose ordered items 
   }
 });
 
+test("interest rows add repeatable: true only for repeatable quests in both row shapes and both statuses", async () => {
+  const first = simpleQuestNpc("first", "First", [
+    {
+      id: "single-rep",
+      title: "Single Repeatable",
+      need: { item: "turnip", count: 2 },
+      reward: { items: { tomato: 1 } },
+      repeatable: true,
+    },
+    {
+      id: "multi-plain",
+      title: "Multi Plain",
+      need: { items: { carrot: 2, turnip: 1 } },
+      reward: { energy: 2 },
+    },
+  ]);
+  const second = simpleQuestNpc("second", "Second", [
+    {
+      id: "single-plain",
+      title: "Single Plain",
+      need: { item: "turnip", count: 2 },
+      reward: { items: { tomato: 1 } },
+    },
+    {
+      id: "multi-rep",
+      title: "Multi Repeatable",
+      need: { items: { carrot: 2, turnip: 1 } },
+      reward: { items: { carrot: 1 } },
+      repeatable: true,
+    },
+  ]);
+  const { runtime, dataDir, clock } = await makeRuntime("repeatable-views", questWorld([first, second]));
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    player.inventory = { turnip: 5, carrot: 1 };
+    setStoredQuestStatus(player, "first", "single-rep", "active");
+    setStoredQuestStatus(player, "first", "multi-plain", "done");
+    setStoredQuestStatus(player, "second", "single-plain", "active");
+    setStoredQuestStatus(player, "second", "multi-rep", "done");
+    runtime.tick(100);
+
+    const legacyKeys = ["npcId", "npcName", "questId", "title", "item", "count", "have", "status", "reward"];
+    const multiKeys = ["npcId", "npcName", "questId", "title", "items", "status", "reward"];
+    const rows = a.latestInterest().self.quests!;
+    assert.deepEqual(rows, [
+      {
+        npcId: "first",
+        npcName: "First",
+        questId: "single-rep",
+        title: "Single Repeatable",
+        item: "turnip",
+        count: 2,
+        have: 2,
+        status: "active",
+        reward: { items: { tomato: 1 }, energy: null },
+        repeatable: true,
+      },
+      {
+        npcId: "first",
+        npcName: "First",
+        questId: "multi-plain",
+        title: "Multi Plain",
+        items: [
+          { item: "carrot", count: 2, have: 1 },
+          { item: "turnip", count: 1, have: 1 },
+        ],
+        status: "done",
+        reward: { items: {}, energy: 2 },
+      },
+      {
+        npcId: "second",
+        npcName: "Second",
+        questId: "single-plain",
+        title: "Single Plain",
+        item: "turnip",
+        count: 2,
+        have: 2,
+        status: "active",
+        reward: { items: { tomato: 1 }, energy: null },
+      },
+      {
+        npcId: "second",
+        npcName: "Second",
+        questId: "multi-rep",
+        title: "Multi Repeatable",
+        items: [
+          { item: "carrot", count: 2, have: 1 },
+          { item: "turnip", count: 1, have: 1 },
+        ],
+        status: "done",
+        reward: { items: { carrot: 1 }, energy: null },
+        repeatable: true,
+      },
+    ]);
+    assert.deepEqual(Object.keys(rows[0]!), [...legacyKeys, "repeatable"], "single repeatable row keys");
+    assert.deepEqual(Object.keys(rows[1]!), multiKeys, "multi non-repeatable row keys stay unchanged");
+    assert.deepEqual(Object.keys(rows[2]!), legacyKeys, "single non-repeatable row keys stay unchanged");
+    assert.deepEqual(Object.keys(rows[3]!), [...multiKeys, "repeatable"], "multi repeatable row keys");
+    assert.equal("repeatable" in rows[1]!, false, "non-repeatable multi row omits the marker");
+    assert.equal("repeatable" in rows[2]!, false, "non-repeatable single row omits the marker");
+
+    // The marker follows the configured quest, not the status: a done single
+    // and an active multi repeatable still carry it.
+    player.quests!.first!["single-rep"] = "done";
+    player.quests!.second!["multi-rep"] = "active";
+    runtime.tick(100);
+    const flipped = a.latestInterest().self.quests!;
+    assert.equal(flipped[0]!.status, "done");
+    assert.equal(flipped[0]!.repeatable, true);
+    assert.equal(flipped[3]!.status, "active");
+    assert.equal(flipped[3]!.repeatable, true);
+    assert.equal("repeatable" in flipped[1]!, false);
+    assert.equal("repeatable" in flipped[2]!, false);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 test("quest state, inventory and trackers are independent per player", async () => {
   const { runtime, dataDir, clock } = await makeRuntime("independent", questWorld());
   try {
@@ -2293,7 +2804,7 @@ test("quests never change the signed manifest or its gameplay descriptor", () =>
   assert.equal(json.includes("QUEST_MARKER"), false);
 });
 
-test("CLI and example demo configs define Bram's turnip quest in both worlds, and the tree and quest open and complete", async () => {
+test("CLI and example demo configs define Bram's repeatable turnip quest in both worlds, and the tree and quest open and complete twice", async () => {
   const raw = JSON.parse(await readFile(new URL("../examples/local.json", import.meta.url), "utf8")) as {
     worlds?: WorldDefinition[];
   };
@@ -2329,6 +2840,7 @@ test("CLI and example demo configs define Bram's turnip quest in both worlds, an
     title: "Bram's Turnip Errand",
     need: { items: [{ item: "turnip", count: 1 }] },
     reward: { items: { carrot: 2 }, energy: null, tools: ["hoe"] },
+    repeatable: true,
   };
 
   for (const [label, worlds] of [
@@ -2343,6 +2855,7 @@ test("CLI and example demo configs define Bram's turnip quest in both worlds, an
         `${label}/${world.worldId}: Bram's raw need stays the legacy { item, count } form`,
       );
       assert.deepEqual(Object.keys(rawBram!.quests![0]!.need), ["item", "count"]);
+      assert.equal(rawBram?.quests?.[0]?.repeatable, true, `${label}/${world.worldId}: Bram's errand is repeatable`);
     }
     const resolved = resolveQuestHost(worlds);
     assert.deepEqual(resolved.worlds.map((world) => world.worldId), ["plaza", "garden"], label);
@@ -2459,6 +2972,41 @@ test("CLI and example demo configs define Bram's turnip quest in both worlds, an
           assert.deepEqual(player.inventory, { carrot: 2 });
           assert.equal(player.quests!.bram!["turnip-errand"], "done");
 
+          // The demo errand is repeatable: after completion a fresh accept
+          // re-activates it, and a second hand-in grants the same rewards again.
+          player.inventory = { carrot: 2, turnip: 1 };
+          clock.advance(250);
+          await talkAs(runtime, "sA", PLAYER_A, "bram", clock);
+          clock.advance(250);
+          const errandAgain = successResultOf(
+            await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "offer", clock),
+          ) as Record<string, unknown>;
+          assert.equal(errandAgain.nodeId, "errand");
+          clock.advance(250);
+          const reaccepted = successResultOf(
+            await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "accept", clock),
+          ) as Record<string, unknown>;
+          assert.equal(reaccepted.nodeId, "accepted");
+          assert.deepEqual(reaccepted.quest, { npcId: "bram", questId: "turnip-errand", status: "accepted" });
+          assert.equal(player.quests!.bram!["turnip-errand"], "active");
+          assert.deepEqual(player.inventory, { carrot: 2, turnip: 1 });
+
+          clock.advance(250);
+          await talkAs(runtime, "sA", PLAYER_A, "bram", clock);
+          clock.advance(250);
+          const completedAgain = successResultOf(
+            await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "handin", clock),
+          ) as Record<string, unknown>;
+          assert.equal(completedAgain.nodeId, "thanks");
+          assert.deepEqual(completedAgain.quest, { npcId: "bram", questId: "turnip-errand", status: "completed" });
+          assert.equal(player.quests!.bram!["turnip-errand"], "done");
+          assert.deepEqual(
+            player.inventory,
+            { carrot: 4 },
+            `${label}/${world.worldId}: two carrots per completion, the second turnip consumed`,
+          );
+          assert.deepEqual(player.tools, ["hoe"], `${label}/${world.worldId}: the Hoe is granted once`);
+
           runtime.tick(100);
           assert.deepEqual(
             a.latestInterest().self.quests,
@@ -2473,9 +3021,10 @@ test("CLI and example demo configs define Bram's turnip quest in both worlds, an
                 have: 0,
                 status: "done",
                 reward: { items: { carrot: 2 }, energy: null },
+                repeatable: true,
               },
             ],
-            `${label}/${world.worldId}: completed quest appears in the legacy single-stack tracker row`,
+            `${label}/${world.worldId}: completed repeatable quest appears in the legacy single-stack tracker row`,
           );
         } finally {
           await runtime.dispose();

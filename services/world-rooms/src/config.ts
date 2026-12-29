@@ -606,6 +606,11 @@ export interface NpcQuestDefinition {
    * dependency graph across the whole world must be acyclic.
    */
   requires?: NpcQuestRequirementDefinition;
+  /**
+   * Whether a completed quest can be accepted again to repeat the errand.
+   * Defaults to false; non-repeatable quests keep their one-time behavior.
+   */
+  repeatable?: boolean;
 }
 
 /** One normalized required stack of an NPC quest. */
@@ -645,6 +650,8 @@ export interface ResolvedNpcQuest {
   title: string;
   need: ResolvedNpcQuestNeed;
   reward: ResolvedNpcQuestReward;
+  /** Whether a `done` status may be re-accepted to repeat the quest. */
+  repeatable: boolean;
   /** Present only when the input quest configured `requires`. */
   requires?: ResolvedNpcQuestRequirement;
 }
@@ -2565,11 +2572,11 @@ function resolveNpcDialogueTree(id: string, raw: unknown): ResolvedNpcDialogueTr
 
 /**
  * Validate and normalize one NPC's optional quests. Only `id`/`title`/`need`/
- * `reward` are copied, so unknown fields never reach the runtime. Energy
- * rewards are accepted only when the world's Garden enables energy and tool
- * rewards only when the world configures tools (`toolIds`). All failures start
- * with `world-host: npc "<id>" quests ...` so an operator can find both the
- * actor and the feature.
+ * `reward`/`requires`/`repeatable` are copied, so unknown fields never reach
+ * the runtime. Energy rewards are accepted only when the world's Garden enables
+ * energy and tool rewards only when the world configures tools (`toolIds`). All
+ * failures start with `world-host: npc "<id>" quests ...` so an operator can
+ * find both the actor and the feature.
  */
 function resolveNpcQuests(
   id: string,
@@ -2773,6 +2780,13 @@ function resolveNpcQuests(
       };
       requires = { npcId: requireField("npcId"), questId: requireField("questId") };
     }
+    let repeatable = false;
+    if (rawQuest.repeatable !== undefined) {
+      if (typeof rawQuest.repeatable !== "boolean") {
+        throw new Error(`world-host: ${label}.repeatable must be a boolean`);
+      }
+      repeatable = rawQuest.repeatable;
+    }
     return {
       id: questId,
       title,
@@ -2782,6 +2796,7 @@ function resolveNpcQuests(
         energy: rewardEnergy,
         ...(rewardTools === undefined ? {} : { tools: rewardTools }),
       },
+      repeatable,
       ...(requires === undefined ? {} : { requires }),
     };
   });

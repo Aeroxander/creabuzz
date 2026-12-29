@@ -411,6 +411,39 @@ function crossNpcChainWorld(withRequires = true): WorldDefinition {
   ]);
 }
 
+/** One NPC with two repeatable quests: `second` requires `first` on the same NPC. */
+function repeatableChainWorld(): WorldDefinition {
+  const quests: NpcQuestDefinition[] = [
+    {
+      id: "first",
+      title: "First Errand",
+      need: { item: "turnip", count: 1 },
+      reward: { items: { carrot: 1 } },
+      repeatable: true,
+    },
+    {
+      id: "second",
+      title: "Second Errand",
+      need: { item: "carrot", count: 1 },
+      reward: { items: { tomato: 2 } },
+      requires: { npcId: "guide", questId: "first" },
+      repeatable: true,
+    },
+  ];
+  return gardenWorld([
+    {
+      id: "guide",
+      name: "Guide",
+      kind: "guide",
+      route: [{ ...GUIDE_POSE }],
+      speed: 1.5,
+      loop: true,
+      dialogueTree: treeFor(["first", "second"], ["first", "second"]),
+      quests,
+    },
+  ]);
+}
+
 // ---------------------------------------------------------------------------
 // Configuration and validation
 // ---------------------------------------------------------------------------
@@ -432,25 +465,35 @@ test("npc quest prerequisites resolve same-NPC and cross-NPC references and are 
       title: "Quest first",
       need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 1 }, energy: null },
+      repeatable: false,
     },
     {
       id: "second",
       title: "Quest second",
       need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 1 }, energy: null },
+      repeatable: false,
       requires: { npcId: "guide", questId: "first" },
     },
   ]);
   // A quest without `requires` keeps its exact pre-requires shape.
   assert.equal(Object.hasOwn(resolvedGuide.quests![0]!, "requires"), false);
-  assert.deepEqual(Object.keys(resolvedGuide.quests![0]!), ["id", "title", "need", "reward"]);
-  assert.deepEqual(Object.keys(resolvedGuide.quests![1]!), ["id", "title", "need", "reward", "requires"]);
+  assert.deepEqual(Object.keys(resolvedGuide.quests![0]!), ["id", "title", "need", "reward", "repeatable"]);
+  assert.deepEqual(Object.keys(resolvedGuide.quests![1]!), [
+    "id",
+    "title",
+    "need",
+    "reward",
+    "repeatable",
+    "requires",
+  ]);
   assert.deepEqual(resolvedElder.quests, [
     {
       id: "return",
       title: "Quest return",
       need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 1 }, energy: null },
+      repeatable: false,
       requires: { npcId: "guide", questId: "second" },
     },
   ]);
@@ -471,7 +514,7 @@ test("prerequisite ids are trimmed, unknown fields dropped and capped at 32 char
   const dependent = resolved.worlds[0]!.npcs[0]!.quests![1]!;
   assert.deepEqual(dependent.requires, { npcId: "guide", questId: "target" });
   assert.deepEqual(Object.keys(dependent.requires!), ["npcId", "questId"]);
-  assert.deepEqual(Object.keys(dependent), ["id", "title", "need", "reward", "requires"]);
+  assert.deepEqual(Object.keys(dependent), ["id", "title", "need", "reward", "repeatable", "requires"]);
   assert.equal("icon" in dependent, false);
   assert.equal("note" in dependent.requires!, false);
 
@@ -844,6 +887,128 @@ test("accept of an already-active or done quest stays idempotent with odd prereq
         ["fetch", "completed"],
         ["return", "accepted"],
         ["return", "completed"],
+      ],
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("a done repeatable dependent quest re-runs its prerequisite gate on re-accept, locking while the prerequisite is active", async () => {
+  const { runtime, dataDir, clock } = await makeRuntime("repeatable-chain", repeatableChainWorld());
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    standAt(runtime, PLAYER_A, GUIDE_POSE);
+
+    // First accept of the dependent quest is locked while `first` is missing.
+    await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+    clock.advance(250);
+    assert.deepEqual(failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "a1", clock)), QUEST_LOCKED);
+    assert.equal(Object.hasOwn(player, "quests"), false);
+    assert.equal(a.countEvents("quest"), 0);
+    assert.equal(a.countEvents("npc:talk"), 1);
+
+    // Same timestamp: the locked reply consumed neither the cooldown nor the
+    // hub node, so the independent repeatable prerequisite can be accepted.
+    assert.equal((await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "a0", clock)).ok, true);
+    assert.deepEqual(plain(player.quests), { guide: { first: "active" } });
+
+    // An active (not done) prerequisite still locks the first accept.
+    clock.advance(250);
+    const beforeActiveLock = plain(player);
+    assert.deepEqual(failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "a1", clock)), QUEST_LOCKED);
+    assert.deepEqual(plain(player), beforeActiveLock, "an active prerequisite locks without mutation");
+    assert.equal(a.countEvents("quest"), 1);
+    assert.equal(a.countEvents("npc:talk"), 2);
+
+    // Completing `first` unlocks the dependent quest.
+    player.inventory.turnip = 1;
+    clock.advance(250);
+    const firstDone = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "c0", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(firstDone.quest, { npcId: "guide", questId: "first", status: "completed" });
+    assert.deepEqual(player.inventory, { carrot: 1 });
+    clock.advance(250);
+    const secondAccepted = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "a1", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(secondAccepted.quest, { npcId: "guide", questId: "second", status: "accepted" });
+    assert.deepEqual(plain(player.quests), { guide: { first: "done", second: "active" } });
+
+    // Completing `second` marks it done; it can be re-accepted while its
+    // prerequisite is done.
+    clock.advance(250);
+    await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "c1", clock);
+    assert.deepEqual(plain(player.quests), { guide: { first: "done", second: "done" } });
+    assert.deepEqual(player.inventory, { tomato: 2 });
+    await talkAndChoose(runtime, "sA", PLAYER_A, "guide", "a1", clock);
+    assert.deepEqual(plain(player.quests), { guide: { first: "done", second: "active" } });
+    assert.equal(a.countEvents("quest"), 5);
+
+    // Complete `second` again, then re-accept the repeatable prerequisite so
+    // it is active while `second` is done.
+    player.inventory.carrot = 1;
+    await talkAndChoose(runtime, "sA", PLAYER_A, "guide", "c1", clock);
+    assert.equal(player.quests!.guide!.second, "done");
+    await talkAndChoose(runtime, "sA", PLAYER_A, "guide", "a0", clock);
+    assert.deepEqual(plain(player.quests), { guide: { first: "active", second: "done" } });
+    assert.equal(a.countEvents("quest"), 7);
+
+    // Re-accepting the done dependent quest re-runs the gate: with `first`
+    // active it is locked and mutates nothing. The failed re-accept stamped no
+    // cooldown and left the hub node active.
+    clock.advance(250);
+    await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+    clock.advance(250);
+    const beforeReacceptLock = plain(player);
+    const questsBefore = a.countEvents("quest");
+    const talksBefore = a.countEvents("npc:talk");
+    assert.deepEqual(failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "a1", clock)), QUEST_LOCKED);
+    assert.deepEqual(plain(player), beforeReacceptLock, "a locked re-accept mutates nothing");
+    assert.equal(a.countEvents("quest"), questsBefore);
+    assert.equal(a.countEvents("npc:talk"), talksBefore);
+
+    // Completion is unaffected by the active prerequisite: `first` can still
+    // be finished at the same timestamp (the failed re-accept stamped no
+    // cooldown), and the next re-accept is now unlocked.
+    player.inventory = { tomato: 4, turnip: 1 };
+    const completed = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "c0", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(completed.quest, { npcId: "guide", questId: "first", status: "completed" });
+    clock.advance(250);
+    const reaccepted = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "a1", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(reaccepted.quest, { npcId: "guide", questId: "second", status: "accepted" });
+    assert.deepEqual(plain(player.quests), { guide: { first: "done", second: "active" } });
+
+    // Re-accept the prerequisite while `second` is active: an already-active
+    // quest is not re-gated, and completing `second` still succeeds while its
+    // prerequisite is active.
+    await talkAndChoose(runtime, "sA", PLAYER_A, "guide", "a0", clock);
+    assert.deepEqual(plain(player.quests), { guide: { first: "active", second: "active" } });
+    await talkAndChoose(runtime, "sA", PLAYER_A, "guide", "c1", clock);
+    assert.deepEqual(plain(player.quests), { guide: { first: "active", second: "done" } });
+    assert.deepEqual(player.inventory, { tomato: 6 });
+    assert.deepEqual(
+      a.events("quest").map((event) => [event.data.questId, event.data.status]),
+      [
+        ["first", "accepted"],
+        ["first", "completed"],
+        ["second", "accepted"],
+        ["second", "completed"],
+        ["second", "accepted"],
+        ["second", "completed"],
+        ["first", "accepted"],
+        ["first", "completed"],
+        ["second", "accepted"],
+        ["first", "accepted"],
+        ["second", "completed"],
       ],
     );
   } finally {

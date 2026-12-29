@@ -401,6 +401,11 @@ interface QuestViewBase {
   title: string;
   status: QuestStatus;
   reward: { items: Record<string, number>; energy: number | null };
+  /**
+   * Present and true only for repeatable quests, so non-repeatable rows keep
+   * their exact prior shape. Read-only tracker data derived from host config.
+   */
+  repeatable?: boolean;
 }
 
 /**
@@ -895,6 +900,7 @@ export class WorldRuntime {
           energy: quest.reward.energy,
           ...(quest.reward.tools === undefined ? {} : { tools: [...quest.reward.tools] }),
         },
+        repeatable: quest.repeatable,
         ...(quest.requires === undefined ? {} : { requires: { ...quest.requires } }),
       })),
       trades: (definition.trades ?? []).map((trade) => ({
@@ -1467,6 +1473,7 @@ export class WorldRuntime {
         const status = getStoredQuestStatus(player, npc.id, quest.id);
         if (status === undefined) continue;
         const reward = { items: { ...quest.reward.items }, energy: quest.reward.energy };
+        const repeatable = quest.repeatable ? { repeatable: true } : {};
         if (quest.need.items.length === 1) {
           // Legacy single-stack rows keep their exact prior shape, including a
           // config that spelled the same one stack with `items`.
@@ -1481,6 +1488,7 @@ export class WorldRuntime {
             have: Math.min(count, player.inventory[item] ?? 0),
             status,
             reward,
+            ...repeatable,
           });
         } else {
           views.push({
@@ -1495,6 +1503,7 @@ export class WorldRuntime {
             })),
             status,
             reward,
+            ...repeatable,
           });
         }
       }
@@ -2216,11 +2225,14 @@ export class WorldRuntime {
         return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
       }
       if (acceptQuestId !== undefined) {
-        // Accept is idempotent: an active or done quest is left exactly as is
-        // and the reply still advances normally without a quest event. Only a
-        // first accept (no stored status) is gated by the prerequisite lock, so
-        // odd prerequisite state never blocks an already-accepted quest.
-        if (getStoredQuestStatus(player, npc.id, quest.id) === undefined) {
+        // Accept is idempotent for active quests and for done non-repeatable
+        // quests: those are left exactly as is and the reply still advances
+        // normally without a quest event. A first accept (no stored status) and
+        // a re-accept of a done repeatable quest both run the prerequisite
+        // gate, so odd prerequisite state never blocks an already-accepted or
+        // already-completed one-time quest.
+        const status = getStoredQuestStatus(player, npc.id, quest.id);
+        if (status === undefined || (status === "done" && quest.repeatable === true)) {
           if (quest.requires !== undefined) {
             // Cross-NPC prerequisites read the same per-player status map. The
             // lock runs with the rest of eligibility, before the talk cooldown,
