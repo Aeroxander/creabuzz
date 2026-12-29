@@ -297,7 +297,10 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    grants/refills reset charges; interest adds `uses`/`usesLeft` only for such tools. Talkable NPCs can
    also offer barter `trades` with optional per-player `stock`: purchases are tracked in host-local
    `StoredPlayer.tradeCounts`, checked host-side (`trade_out_of_stock`) and exposed read-only as `trades[].remaining` for
-   the sold-out HUD (demo Pip sells tools at stock 1 and exchanges turnips for carrots at stock 2). The world lab also exposes live renderer telemetry and a
+   the sold-out HUD (demo Pip sells tools at stock 1 and exchanges turnips for carrots at stock 2). Worlds may also enable
+   optional host-local **coins** (`coins.starting`): balances persist in `StoredPlayer.coins` (excluded from
+   exports/portals, clamped), quests can reward coins, trades can price give/receive sides in coins
+   (`trade_not_enough_coins`), and interest exposes read-only `self.coins` for a Coins HUD; the demo stays coin-free. The world lab also exposes live renderer telemetry and a
    persisted low-power render tier (30 fps cap, dynamic resolution) that defaults on narrow/touch viewports, with a
    documented browser/emulated device budget. NPCs can also replace fixed routes/schedules with deterministic
    **needs-driven utility AI** (`needs` + `activities`, utility = base + need × weight + weatherUtility[currentWeather] +
@@ -307,7 +310,7 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    rests in rain/heat/night and prefers tending to resting when watched). Host-restart persistence with client
    auto-reconnect is browser-verified.
    Next: deeper quests (sequential steps, timed objectives), dynamic
-   replanning/crowd separation and random utility weighting or per-player identity weighting, or a decision-provider seam, deeper tools (currency shops), deeper weather (3D lighting, pests),
+   replanning/crowd separation and random utility weighting or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (3D lighting, pests),
    physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
    clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.

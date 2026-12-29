@@ -259,7 +259,7 @@ interface QuestView {
   /** Present only for repeatable quests (they can be accepted and completed again). */
   repeatable?: boolean;
   status: "active" | "done";
-  reward: { items: Record<string, number>; energy: number | null };
+  reward: { items: Record<string, number>; energy: number | null; coins?: number };
 }
 
 interface DirectoryWorld {
@@ -308,6 +308,8 @@ interface InterestPayload {
     inventory?: Record<string, number>;
     energy?: number;
     energyMax?: number;
+    /** Host-local coin balance; present only when the world configures coins. */
+    coins?: number;
     quests?: QuestView[];
     tools?: ToolView[];
     /** Equip-mode active tool id; null in stack-mode worlds or when none is owned. */
@@ -553,6 +555,7 @@ function seasonHudText(season: SeasonView): string {
 /** Human-readable reward summary for the quest tracker. */
 function questRewardText(quest: QuestView): string {
   const parts = Object.entries(quest.reward.items ?? {}).map(([item, count]) => `${item} ×${count}`);
+  if (typeof quest.reward.coins === "number") parts.push(`${quest.reward.coins} coins`);
   if (typeof quest.reward.energy === "number") parts.push(`+${quest.reward.energy} energy`);
   return parts.length > 0 ? parts.join(", ") : "none";
 }
@@ -727,6 +730,8 @@ export function OneGameWorldLab() {
   const [seed, setSeed] = useState<SeedCrop>("turnip");
   const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
   const [selfEnergy, setSelfEnergy] = useState<{ current: number; max: number } | null>(null);
+  /** Host-local coin balance; null until a coin-configured host sends `self.coins`. */
+  const [selfCoins, setSelfCoins] = useState<number | null>(null);
   const [season, setSeason] = useState<SeasonView | null>(null);
   const [selfQuests, setSelfQuests] = useState<QuestView[]>([]);
   const [environment, setEnvironment] = useState<EnvironmentView | null>(null);
@@ -1124,6 +1129,7 @@ export function OneGameWorldLab() {
       energyMax?: number;
     } | null = null;
     let lastEnergy: { current: number; max: number } | null = null;
+    let lastCoins: number | null = null;
     let lastSeason: SeasonView | null = null;
     let lastQuests: QuestView[] = [];
     let lastEnvironment: EnvironmentView | null = null;
@@ -1144,6 +1150,8 @@ export function OneGameWorldLab() {
     setSelfInventory({});
     setSelfEnergy(null);
     lastEnergy = null;
+    setSelfCoins(null);
+    lastCoins = null;
     setSeason(null);
     lastSeason = null;
     setSelfQuests([]);
@@ -1259,6 +1267,10 @@ export function OneGameWorldLab() {
           : null;
       lastEnergy = energy;
       setSelfEnergy(energy);
+      // Coin balance is host-local and sent only when the world configures coins; older/coin-free hosts omit it.
+      const coins = typeof payload.self.coins === "number" && Number.isFinite(payload.self.coins) ? payload.self.coins : null;
+      lastCoins = coins;
+      setSelfCoins(coins);
       // Season is host-clock state present only when the Garden configures seasons; older hosts omit it.
       const incomingSeason =
         payload.season && typeof payload.season.id === "string" && typeof payload.season.name === "string"
@@ -1737,6 +1749,7 @@ export function OneGameWorldLab() {
         : null,
       serverSelf: lastServerSelf,
       energy: lastEnergy,
+      coins: lastCoins,
       season: lastSeason,
       quests: lastQuests,
       environment: lastEnvironment,
@@ -1938,6 +1951,8 @@ export function OneGameWorldLab() {
       lastTools = [];
       setEquippedTool(null);
       lastEquippedTool = null;
+      setSelfCoins(null);
+      lastCoins = null;
       npcTradesRef.current = {};
       focusTradesRef.current = null;
       focusTradesKeyRef.current = "";
@@ -2766,6 +2781,11 @@ export function OneGameWorldLab() {
                 {activeWorld?.energy
                   ? ` · plant ${activeWorld.energy.plantCost} · water ${activeWorld.energy.waterCost} · harvest ${activeWorld.energy.harvestCost} · +${activeWorld.energy.regenPerSecond}/s`
                   : ""}
+              </p>
+            ) : null}
+            {selfCoins !== null ? (
+              <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-coins">
+                Coins {selfCoins}
               </p>
             ) : null}
             {season ? (

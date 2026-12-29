@@ -218,22 +218,25 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `Hoe (2/2)` in the stack line and equip buttons. The demo worlds define `hoe` (plant −1 energy), `watering-can`
   (water −1 energy) and `sickle` (+1 harvest) without `uses` (unlimited) and stay in the default `stack` mode, where
   Bram's errand grants the Hoe: the first planting costs 3 energy, the next after the hand-in costs 2. There is no
-  currency shop, starting tool or client-computed effect; tools can also be bought through NPC barter trades below.
-- **Trading:** any talkable NPC may configure `trades` (1..8 barter offers `{ id, label, give: { items }, receive: { items?,
-  tools? }, stock? }`; bounded items/counts/labels, receive tools must name configured world tools, at least one receive
-  kind; optional per-player `stock` integer 1..1000, omitted = unlimited; malformed config fails `world-host: npc "<id>"
-  trades ...`). `world:interest.npcs` carries `trades` only for NPCs with trades: `{ id, label }` plus
+  general shop UI, starting tool or client-computed effect; tools can also be bought through NPC barter trades below
+  (including coin-priced trades when a world configures `coins`).
+- **Trading:** any talkable NPC may configure `trades` (1..8 barter offers `{ id, label, give: { items?, coins? }, receive:
+  { items?, tools?, coins? }, stock? }`; bounded items/counts/labels, receive tools must name configured world tools,
+  optional `give.coins`/`receive.coins` integers 1..1e9 only when the world configures `coins`, give requires items and/or
+  coins, receive requires items and/or tools and/or coins; optional per-player `stock` integer 1..1000, omitted =
+  unlimited; malformed config fails `world-host: npc "<id>" trades ...`). `world:interest.npcs` carries `trades` only for NPCs with trades: `{ id, label }` plus
   `remaining: max(0, stock − count)` for stocked trades (computed per observer; absent for unlimited trades). When the
   focused talkable NPC has trades, `/lab/world` shows a **Trades** row (`world-lab-trades`, buttons
   `world-lab-trade-<id>` with the label, a `world-lab-trade-stock-<id>` chip showing `N left`/`Sold out` for stocked
   trades, and sold-out buttons disabled); the debug hook exposes `tradeFocus`. Clicking sends host-local
   `trade { npcId, tradeId }`; the host checks ids, session, NPC, trade, authoritative 2.5 m range, that the player does
-  not already own a receive tool, that a stocked trade is not at its per-player limit, and that the inventory covers
-  every give item — failures mutate nothing (`invalid_trade`, `not_joined`, `unknown_npc`, `unknown_trade`, `too_far`,
-  `trade_already_owned`, `trade_out_of_stock`, `trade_cannot_afford`; stock is checked after ownership and before
-  affordability). Success consumes the give items (deleting zero keys), adds receive items, grants receive tools into
-  `StoredPlayer.tools`, increments the player's count by 1 for stocked trades only, returns `{ npcId, tradeId, label,
-  at }`, broadcasts `world:event` `trade` (chat `<name> traded: <label>`) plus generic `player:action` `trade`, and
+  not already own a receive tool, that a stocked trade is not at its per-player limit, that the inventory covers every
+  give item and that the balance covers `give.coins` — failures mutate nothing (`invalid_trade`, `not_joined`,
+  `unknown_npc`, `unknown_trade`, `too_far`, `trade_already_owned`, `trade_out_of_stock`, `trade_cannot_afford`,
+  `trade_not_enough_coins` "You don't have enough coins."; stock after ownership, item affordability before coin
+  affordability). Success consumes the give items (deleting zero keys), subtracts `give.coins`, adds receive items,
+  grants receive tools into `StoredPlayer.tools`, adds `receive.coins` (clamped at 1e9), increments the player's count
+  by 1 for stocked trades only, returns `{ npcId, tradeId, label, at }`, broadcasts `world:event` `trade` (chat `<name> traded: <label>`) plus generic `player:action` `trade`, and
   leaves dialogue nodes/cursors, talk cooldown, energy, claims and quests untouched. There is no mute gate or extra
   cooldown; unlimited item trades repeat while affordable, stocked trades succeed at most `stock` times per player
   (separate per player), and tool trades are refused once owned. Completed counts live in the per-player host-local
@@ -244,6 +247,25 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   turnip, stock 2) — while the Watering Can costs 2 carrots; because Bram's errand rewards 2 carrots + the Hoe, the demo
   loop is farm a turnip → hand it to Bram or exchange turnips for carrots with Pip (up to 2) → buy the Watering Can →
   farm faster → buy the Sickle.
+- **Coins (optional currency):** a world may configure `coins: { starting?: integer 0..1000000000 }` (default 0; non-object
+  or invalid fails `world-host: world "<worldId>" coins ...`); omitted means coin-free (the demo worlds are coin-free).
+  Quest `reward.coins` (integer 1..1e9) and trade `give.coins`/`receive.coins` (1..1e9) are accepted only when the world
+  configures `coins`; wrong bounds/coin-free violations fail `world-host: npc "<id>" quests[i].reward.coins ...` /
+  `trades[i].give.coins ...` / `.receive.coins ...`. Balances live per player in optional host-local
+  `StoredPlayer.coins` (integer 0..1e9; validated on load; old saves load; absent = configured starting; additions clamp
+  at 1e9 and balances never go negative; never carried or cleared by soft exports/imports/portals; stale values ignored in
+  coin-free worlds). Quest completion grants coins atomically with items/energy/tools (repeatable cycles included;
+  reward views gain `reward.coins` only when configured); trades check coin affordability after item affordability
+  (`trade_not_enough_coins`), then move coins with the give/receive sides; coin-free result/event shapes are unchanged.
+  `world:interest.self.coins` appears only for coin worlds with the effective balance; `/lab/world` shows `Coins N`
+  (`world-lab-coins`) and appends `N coins` to quest reward text (debug hook exposes `coins`). Manifests, `/worlds` and
+  exports gain nothing. A browser run (starting 2 coins; Pip sells `Carrot (3 coins)` stock 2 and buys `Sell turnip (2
+  coins)`) showed HUD `Coins 2`; buying with 2 coins was refused with "You don't have enough coins." (coins 2, stock
+  `2 left`, inventory unchanged); selling a turnip gave `Coins 4`; buying a carrot gave `Coins 1`/stock `1 left`; another
+  purchase at 1 coin was refused; selling the second turnip then buying gave `Coins 0` with the buy button
+  `Sold out`/disabled. The save held `coins: 0` and `tradeCounts.pip["buy-carrot"] = 2`; after a real SIGTERM restart the
+  client auto-reconnected with `Coins 0`, carrot ×2 and the sold-out button persisted. Screenshot:
+  [images/one-game-world-lab-coins.png](images/one-game-world-lab-coins.png);
 - **Needs-driven NPCs (utility AI):** an NPC may replace its fixed route/schedule with bounded `needs` (1..4: id, start,
   max, growthPerSecond, weight) and `activities` (1..8: id, activity label, route, utility, optional satisfies, relief,
   durationSeconds, optional weatherUtility/timeOfDayUtility/playerUtility), configured together and never with
@@ -356,7 +378,8 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   multi-objective `{ items: { <item>: count, ... } }` (1..4 stacks, trimmed unique keys, integer counts 1..1000; forms not
   combinable; bad config fails `world-host: npc "<id>" quests[i].need ...`); both resolve to ordered stacks. Completion
   requires an `active` status and **every** required stack in the inventory (all-or-nothing — a partial set is refused),
-  consumes all required stacks, grants configured item/energy/tool rewards (energy clamped to max), and fails atomically
+  consumes all required stacks, grants configured item/energy/tool rewards plus `coins` when configured (energy clamped
+  to max, coins clamped at 1e9), and fails atomically
   (`quest_not_active` / `quest_not_ready`) without moving the node or consuming anything (the 250 ms cooldown is checked
   after eligibility and before mutation). A quest may also set `repeatable: true` (optional boolean, default false;
   non-boolean fails `world-host: npc "<id>" quests[i].repeatable must be a boolean`): after it is `done`, a later accept
@@ -607,6 +630,16 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
 - a **live-demo stock check**: walking to Pip at `(11.5, 1.5)` showed three trade buttons and chips
   `Watering Can (2 carrots)` **1 left**, `Sickle (2 turnips)` **1 left**, `Carrot (1 turnip)` **2 left**, with
   `tradeFocus` remaining 1/1/2 and no errors;
+- a **coin-currency run** in a Garden with `coins: { starting: 2 }` (grow 2 s, energy 60/50, costs 1/1/1, regen 0; Pip at
+  `(2.2, 2.2)` with `Carrot (3 coins)` stock 2 and `Sell turnip (2 coins)`): HUD read `Coins 2` and debug `coins` was 2.
+  Buying a carrot with 2 coins was refused with "You don't have enough coins." (coins 2, stock `2 left`, inventory
+  unchanged). Selling the farmed turnip gave coins 4 (`Coins 4`, turnip 0); buying a carrot gave coins 1 (`Coins 1`,
+  carrot 1, stock `1 left`); a second purchase at 1 coin was refused; a second turnip sale then purchase gave coins 0
+  (`Coins 0`, carrot 2, stock `Sold out`, button disabled). The save held `coins: 0` and `tradeCounts.pip["buy-carrot"] =
+  2`; after a real SIGTERM host restart the client auto-reconnected at Pip with `Coins 0`, carrot ×2 and the sold-out
+  button persisted. Screenshot: [images/one-game-world-lab-coins.png](images/one-game-world-lab-coins.png). A live demo
+  check confirmed the demo remains coin-free (no `coins` in the debug snapshot or HUD) while filtered Bram dialogue
+  still worked;
 - a **utility-AI run** against a Plaza with one needs-driven NPC (4× faster cycle: rest 2 s, stroll 3 s, tend 2.5 s;
   work/rest growth 2.0/3.2): 12.5 s of sampling recorded the repeating order **resting → strolling → tending → resting →
   strolling → tending**. The HUD rows read `Tilly gardener · resting` at `(2.5, 6.5)`, `Tilly gardener · strolling` at
@@ -750,12 +783,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **429 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **450 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-+ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -798,7 +831,8 @@ Idle).
   trees), additional distinct villager designs/animations (three palette rigs exist; Tilly adds a fifth demo NPC),
   deeper weather (day/night, weather
   with energy-regen, planting-time growth and rain auto-watering effects plus a next-weather forecast are in place),
-  deeper tools (currency shops; barter trades with stock limits, opt-in tool switching and tool durability exist), physical-device performance/long-session
+  deeper tools/economy (general shop UI, starting tools; barter and coin trades, stock limits, opt-in tool switching and
+  tool durability exist, with coins optional and the demo coin-free), physical-device performance/long-session
   coverage and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
@@ -844,10 +878,11 @@ Idle).
   planting-time weather growth and free rain auto-watering of dry crops. **Tools:** quest-unlocked world tools reduce
   plant/water/harvest energy costs and/or add harvest items, applied
   host-side and shown as `Tools: <names>` (or as switchable buttons in opt-in `toolMode: "equip"` worlds); talkable NPCs
-  can also barter items for tools (`trade`) with a Trades row on focus. **Performance:** live FPS/draw telemetry and a persisted low-power mode
+  can also barter items or optional coins for tools/items (`trade`) with a Trades row on focus; coin worlds show a
+  `Coins N` HUD line. **Performance:** live FPS/draw telemetry and a persisted low-power mode
   (30 fps cap, dynamic resolution; default on mobile/narrow viewports) keep the reference lab usable on weaker devices.
   **Weather depth:** planting-time weather growth (stacking with seasons), next-weather forecast, a HUD line and free
-  rain auto-watering of dry crops. Still missing: tool durability/currency shops/stock limits, 3D lighting, pests,
+  rain auto-watering of dry crops. Still missing: a general shop UI and starting tools, 3D lighting, pests, deeper
   economy, and the lab's standalone `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
@@ -879,7 +914,7 @@ Idle).
    multi-objective needs, repeatable quests, choice filtering and branching dialogue trees exist now), dynamic obstacle replanning, crowd separation/behaviour trees, random utility weighting, and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Add deeper tools (currency shops), deeper weather (3D lighting,
+5. **Game loop.** Add a general shop UI/economy layer, deeper weather (3D lighting,
    pests) and a
    combined homestead/town world with claims and social groups, and a multi-player vertical slice; host-restart
    persistence is browser-verified with auto-reconnect, and seasonal growth/yield rules, a day/night-weather cycle with
@@ -899,7 +934,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 429 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter tests
+pnpm --filter @creaton/world-rooms test        # 450 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin tests
 
 # web client/package tests + build
 cd gameweb

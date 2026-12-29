@@ -219,9 +219,13 @@ world). The page:
   for multi-objective hosts (the row's `items` array; each `have` is capped at its `count`), and completed quests read
   `✓ Title`; repeatable quests (host rows with `repeatable: true`) append a `↻` marker after the title in both active and
   done states. Quest accept/complete broadcast events add chat lines (`<player> accepted “<title>”` /
-  `completed “<title>”`), and the debug hook exposes `quests` (either row shape, including `repeatable` when set). Hosts without quest config omit the
-  field, so the tracker stays hidden; the client only displays quest state — all validation, inventory/energy changes,
-  all-or-nothing multi-item consumption and persistence happen host-side;
+  `completed “<title>”`), and the debug hook exposes `quests` (either row shape, including `repeatable` when set).
+  Reward text includes `N coins` when the host sends `reward.coins` (coin-configured quests only). Hosts without quest
+  config omit the field, so the tracker stays hidden; the client only displays quest state — all validation,
+  inventory/energy/coin changes, all-or-nothing multi-item consumption and persistence happen host-side;
+- shows a **coin balance** (`world-lab-coins`, e.g. `Coins 4`) when the host sends `world:interest.self.coins`; only
+  coin-configured worlds include it (the demo is coin-free, so no line renders). The debug hook exposes `coins`
+  (`number | null`), and the client never prices trades or changes balances;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
   shows `Connection lost — waiting for the host…` with a `world-lab-reconnecting` notice and a `world-lab-reconnect-now`
   Retry button, probes `/worlds` about once a second, and re-runs the normal signed join once the host answers again.
@@ -351,6 +355,15 @@ Verified in Chromium with WebGPU:
   `accepted`; an active quest with no turnip still showed only offer/bye, and the repeatable two-cycle run (carrots 2
   then 4, accepted/completed chat counts 2 each) passed with filtering enabled. Screenshot:
   `docs/game-framework/images/one-game-world-lab-choice-filter.png`.
+- **Coins:** in a Garden with `coins: { starting: 2 }` and Pip at (2.2, 2.2) selling `Carrot (3 coins)` (stock 2) and buying
+  `Sell turnip (2 coins)` (grow 2 s, energy 60/50, costs 1/1/1), the HUD read `Coins 2` and debug `coins` was 2. Buying a
+  carrot with 2 coins was refused with `You don't have enough coins.` (coins 2, stock `2 left`, inventory unchanged).
+  Selling the farmed turnip gave `Coins 4`; buying a carrot gave `Coins 1` / stock `1 left`; a second purchase at 1 coin
+  was refused; a second sale + purchase reached `Coins 0`, carrot ×2, `Sold out` with the button disabled. The save held
+  `coins: 0` and `tradeCounts.pip["buy-carrot"] = 2`; after a real SIGTERM restart the client auto-reconnected at Pip
+  with `Coins 0`, carrot ×2 and the sold-out button persisted. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-coins.png`. The live demo is coin-free (no `coins` in the debug snapshot
+  or HUD).
 - **Demo quest-giver:** against the live demo host (`:4200` Garden, then four NPCs including Bram at (3.5, 1.5)), walking
   from spawn to Bram showed `Talk to Bram`; `offer` → `accept` set the quest active with tracker
   `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` holding the active
@@ -678,7 +691,8 @@ again for fresh rewards (`repeatable: true`, `↻` marker); multi-objective rows
 timed objectives or a quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
 trades at NPCs (Pip sells the Watering Can and Sickle and exchanges turnips for carrots, each with a per-player stock
-limit persisted host-side), with no currency or starting tool; per-tool durability is opt-in via host `uses` (remaining
+limit persisted host-side), with optional host-local coins (coin-priced trades and quest coin rewards, persisted
+balances) but no general shop UI or starting tool; per-tool durability is opt-in via host `uses` (remaining
 charges persist in `StoredPlayer.toolUses`, exhausted tools stop contributing and show `(0/max)`), and tool switching is
 opt-in via host `toolMode: "equip"` + `equipTool`; the demo stays in stack mode with unlimited tools. Render quality is a user-selectable low-power tier
 (30 fps cap, dynamic resolution) with live FPS/draw telemetry and a browser/emulated device budget; physical
@@ -692,7 +706,7 @@ further asset production (more villager characters/outfits and clips, converted 
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
 auto-watering, branching dialogue with choice filtering, fetch quests (including multi-objective needs and repeatable quests), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
-switching, stock-limited NPC barter trades, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
+switching, stock-limited NPC barter/coin trades, optional coins HUD, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are
 browser-verified; legacy absolute `move` is disabled by default on the host,

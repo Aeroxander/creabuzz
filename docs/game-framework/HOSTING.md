@@ -367,6 +367,24 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   the save held `toolUses = {hoe:0, watering-can:0, sickle:0}`. After a real SIGTERM restart the HUD still read
   `Tools: Hoe (0/2) · Watering Can (0/2) · Sickle (0/1)` with energy 40 and turnip ×4 persisted. Screenshot:
   `images/one-game-world-lab-tool-durability.png`.
+- `coins` enables an optional host-local **currency**: `{ starting?: number }` with integer `starting` 0..1000000000
+  (default 0; non-object or invalid starting fails `world-host: world "<worldId>" coins ...`). Omitted means coin-free
+  (the demo worlds are coin-free). Balances live per player in optional `StoredPlayer.coins` (integer 0..1000000000,
+  validated on load; old saves load; absent = configured starting; host-local and never carried or cleared by soft
+  exports/imports or portals; stale values ignored in coin-free worlds). Every addition clamps at 1000000000 and balances
+  are never negative. Quest rewards (`reward.coins`, integer 1..1e9) and trades (`give.coins` / `receive.coins`, integer
+  1..1e9) may use coins only when the world configures `coins`; bounds/coin-free violations fail under
+  `world-host: npc "<id>" quests[i].reward.coins ...` / `trades[i].give.coins ...` / `.receive.coins ...`.
+  `world:interest.self.coins` is present only for coin worlds with the effective integer balance; quest reward views gain
+  `reward.coins` only when configured (otherwise reward shapes are identical); `/lab/world` shows `Coins N`
+  (`world-lab-coins`) when `self.coins` is present and `N coins` in the quest tracker reward text. Coins add nothing to
+  manifests, `/worlds`, exports/imports or portals. A browser run (starting 2 coins; Pip sells `Carrot (3 coins)` with
+  stock 2 and buys `Sell turnip (2 coins)`) showed HUD `Coins 2`; a purchase with 2 coins was refused with "You don't
+  have enough coins." (coins 2, stock `2 left`, inventory unchanged), selling a turnip gave `Coins 4`, buying a carrot
+  gave `Coins 1`/stock `1 left`, a second purchase at 1 coin was refused, and selling another turnip then buying gave
+  `Coins 0` with the buy button `Sold out`/disabled. The save held `coins: 0` and `tradeCounts.pip["buy-carrot"] = 2`;
+  after a real SIGTERM restart the client auto-reconnected with `Coins 0`, carrot ×2 and the sold-out button persisted.
+  Screenshot: `images/one-game-world-lab-coins.png`.
 - `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
@@ -641,6 +659,10 @@ the source manifest from trust, verifies the export
 - Garden energy: optional; `max`/`starting`/costs/regen finite within `[0, 10000]` and costs/starting/regen `≤ max`;
   per-player energy persisted only in the world save, never in soft exports; every tick regenerates all stored players
   (weather may multiply the regen rate).
+- Coins: optional world `coins` object with integer `starting` 0..1e9 (default 0); player balances `StoredPlayer.coins`
+  integer 0..1e9 (host-local, validated on load, never exported/imported/portalled, additions clamped); quest
+  `reward.coins` and trade `give.coins`/`receive.coins` integer 1..1e9 only when coins are configured; coin affordability
+  checked after item affordability (`trade_not_enough_coins`); interest exposes `self.coins` only for coin worlds.
 - Tools: optional; 1..8 entries, ids ≤32 chars, names ≤40 chars, effect in the four supported values, discount value
   >0..10000, harvestBonus integer 1..10, optional `uses` integer 1..10000; optional `toolMode` `"stack"` (default) or
   `"equip"` (requires tools); quest `reward.tools` 1..8 unique ids naming configured tools; owned tools, optional
@@ -857,8 +879,9 @@ under the dialogue line (`world-lab-dialogue-choices`, one `world-lab-dialogue-c
 
 **Quests.** An NPC with a `dialogueTree` may also define `quests` (1..4): each has a trimmed unique `id` (≤32 chars), a
 `title` (1..60 chars), a `need` fetch target and a `reward` with `items` (1..8 entries, keys 1..32 chars, integer counts
-1..1000), `energy` (finite >0 and ≤10000; allowed only when the world's Garden enables energy) and/or `tools` (1..8
-unique ids naming configured world tools); at least one of items/energy/tools is required. `need` is either the legacy
+1..1000), `energy` (finite >0 and ≤10000; allowed only when the world's Garden enables energy), `tools` (1..8 unique ids
+naming configured world tools) and/or `coins` (integer 1..1000000000; only when the world configures `coins`; a
+coins-only reward is valid); at least one of items/energy/tools/coins is required. `need` is either the legacy
 single-item form `{ item: string (≤32 chars), count: integer 1..1000 }` or the multi-objective form
 `{ items: Record<string, number> }` (plain object, 1..4 entries, trimmed keys 1..32 chars unique after trimming,
 integer counts 1..1000, map order preserved); supplying both forms or neither fails startup under
@@ -904,7 +927,8 @@ required stack (legacy single-item quests **and** `items` with one entry), with 
 `count`. Quest rows with two or more stacks instead carry `{ npcId, npcName, questId, title, items: [{ item, count, have },
 ...], status, reward }` in config order, each `have` capped at its `count`, and omit the legacy `item`/`count`/`have`
 keys; row ordering, stored-status filtering, done rows and reward objects are the same. Both row shapes gain
-`repeatable: true` only when the quest is repeatable (omitted for non-repeatable quests, so prior rows stay identical).
+`repeatable: true` only when the quest is repeatable (omitted for non-repeatable quests, so prior rows stay identical),
+and `reward.coins` only when the quest configures coins (so coin-free reward objects stay `{ items, energy }`).
 `/lab/world` shows a **Quests**
 tracker (`world-lab-quests`, rows `world-lab-quest-<npcId>-<questId>`) with `item have/count · reward` (joining several
 stacks as `carrot 2/2 · turnip 1/1`) while active and `✓ <title>` when done, plus a `↻` marker after the title for
@@ -926,11 +950,13 @@ errand twice: `↻` active → `✓ … ↻` with carrot 2 + Hoe, re-accept → 
 accepted/completed chat counts of 2 each; the tracker read `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2`.
 
 **Trading with NPCs.** Any talkable NPC (base `dialogue`, at least one `dialogueRules` entry or a `dialogueTree`) may
-define `trades` (1..8 per NPC): each is `{ id, label, give: { items: { <item>: count } }, receive: { items?: { ... },
-tools?: [toolId] }, stock?: number }`. Limits: trimmed unique `id` ≤32 chars, trimmed `label` ≤60 chars; `give.items`
-1..4 entries and `receive.items` (when present) 1..4 entries, item keys trimmed 1..32 chars unique with integer counts
-1..1000; `receive.tools` (when present) 1..4 unique ids ≤32 chars each naming a configured world tool; at least one of
-receive items/tools is required; optional `stock` is an integer 1..1000 (per-player purchase limit; omitted = unlimited,
+define `trades` (1..8 per NPC): each is `{ id, label, give: { items?: { <item>: count }, coins?: number }, receive: {
+items?: { ... }, tools?: [toolId], coins?: number }, stock?: number }`. Limits: trimmed unique `id` ≤32 chars, trimmed
+`label` ≤60 chars; `give.items` 1..4 entries and `receive.items` (when present) 1..4 entries, item keys trimmed 1..32
+chars unique with integer counts 1..1000; `receive.tools` (when present) 1..4 unique ids ≤32 chars each naming a
+configured world tool; `give.coins`/`receive.coins` (when present) integers 1..1000000000 and only allowed when the
+world configures `coins`; give must contain items and/or coins and receive must contain items and/or tools and/or coins;
+optional `stock` is an integer 1..1000 (per-player purchase limit; omitted = unlimited,
 resolved as `null`); unknown fields dropped; malformed values fail startup with `world-host: npc "<id>" trades ...`
 (`stock` errors end in `.stock must be an integer between 1 and 1000`). Trades are host config, not signed; the only
 saved state is the per-player `StoredPlayer.tradeCounts` below. Every observer's `world:interest.npcs` entry adds
@@ -939,11 +965,13 @@ trades, computed per observer from host state. The host-local `trade { npcId, tr
 (`invalid_trade` — "Choose a trade."), joined player (`not_joined`), NPC (`unknown_npc`), trade (`unknown_trade`),
 authoritative range (shared 2.5 m; `too_far` — "<name> is too far away to trade with."), whether the player already owns
 any receive tool (`trade_already_owned` — "You already own that tool."), **stock** (`trade_out_of_stock` — "That trade is
-sold out." when a stocked trade's count is already at its limit), then affordability of every give item
-(`trade_cannot_afford` — "You don't have what that trade needs."). The stock check sits after ownership (so a repeat
-tool purchase still reports `trade_already_owned`) and before affordability. Failures mutate nothing. There is no mute
-gate and no extra cooldown (trading is not chat; the command idempotency cache still applies). Success consumes the give
-items (deleting zero keys), adds receive items, grants receive tools into `StoredPlayer.tools`, increments the player's
+sold out." when a stocked trade's count is already at its limit), affordability of every give item
+(`trade_cannot_afford` — "You don't have what that trade needs."), then affordability of `give.coins` when configured
+(`trade_not_enough_coins` — "You don't have enough coins."). The stock check sits after ownership (so a repeat tool
+purchase still reports `trade_already_owned`) and before affordability; coin affordability comes after item affordability.
+Failures mutate nothing, including balances, items, tools, stock counts and events. There is no mute
+gate and no extra cooldown (trading is not chat; the command idempotency cache still applies). Success consumes the give items (deleting zero keys), subtracts `give.coins`, adds receive
+items, grants receive tools into `StoredPlayer.tools`, adds `receive.coins` (clamped at 1e9), increments the player's
 count by 1 for stocked trades only (never above `stock`; unlimited trades write no count), returns
 `{ npcId, tradeId, label, at }`, broadcasts `world:event` `{ type:"trade", data:{ from, name, npcId, tradeId, label, at } }`
 and the generic `player:action` `{ from, action:"trade", npcId }` so avatars play `Use`. It does not touch dialogue

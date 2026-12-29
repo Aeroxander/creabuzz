@@ -275,24 +275,30 @@ returning `{ spotId, name, at }`. Every success broadcasts `world:event` `rest`
 never in saves/exports) and failures do not extend them. Rest spots are host config exposed in `/worlds.restSpots`
 (always present, empty when none), not part of the signed manifest `gameplay` descriptor or portal exports.
 A host-local `trade { npcId, tradeId }` command performs one barter offer configured on a talkable NPC (`trades`: `{ id,
-label, give: { items }, receive: { items?, tools? }, stock? }`; 1..8 per NPC, bounded ids/labels/items/counts, receive
-tools must name configured world tools, at least one receive kind; optional per-player `stock` integer 1..1000, omitted =
-unlimited). `world:interest.npcs[].trades` entries are `{ id, label }` plus `remaining: max(0, stock - completedCount)`
+label, give: { items?, coins? }, receive: { items?, tools?, coins? }, stock? }`; 1..8 per NPC, bounded ids/labels/items/
+counts, receive tools must name configured world tools; optional per-player `stock` integer 1..1000, omitted = unlimited;
+optional `give.coins`/`receive.coins` integers 1..1000000000 only when the world configures `coins`, with give requiring
+items and/or coins and receive requiring items and/or tools and/or coins). `world:interest.npcs[].trades` entries are `{ id, label }` plus `remaining: max(0, stock - completedCount)`
 **only** for stocked trades, computed per observer from host state; unlimited trades carry exactly `{ id, label }`.
 Clients render a Trades row for the focused merchant (the reference client shows `N left`/`Sold out` chips and disables
 a sold-out button). The host checks ids (`invalid_trade`), joined player (`not_joined`), NPC (`unknown_npc`), trade
 (`unknown_trade`), the shared 2.5 m authoritative range (`too_far`), whether the player already owns a receive tool
 (`trade_already_owned`), whether a stocked trade's count is already at its limit (`trade_out_of_stock`, "That trade is
-sold out.") and then whether the inventory covers every give item (`trade_cannot_afford`); failures mutate nothing.
-There is no mute gate or extra cooldown. Success consumes the give items (zero keys removed), adds receive items,
-grants receive tools into `StoredPlayer.tools`, increments the player's per-trade count by 1 for stocked trades only
-(capped at `stock`; unlimited trades write no count), returns `{ npcId, tradeId, label, at }`, broadcasts
+sold out."), whether the inventory covers every give item (`trade_cannot_afford`) and then whether the balance covers
+`give.coins` (`trade_not_enough_coins`, "You don't have enough coins."); failures mutate nothing, including balances,
+items, tools, stock counts and events. There is no mute gate or extra cooldown. Success consumes the give items (zero
+keys removed), subtracts `give.coins`, adds receive items, grants receive tools into `StoredPlayer.tools`, adds
+`receive.coins` (clamped at 1e9), increments the player's per-trade count by 1 for stocked trades only (capped at
+`stock`; unlimited trades write no count), returns `{ npcId, tradeId, label, at }`, broadcasts
 `world:event` `trade` (`{ from, name, npcId, tradeId, label, at }`) plus the generic `player:action`
 `{ from, action:"trade", npcId }`, and leaves dialogue nodes/cursors, talk cooldown, energy, claims and quests
 untouched. Completed counts live in the host-local, per-player `StoredPlayer.tradeCounts` (`npcId → tradeId → 0..1000`,
 optional so old saves load, persisted, validated on load, never carried or cleared by soft exports/imports or portals);
 stale ids are ignored, removing `stock` makes the trade unlimited again, lowering it can sell the trade out immediately
-and raising it adds remaining. Results/events are unchanged; trades add no manifest fields and are host config only.
+and raising it adds remaining. Coin balances live per player in host-local `StoredPlayer.coins` (integer 0..1000000000,
+optional so old saves load, validated on load, persisted, never carried or cleared by soft exports/imports or portals;
+absent = configured `coins.starting`; additions clamp at 1e9; coin-free worlds ignore stale values). Results/events are
+unchanged (no coin field); trades add no manifest fields and are host config only.
 A host-local `talk { npcId, choiceId? }` command targets one NPC:
 the host requires the player to be within the shared `NPC_TALK_RANGE` (2.5 m) of the NPC's current pose, rejects silent
 NPCs, muted players and same-session attempts within 250 ms (`invalid_talk`, `unknown_npc`, `too_far`,
@@ -322,7 +328,9 @@ fails with `quest_locked` (`"Finish the earlier errand first."`) before any muta
 Already-active accepts and done non-repeatable accepts remain idempotent, and completion is unaffected; locked quests are
 not exposed in interest until accepted. A repeatable quest stays `done` after completion until accepted again; handing
 it in without that re-accept still fails "That errand is already complete.", and each completed cycle grants its
-configured rewards again (clamped energy, deduped tools). A host may also set world-level
+configured rewards again (items, clamped coins/energy, deduped tools); quest `reward.coins` is accepted only when the
+world configures `coins` and appears in the interest `reward` object only then (coin-free reward shapes stay
+`{ items, energy }`). A host may also set world-level
 `filterDialogueChoices: true` (default false). When enabled, the host omits choices whose quest effect cannot currently
 succeed for the speaking player from both the `talk` result and the `npc:talk` event `choices`: non-effect choices
 always remain, an `acceptQuest` choice only when it would activate and its prerequisite (if any) is `done`, and a
@@ -532,15 +540,16 @@ interface InterestPayload {
   shardId: string;
   self: { pubkey: string; x: number; z: number;   // self is not repeated in players
           energy?: number; energyMax?: number;    // only when the Garden enables energy
+          coins?: number;                         // only when the world configures coins (effective balance)
           inventory: Record<string, number>;
           quests?: Array<
             | { npcId: string; npcName: string; questId: string; title: string; item: string;
                 count: number; have: number; repeatable?: true; status: "active" | "done";
-                reward: { items: Record<string, number>; energy: number | null } }
+                reward: { items: Record<string, number>; energy: number | null; coins?: number } }
             | { npcId: string; npcName: string; questId: string; title: string;
                 items: Array<{ item: string; count: number; have: number }>; repeatable?: true;
                 status: "active" | "done";
-                reward: { items: Record<string, number>; energy: number | null } }>;
+                reward: { items: Record<string, number>; energy: number | null; coins?: number } }>;
             // present (possibly []) only when at least one NPC configures quests; single-stack quests carry
             // item/count/have, multi-objective quests carry items and omit those three legacy fields
           tools?: Array<{ id: string; name: string; effect: string; value: number;

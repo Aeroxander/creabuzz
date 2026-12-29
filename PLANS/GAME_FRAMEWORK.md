@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 387 new host tests (world-rooms 429); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 408 new host tests (world-rooms 450); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -206,7 +206,20 @@ The generic v0 plan below is implemented on `gameframework`:
   start 50, costs 1/1/1) showed Alice's carrot chip `2 left` → `1 left` → `Sold out` (disabled) while Bob kept `2 left`,
   the unlimited trade had no chip/remaining, saved counts were `{pip: {"carrot-for-turnip": 2}}` only, and after a real
   host restart Alice was still sold out (carrot 2, tomato 1, energy 41) while Bob still had `2 left`; the live demo showed
-  Pip's three trades with `1 left`/`1 left`/`2 left` chips. NPCs can instead run a deterministic **needs-driven utility AI**
+  Pip's three trades with `1 left`/`1 left`/`2 left` chips. Optional world-level **coins** (`coins: { starting?: integer
+  0..1e9 }`, default 0; invalid/non-object fails `world-host: world "<worldId>" coins ...`; omitted = coin-free, demo
+  coin-free) add a host-local currency: `StoredPlayer.coins` (integer 0..1e9, validated on load, old saves load, absent =
+  starting, additions clamp at 1e9, never exported/imported/portalled). Quest `reward.coins` and trade
+  `give.coins`/`receive.coins` are integers 1..1e9, only with configured coins; reward views gain `reward.coins` only when
+  configured; `world:interest.self.coins` is present only for coin worlds; the HUD shows `Coins N` (`world-lab-coins`) and
+  tracker reward text includes `N coins`. Trade checks gain coin affordability after item affordability
+  (`trade_not_enough_coins`, "You don't have enough coins."), then consume give items/coins before granting receive
+  items/coins/tools; failures mutate nothing and result/event shapes stay unchanged. Quest completion grants coins
+  atomically (repeatable cycles included). A coin browser run (`coins.starting: 2`; Pip sells `Carrot (3 coins)` stock 2
+  and buys `Sell turnip (2 coins)`) saw `Coins 2`; buying with 2 refused with "You don't have enough coins." unchanged;
+  selling gave `Coins 4`; buying gave `Coins 1`/stock `1 left`; another purchase refused; a second sale+purchase reached
+  `Coins 0`, carrot ×2, `Sold out`/disabled; save held `coins: 0` and `tradeCounts.pip["buy-carrot"]=2`; after a real
+  restart `Coins 0`, carrot ×2 and sold-out persisted. Live demo remained coin-free. NPCs can instead run a deterministic **needs-driven utility AI**
   (`needs` 1..4 + `activities` 1..8 configured together and never with `schedule`; bounded ids/labels/routes/
   utility/relief/durations, `satisfies` naming a need, every activity route path-found at creation). Needs grow per tick;
   each activity scores `utility + satisfiedNeed × weight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
@@ -291,9 +304,10 @@ The generic v0 plan below is implemented on `gameframework`:
   needs-driven utility NPCs with weather/day-night and player-presence modifiers, persisted need values and a needs HUD
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
-  villager designs/CC0 packs are built yet, deeper tools (currency shops) and deeper
+  villager designs/CC0 packs are built yet, deeper tools/economy (a general shop UI, starting tools) and deeper
   weather (3D lighting, pests) are absent though quest-unlocked stat tools with optional durability and opt-in equip-mode
-  switching, stock-limited NPC barter trades and day/night phases plus a
+  switching, stock-limited NPC barter trades, optional host-local coins (coin-priced trades and quest coin rewards) and
+  day/night phases plus a
   weather cycle with HUD overlays, forecast, energy-regen, planting-time growth and rain auto-watering effects are in
   place, physical-device/long-session performance coverage is still missing though an emulated browser device budget and
   low-power mode are in place, and the lab's standalone farm is not host gameplay. Legacy

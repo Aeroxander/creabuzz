@@ -568,9 +568,10 @@ export type NpcQuestNeedDefinition =
 
 /**
  * Rewards granted when one NPC quest is completed. At least one of `items`
- * (non-empty), `energy` or `tools` is required; energy is only allowed when the
- * world's Garden enables energy and tools only when the world configures
- * `tools`. Unknown fields are dropped on resolve.
+ * (non-empty), `energy`, `tools` or `coins` is required; energy is only allowed
+ * when the world's Garden enables energy, tools only when the world configures
+ * `tools` and coins only when the world configures `coins`. Unknown fields are
+ * dropped on resolve.
  */
 export interface NpcQuestRewardDefinition {
   /** Item counts granted on completion; 1..8 entries with keys trimmed, 1..32 chars. */
@@ -579,6 +580,8 @@ export interface NpcQuestRewardDefinition {
   energy?: number;
   /** Tool ids unlocked on completion; 1..8 trimmed, unique ids naming configured world tools. */
   tools?: string[];
+  /** Coins granted on completion; integer 1..1000000000, only with configured world `coins`. */
+  coins?: number;
 }
 
 /**
@@ -638,12 +641,14 @@ export interface ResolvedNpcQuestNeed {
 
 /**
  * Normalized quest reward; `items` is always present (`{}` when omitted) and
- * `tools` is present only when the input reward configured it.
+ * `tools`/`coins` are present only when the input reward configured them.
  */
 export interface ResolvedNpcQuestReward {
   items: Record<string, number>;
   energy: number | null;
   tools?: string[];
+  /** Present only when the quest configures coins and the world enables coins. */
+  coins?: number;
 }
 
 /** Normalized prerequisite naming one quest on one NPC in the same world. */
@@ -670,24 +675,29 @@ export interface ResolvedNpcQuest {
  */
 export interface NpcTradeGiveDefinition {
   /** Item counts consumed on trade; 1..4 entries with keys trimmed, 1..32 chars. */
-  items: Record<string, number>;
+  items?: Record<string, number>;
+  /** Coins consumed on trade; integer 1..1000000000, only with configured world `coins`. */
+  coins?: number;
 }
 
 /**
- * Items and/or tools a player receives for one barter trade. At least one of
- * `items` (non-empty) or `tools` (non-empty) is required; tools must name
- * configured world tools. Unknown fields are dropped on resolve.
+ * Items, tools and/or coins a player receives for one barter trade. At least
+ * one of `items` (non-empty), `tools` (non-empty) or `coins` is required; tools
+ * must name configured world tools and coins need configured world `coins`.
+ * Unknown fields are dropped on resolve.
  */
 export interface NpcTradeReceiveDefinition {
   /** Item counts granted on trade; 1..4 entries with keys trimmed, 1..32 chars. */
   items?: Record<string, number>;
   /** Tool ids granted on trade; 1..4 trimmed, unique ids naming configured world tools. */
   tools?: string[];
+  /** Coins granted on trade; integer 1..1000000000, only with configured world `coins`. */
+  coins?: number;
 }
 
 /**
  * One host-configured NPC barter trade. Trades exchange inventory (and
- * optionally configured world tools) without currency and never enter the
+ * optionally configured world tools and host-local coins) and never enter the
  * signed manifest, soft exports/imports or portal payloads. Unknown fields are
  * dropped on resolve.
  */
@@ -696,9 +706,9 @@ export interface NpcTradeDefinition {
   id: string;
   /** Display label shown to clients; trimmed, 1..60 characters. */
   label: string;
-  /** Inventory the player must hand over. */
+  /** Inventory and/or coins the player must hand over. */
   give: NpcTradeGiveDefinition;
-  /** Items and/or tools the player receives. */
+  /** Items, tools and/or coins the player receives. */
   receive: NpcTradeReceiveDefinition;
   /**
    * Optional per-player stock: each player may complete this trade at most
@@ -710,15 +720,19 @@ export interface NpcTradeDefinition {
 /** Normalized trade cost with only the validated inventory entries. */
 export interface ResolvedNpcTradeGive {
   items: Record<string, number>;
+  /** Present only when the trade configures give coins and the world enables coins. */
+  coins?: number;
 }
 
 /**
  * Normalized trade reward; both `items` and `tools` are always present (`{}`
- * and `[]` when that side was omitted).
+ * and `[]` when that side was omitted) and `coins` only when configured.
  */
 export interface ResolvedNpcTradeReceive {
   items: Record<string, number>;
   tools: string[];
+  /** Present only when the trade configures receive coins and the world enables coins. */
+  coins?: number;
 }
 
 /** Normalized NPC barter trade with trimmed fields and resolved reward defaults. */
@@ -862,6 +876,17 @@ export interface ResolvedNpcDefinition {
   activities?: ResolvedNpcActivity[];
 }
 
+/** Optional host-local currency configuration for one world. Unknown fields are dropped on resolve. */
+export interface WorldCoinsDefinition {
+  /** Balance new players start with; integer 0..1000000000. Defaults to 0. */
+  starting?: number;
+}
+
+/** Normalized host-local coin configuration. */
+export interface ResolvedWorldCoins {
+  starting: number;
+}
+
 export interface WorldDefinition {
   worldId: string;
   name: string;
@@ -894,6 +919,13 @@ export interface WorldDefinition {
   restSpots?: RestSpotDefinition[];
   /** Deterministic host-driven NPCs. Omitted means no NPCs (`[]`). */
   npcs?: NpcDefinition[];
+  /**
+   * Optional host-local coin configuration. Coins are a world-local currency:
+   * quests may reward them and NPC trades may require or grant them. Never
+   * signed into the manifest, exported, imported or portalled. Omitted means
+   * the world has no coins and keeps the exact prior config and runtime shape.
+   */
+  coins?: WorldCoinsDefinition;
   /**
    * Optional host-local tools unlocked through NPC quest rewards or barter
    * trades. Effects only matter in Garden worlds; tools are never signed into
@@ -998,6 +1030,8 @@ export interface ResolvedWorldDefinition {
   npcs: ResolvedNpcDefinition[];
   /** Normalized tools in config order; present only when configured. */
   tools?: ResolvedToolDefinition[];
+  /** Normalized host-local coins; present only when configured, so coin-free worlds keep their exact shape. */
+  coins?: ResolvedWorldCoins;
   /** Resolved tool application mode; always present (`"stack"` by default). */
   toolMode: ToolMode;
   /** Present only when the world enables dialogue-choice filtering. */
@@ -1259,6 +1293,8 @@ export const MAX_TRADE_STOCK = 1000;
 export const MAX_TRADE_ITEMS = 4;
 /** Upper bound on tool ids granted by one barter trade. */
 export const MAX_TRADE_TOOLS = 4;
+/** Largest allowed host-local coin balance, starting balance and coin amount. */
+export const MAX_COINS = 1_000_000_000;
 /** Upper bound on tool ids one player may own, so a save stays bounded. */
 export const MAX_PLAYER_TOOLS = 32;
 /** Tool effects accepted by world configuration. */
@@ -2626,15 +2662,17 @@ function resolveNpcDialogueTree(id: string, raw: unknown): ResolvedNpcDialogueTr
  * Validate and normalize one NPC's optional quests. Only `id`/`title`/`need`/
  * `reward`/`requires`/`repeatable` are copied, so unknown fields never reach
  * the runtime. Energy rewards are accepted only when the world's Garden enables
- * energy and tool rewards only when the world configures tools (`toolIds`). All
- * failures start with `world-host: npc "<id>" quests ...` so an operator can
- * find both the actor and the feature.
+ * energy, tool rewards only when the world configures tools (`toolIds`) and
+ * coin rewards only when the world configures `coins`. All failures start with
+ * `world-host: npc "<id>" quests ...` so an operator can find both the actor
+ * and the feature.
  */
 function resolveNpcQuests(
   id: string,
   raw: unknown,
   energyEnabled: boolean,
   toolIds: ReadonlySet<string> | undefined,
+  coinsEnabled: boolean,
 ): ResolvedNpcQuest[] | undefined {
   if (raw === undefined) return undefined;
   const prefix = `npc "${id}" quests`;
@@ -2803,8 +2841,39 @@ function resolveNpcQuests(
         return toolId;
       });
     }
-    if (Object.keys(items).length === 0 && rewardEnergy === null && rewardTools === undefined) {
-      throw new Error(`world-host: ${label}.reward must supply items, energy or tools`);
+    let rewardCoins: number | undefined;
+    if (rawReward.coins !== undefined) {
+      // Coins are host-local, so a reward may only configure them when the
+      // world enables coins. A world without coins rejects the field outright.
+      if (!coinsEnabled) {
+        throw new Error(`world-host: ${label}.reward.coins is only allowed when the world configures coins`);
+      }
+      if (
+        typeof rawReward.coins !== "number" ||
+        !Number.isFinite(rawReward.coins) ||
+        !Number.isInteger(rawReward.coins) ||
+        rawReward.coins < 1 ||
+        rawReward.coins > MAX_COINS
+      ) {
+        throw new Error(
+          `world-host: ${label}.reward.coins must be an integer between 1 and ${MAX_COINS}`,
+        );
+      }
+      rewardCoins = rawReward.coins;
+    }
+    if (
+      Object.keys(items).length === 0 &&
+      rewardEnergy === null &&
+      rewardTools === undefined &&
+      rewardCoins === undefined
+    ) {
+      // Keep the legacy coin-free wording exact; coin-enabled worlds name the
+      // additional reward kind so an operator knows coins are accepted.
+      throw new Error(
+        coinsEnabled
+          ? `world-host: ${label}.reward must supply items, energy, tools or coins`
+          : `world-host: ${label}.reward must supply items, energy or tools`,
+      );
     }
 
     // A prerequisite only needs syntactic validation here. Whether its NPC and
@@ -2847,6 +2916,7 @@ function resolveNpcQuests(
         items,
         energy: rewardEnergy,
         ...(rewardTools === undefined ? {} : { tools: rewardTools }),
+        ...(rewardCoins === undefined ? {} : { coins: rewardCoins }),
       },
       repeatable,
       ...(requires === undefined ? {} : { requires }),
@@ -2912,17 +2982,19 @@ function resolveNpcTradeItems(raw: unknown, label: string): Record<string, numbe
 /**
  * Validate and normalize one NPC's optional barter trades. Only
  * `id`/`label`/`give`/`receive`/`stock` are copied, so unknown fields never
- * reach the runtime. Every trade needs a non-empty give inventory and at least
- * one receive item or tool; receive tool ids must name configured world tools
- * (`toolIds`), which are resolved before NPCs. Omitted `stock` resolves to
- * `null` (unlimited). Omitted `trades` returns `undefined` so NPCs without
- * trades keep their exact prior shape. All failures start with
+ * reach the runtime. Every trade needs items and/or coins on the give side and
+ * at least one receive item, tool or coin; receive tool ids must name
+ * configured world tools (`toolIds`), which are resolved before NPCs, and coin
+ * amounts are accepted only when the world configures `coins`. Omitted `stock`
+ * resolves to `null` (unlimited). Omitted `trades` returns `undefined` so NPCs
+ * without trades keep their exact prior shape. All failures start with
  * `world-host: npc "<id>" trades ...`.
  */
 function resolveNpcTrades(
   id: string,
   raw: unknown,
   toolIds: ReadonlySet<string> | undefined,
+  coinsEnabled: boolean,
 ): ResolvedNpcTrade[] | undefined {
   if (raw === undefined) return undefined;
   const prefix = `world-host: npc "${id}" trades`;
@@ -2952,9 +3024,50 @@ function resolveNpcTrades(
     }
 
     if (!isRecord(rawTrade.give)) throw new Error(`${label}.give must be an object`);
-    const giveItems = resolveNpcTradeItems(rawTrade.give.items, `${label}.give.items`);
+    let giveCoins: number | undefined;
+    if (rawTrade.give.coins !== undefined) {
+      if (!coinsEnabled) {
+        throw new Error(`${label}.give.coins is only allowed when the world configures coins`);
+      }
+      if (
+        typeof rawTrade.give.coins !== "number" ||
+        !Number.isFinite(rawTrade.give.coins) ||
+        !Number.isInteger(rawTrade.give.coins) ||
+        rawTrade.give.coins < 1 ||
+        rawTrade.give.coins > MAX_COINS
+      ) {
+        throw new Error(`${label}.give.coins must be an integer between 1 and ${MAX_COINS}`);
+      }
+      giveCoins = rawTrade.give.coins;
+    }
+    let giveItems: Record<string, number> = {};
+    if (rawTrade.give.items !== undefined) {
+      giveItems = resolveNpcTradeItems(rawTrade.give.items, `${label}.give.items`);
+    } else if (giveCoins === undefined) {
+      if (coinsEnabled) {
+        throw new Error(`${label}.give must supply items or coins`);
+      }
+      // Coin-free trades keep the exact prior missing-items error.
+      giveItems = resolveNpcTradeItems(rawTrade.give.items, `${label}.give.items`);
+    }
 
     if (!isRecord(rawTrade.receive)) throw new Error(`${label}.receive must be an object`);
+    let receiveCoins: number | undefined;
+    if (rawTrade.receive.coins !== undefined) {
+      if (!coinsEnabled) {
+        throw new Error(`${label}.receive.coins is only allowed when the world configures coins`);
+      }
+      if (
+        typeof rawTrade.receive.coins !== "number" ||
+        !Number.isFinite(rawTrade.receive.coins) ||
+        !Number.isInteger(rawTrade.receive.coins) ||
+        rawTrade.receive.coins < 1 ||
+        rawTrade.receive.coins > MAX_COINS
+      ) {
+        throw new Error(`${label}.receive.coins must be an integer between 1 and ${MAX_COINS}`);
+      }
+      receiveCoins = rawTrade.receive.coins;
+    }
     let receiveItems: Record<string, number> = {};
     if (rawTrade.receive.items !== undefined) {
       if (!isRecord(rawTrade.receive.items)) {
@@ -2998,8 +3111,14 @@ function resolveNpcTrades(
         return toolId;
       });
     }
-    if (Object.keys(receiveItems).length === 0 && receiveTools.length === 0) {
-      throw new Error(`${label}.receive must supply items or tools`);
+    if (Object.keys(receiveItems).length === 0 && receiveTools.length === 0 && receiveCoins === undefined) {
+      // Keep the legacy coin-free wording exact; coin-enabled worlds name the
+      // additional reward kind so an operator knows coins are accepted.
+      throw new Error(
+        coinsEnabled
+          ? `${label}.receive must supply items, tools or coins`
+          : `${label}.receive must supply items or tools`,
+      );
     }
 
     let stock: number | null = null;
@@ -3019,8 +3138,12 @@ function resolveNpcTrades(
     return {
       id: tradeId,
       label: tradeLabel,
-      give: { items: giveItems },
-      receive: { items: receiveItems, tools: receiveTools },
+      give: { items: giveItems, ...(giveCoins === undefined ? {} : { coins: giveCoins }) },
+      receive: {
+        items: receiveItems,
+        tools: receiveTools,
+        ...(receiveCoins === undefined ? {} : { coins: receiveCoins }),
+      },
       stock,
     };
   });
@@ -3153,6 +3276,31 @@ function dialogueTreeHasQuestEffects(tree: ResolvedNpcDialogueTree): boolean {
 }
 
 /**
+ * Validate and normalize one world's optional host-local coins. Only `starting`
+ * is copied, so unknown fields never reach the runtime. Omitted `coins` returns
+ * `undefined` so coin-free worlds keep their exact resolved shape.
+ */
+function resolveWorldCoins(worldId: string, raw: unknown): ResolvedWorldCoins | undefined {
+  if (raw === undefined) return undefined;
+  const prefix = `world-host: world "${worldId}" coins`;
+  if (!isRecord(raw)) throw new Error(`${prefix} must be an object`);
+  let starting = 0;
+  if (raw.starting !== undefined) {
+    if (
+      typeof raw.starting !== "number" ||
+      !Number.isFinite(raw.starting) ||
+      !Number.isInteger(raw.starting) ||
+      raw.starting < 0 ||
+      raw.starting > MAX_COINS
+    ) {
+      throw new Error(`${prefix}.starting must be an integer between 0 and ${MAX_COINS}`);
+    }
+    starting = raw.starting;
+  }
+  return { starting };
+}
+
+/**
  * Validate and normalize one world's NPCs. Unknown fields are never copied into
  * the runtime, and malformed definitions are rejected with `world-host: npc ...`
  * errors so an operator typo cannot silently remove or move an actor. Route
@@ -3165,6 +3313,7 @@ function resolveWorldNpcs(
   boundsHalfExtent: number,
   energyEnabled: boolean,
   toolIds: ReadonlySet<string> | undefined,
+  coinsEnabled: boolean,
   environment: ResolvedWorldEnvironment | undefined,
 ): ResolvedNpcDefinition[] {
   if (raw === undefined) return [];
@@ -3277,8 +3426,8 @@ function resolveWorldNpcs(
     const needs = resolveNpcNeeds(id, entry.needs);
     const needIds = new Set((needs ?? []).map((need) => need.id));
     const activities = resolveNpcActivities(id, entry.activities, boundsHalfExtent, needIds, environment);
-    const quests = resolveNpcQuests(id, entry.quests, energyEnabled, toolIds);
-    const trades = resolveNpcTrades(id, entry.trades, toolIds);
+    const quests = resolveNpcQuests(id, entry.quests, energyEnabled, toolIds, coinsEnabled);
+    const trades = resolveNpcTrades(id, entry.trades, toolIds, coinsEnabled);
     if (quests !== undefined) {
       if (dialogueTree === undefined) {
         throw new Error(`world-host: npc "${id}" quests require a dialogueTree on the same NPC`);
@@ -3382,6 +3531,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       world.worldId,
       world.filterDialogueChoices,
     );
+    const coins = resolveWorldCoins(world.worldId, world.coins);
     const toolIds = tools === undefined ? undefined : new Set(tools.map((tool) => tool.id));
     const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
     // Quests are resolved after energy so an energy reward is accepted only
@@ -3392,6 +3542,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       settings.boundsHalfExtent,
       energy !== undefined,
       toolIds,
+      coins !== undefined,
       environment,
     );
     // Prerequisites may cross NPCs, so their references and cycles are checked
@@ -3431,6 +3582,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       restSpots,
       npcs,
       ...(tools === undefined ? {} : { tools }),
+      ...(coins === undefined ? {} : { coins }),
       toolMode,
       ...(filterDialogueChoices === undefined ? {} : { filterDialogueChoices }),
       spawn,

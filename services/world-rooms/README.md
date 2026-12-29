@@ -272,6 +272,26 @@ chip/remaining, saved counts were `{pip: {"carrot-for-turnip": 2}}` only, and af
 sold out (carrot 2, tomato 1, energy 41) while Bob still had `2 left`; the live demo showed Pip's three trades at
 `1 left`/`1 left`/`2 left`.
 
+Worlds can also enable an optional host-local **currency**: `coins: { starting?: integer 0..1000000000 }` (default 0;
+non-object or invalid fails `world-host: world "<worldId>" coins must be an object` / `... coins.starting must be an
+integer between 0 and 1000000000`). Omitted means coin-free (both demo worlds/configs are coin-free). Player balances live
+in optional `StoredPlayer.coins` (integer 0..1e9; validated on load; old saves load; absent = configured starting;
+additions clamp at 1e9 and balances never go negative; host-local and never carried or cleared by
+soft exports/imports/portals; stale values ignored in coin-free worlds). Quest `reward.coins` and trade
+`give.coins`/`receive.coins` are integers 1..1e9 and allowed only when the world configures coins (`world-host: npc
+"<id>" quests[i].reward.coins ...` / `trades[i].give.coins ...` / `.receive.coins ...` fail otherwise); a coins-only
+reward is valid, give needs items and/or coins, receive needs items/tools/coins. Quest completion grants coins atomically
+with items/energy/tools (repeatable cycles included) and the interest reward object gains `coins` only when configured.
+`trade` checks gain coin affordability after item affordability: `trade_not_enough_coins` ("You don't have enough
+coins."); success subtracts `give.coins`, adds `receive.coins`, and existing result/event shapes stay unchanged. When
+coins are configured, `world:interest.self.coins` exposes the effective balance; the client shows `Coins N`
+(`world-lab-coins`) and appends `N coins` to quest reward text. `/worlds`, manifests, exports and portals carry no
+coins. A browser run (`coins.starting: 2`; Pip sells `Carrot (3 coins)` stock 2 and buys `Sell turnip (2 coins)`) saw
+HUD `Coins 2`; buying with 2 coins was refused with "You don't have enough coins." (stock/inventory unchanged); selling
+gave `Coins 4`; buying gave `Coins 1`/stock `1 left`; a second purchase was refused; a second sale+purchase reached
+`Coins 0`, carrot ×2 and `Sold out`/disabled; saved `coins: 0` and `tradeCounts.pip["buy-carrot"] = 2`; after a real
+restart `Coins 0`, carrot ×2 and sold-out persisted. A live demo check confirmed coin-free behavior.
+
 NPCs can replace their fixed route/schedule with deterministic **needs-driven utility AI** (`needs` 1..4 + `activities`
 1..8, configured together and never with `schedule`; `needs`: unique id ≤32 chars, start 0..10000 default 0, max >0..10000
 default 100 with start ≤ max, growthPerSecond 0..1000 default 1, weight 0..1000 default 1; `activities`: unique id ≤32,
@@ -499,4 +519,9 @@ re-grant refill, raised/lowered/removed `uses`, stale ids, persistence/restart, 
 unchanged), 13 choice-filter tests (config default/true/false/non-boolean, resolved shape, demo configs, flag-off
 regression, single/multi/repeatable/prerequisite availability matrices, per-player and observer filtering, filtered
 result/event lists, hidden-choice direct sends with no mutation/node/event/cooldown, all-hidden nodes, terminal nodes,
-quest-free/linear worlds, manifest/`/worlds`/save/export unchanged; 429 tests total).
+quest-free/linear worlds, manifest/`/worlds`/save/export unchanged), 21 coin tests (coins config/starting bounds/errors,
+resolved shapes, coin-free configs and demo; `coins` save validation/old saves/export-import-portal non-leak/helpers;
+trade buy/sell/mixed coin transfers, `trade_not_enough_coins` ordering with no mutation, exact boundaries, stock,
+per-player, muting, clamping and result/event shapes; quest coin rewards single/multi/repeatable/clamped and reward views
+only when configured; interest `self.coins` only in coin worlds and updates; manifest/`/worlds` unchanged; 450 tests
+total).

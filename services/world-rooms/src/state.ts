@@ -2,11 +2,13 @@ import type { JsonValue } from "@creaton/game-framework";
 import type { ClaimStore } from "@creaton/game-claims";
 import type { SoftState, TransferLedgerSnapshot } from "@creaton/game-world-sdk";
 import {
+  MAX_COINS,
   MAX_NPC_NEED_VALUE,
   MAX_PLAYER_TOOLS,
   MAX_TOOL_ID_LENGTH,
   MAX_TOOL_USES,
   MAX_TRADE_STOCK,
+  type ResolvedWorldCoins,
   type ResolvedToolDefinition,
   type WorldKind,
 } from "./config.js";
@@ -73,6 +75,13 @@ export interface StoredPlayer {
    * portal payloads or the world-save top level.
    */
   equippedTool?: string;
+  /**
+   * Host-local coin balance. Absent until the player first receives or spends
+   * coins; the effective balance then falls back to the world's configured
+   * `coins.starting`. Never part of portable soft state, soft exports/imports,
+   * portal payloads or the world-save top level. Ignored by coin-free worlds.
+   */
+  coins?: number;
   updatedAt: number;
 }
 
@@ -366,6 +375,17 @@ export function validateWorldSave(value: unknown): value is WorldSave {
         }
       }
     }
+    // Coins are host-local and optional so old saves without them still load;
+    // a present value must be an integer 0..MAX_COINS.
+    if (
+      player.coins !== undefined &&
+      (typeof player.coins !== "number" ||
+        !Number.isInteger(player.coins) ||
+        player.coins < 0 ||
+        player.coins > MAX_COINS)
+    ) {
+      return false;
+    }
   }
   for (const crop of Object.values(value.crops)) {
     if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
@@ -526,6 +546,35 @@ export function grantStoredToolUses(
   }
 }
 
+/**
+ * Effective coin balance for one player: the stored balance when the player has
+ * one, otherwise the world's configured starting balance. A coin-free world
+ * (`coins` undefined) always reports 0, ignoring any stale stored value.
+ */
+export function effectiveCoins(player: StoredPlayer, coins: ResolvedWorldCoins | undefined): number {
+  if (coins === undefined) return 0;
+  return player.coins ?? coins.starting;
+}
+
+/**
+ * Store one player's coin balance, clamping it into 0..`MAX_COINS` so the save
+ * can always be loaded again. Returns the stored value.
+ */
+export function setStoredCoins(player: StoredPlayer, coins: number): number {
+  const clamped = Math.min(Math.max(Math.trunc(coins), 0), MAX_COINS);
+  player.coins = clamped;
+  return clamped;
+}
+
+/**
+ * Add coins to one player's effective balance (stored value or the world's
+ * starting balance), clamping the result at `MAX_COINS`. Returns the stored
+ * balance. Never produces a negative value.
+ */
+export function addStoredCoins(player: StoredPlayer, coins: ResolvedWorldCoins, amount: number): number {
+  return setStoredCoins(player, effectiveCoins(player, coins) + Math.trunc(amount));
+}
+
 /** Read one player's completed count for a trade without creating any state. */
 export function getStoredTradeCount(player: StoredPlayer, npcId: string, tradeId: string): number {
   const counts = player.tradeCounts;
@@ -567,8 +616,8 @@ export function incrementStoredTradeCount(
 /**
  * Portable soft view of one player: display name, inventory counts and imported
  * profile fields. Claims, plots, crops, host-local gardening energy, NPC quest
- * progress, trade counts, owned tools, remaining tool charges and the equipped
- * tool are deliberately absent.
+ * progress, trade counts, owned tools, remaining tool charges, the equipped
+ * tool and coins are deliberately absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};

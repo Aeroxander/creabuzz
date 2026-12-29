@@ -82,8 +82,10 @@ import {
 } from "./garden.js";
 
 import {
+  addStoredCoins,
   applySoftState,
   cleanDisplayName,
+  effectiveCoins,
   emptyWorldSave,
   ensureStoredPlayer,
   getStoredQuestStatus,
@@ -93,6 +95,7 @@ import {
   incrementStoredTradeCount,
   remainingToolUses,
   setStoredQuestStatus,
+  setStoredCoins,
   softStateOf,
   validateSoftStateMap,
   validateWorldSave,
@@ -352,6 +355,12 @@ export interface InterestPayload {
     /** Configured energy maximum; present only when this world's Garden enables energy. */
     energyMax?: number;
     /**
+     * Effective host-local coin balance (stored value or configured starting
+     * balance). Present only when the world configures `coins`, so coin-free
+     * worlds keep their exact prior self shape.
+     */
+    coins?: number;
+    /**
      * This player's tracked NPC quests in NPC config order then quest config
      * order. Present only when at least one NPC in the world configures
      * quests, even when the player has none yet (`[]`).
@@ -409,7 +418,12 @@ interface QuestViewBase {
   questId: string;
   title: string;
   status: QuestStatus;
-  reward: { items: Record<string, number>; energy: number | null };
+  reward: {
+    items: Record<string, number>;
+    energy: number | null;
+    /** Present only when the quest configures coins and the world enables coins. */
+    coins?: number;
+  };
   /**
    * Present and true only for repeatable quests, so non-repeatable rows keep
    * their exact prior shape. Read-only tracker data derived from host config.
@@ -908,6 +922,7 @@ export class WorldRuntime {
           items: { ...quest.reward.items },
           energy: quest.reward.energy,
           ...(quest.reward.tools === undefined ? {} : { tools: [...quest.reward.tools] }),
+          ...(quest.reward.coins === undefined ? {} : { coins: quest.reward.coins }),
         },
         repeatable: quest.repeatable,
         ...(quest.requires === undefined ? {} : { requires: { ...quest.requires } }),
@@ -915,8 +930,15 @@ export class WorldRuntime {
       trades: (definition.trades ?? []).map((trade) => ({
         id: trade.id,
         label: trade.label,
-        give: { items: { ...trade.give.items } },
-        receive: { items: { ...trade.receive.items }, tools: [...trade.receive.tools] },
+        give: {
+          items: { ...trade.give.items },
+          ...(trade.give.coins === undefined ? {} : { coins: trade.give.coins }),
+        },
+        receive: {
+          items: { ...trade.receive.items },
+          tools: [...trade.receive.tools],
+          ...(trade.receive.coins === undefined ? {} : { coins: trade.receive.coins }),
+        },
         stock: trade.stock,
       })),
       schedule,
@@ -1481,7 +1503,11 @@ export class WorldRuntime {
       for (const quest of npc.quests) {
         const status = getStoredQuestStatus(player, npc.id, quest.id);
         if (status === undefined) continue;
-        const reward = { items: { ...quest.reward.items }, energy: quest.reward.energy };
+        const reward = {
+          items: { ...quest.reward.items },
+          energy: quest.reward.energy,
+          ...(quest.reward.coins === undefined ? {} : { coins: quest.reward.coins }),
+        };
         const repeatable = quest.repeatable ? { repeatable: true } : {};
         if (quest.need.items.length === 1) {
           // Legacy single-stack rows keep their exact prior shape, including a
@@ -1582,6 +1608,9 @@ export class WorldRuntime {
     // Energy is host-local: only an energy-enabled Garden adds these two keys,
     // so worlds without energy keep the exact prior self shape.
     const gardenEnergy = this.world.garden?.energy;
+    // Coins are host-local too: only a coin-enabled world adds `coins`, so
+    // coin-free worlds keep the exact prior self shape.
+    const worldCoins = this.world.coins;
     const gardenSeasons = this.world.garden?.seasons;
     const worldEnvironment = this.world.environment;
     const environment: EnvironmentView | undefined =
@@ -1618,6 +1647,7 @@ export class WorldRuntime {
               energy: normalizeGardenEnergy(player.energy ?? gardenEnergy.starting, gardenEnergy),
               energyMax: gardenEnergy.max,
             }),
+        ...(worldCoins === undefined ? {} : { coins: effectiveCoins(player, worldCoins) }),
         ...(quests === undefined ? {} : { quests }),
         ...(tools === undefined ? {} : { tools, equippedTool: this.equippedToolId(player) }),
       },
@@ -2087,8 +2117,9 @@ export class WorldRuntime {
    * only names the focused NPC and the trade; range, ownership, affordability
    * and all inventory/tool changes are validated and applied from authoritative
    * state. Every check runs before the first mutation, so a refused trade
-   * leaves inventory, tools, dialogue cursors and cooldowns untouched. Barter
-   * is not chat: there is no mute gate and no talk or trade cooldown.
+   * leaves inventory, coins, tools, stock counts, events, dialogue cursors and
+   * cooldowns untouched. Barter is not chat: there is no mute gate and no talk
+   * or trade cooldown.
    */
   private handleTrade(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
     const payload = context.command.payload;
@@ -2133,6 +2164,12 @@ export class WorldRuntime {
         return { ok: false, error: "You don't have what that trade needs.", code: "trade_cannot_afford" };
       }
     }
+    // Coin affordability is checked after item affordability so a trade that
+    // needs both reports missing items first, and before any mutation.
+    const giveCoins = trade.give.coins ?? 0;
+    if (giveCoins > 0 && effectiveCoins(player, this.world.coins) < giveCoins) {
+      return { ok: false, error: "You don't have enough coins.", code: "trade_not_enough_coins" };
+    }
     // Consume the give side first (removing keys that reach zero), then add the
     // receive side, so an item on both sides nets out correctly.
     for (const [item, count] of Object.entries(trade.give.items)) {
@@ -2143,8 +2180,15 @@ export class WorldRuntime {
         delete player.inventory[item];
       }
     }
+    if (giveCoins > 0) {
+      setStoredCoins(player, effectiveCoins(player, this.world.coins) - giveCoins);
+    }
     for (const [item, count] of Object.entries(trade.receive.items)) {
       player.inventory[item] = (player.inventory[item] ?? 0) + count;
+    }
+    const receiveCoins = trade.receive.coins ?? 0;
+    if (receiveCoins > 0 && this.world.coins !== undefined) {
+      addStoredCoins(player, this.world.coins, receiveCoins);
     }
     grantStoredTools(player, trade.receive.tools);
     // A granted charge-limited tool starts full; unlimited tools stay untouched.
@@ -2366,6 +2410,12 @@ export class WorldRuntime {
           // In an equip world, auto-select the first owned configured tool only
           // when the player had no valid active tool; an existing one stays.
           this.ensureEquippedTool(player);
+        }
+        if (quest.reward.coins !== undefined && this.world.coins !== undefined) {
+          // Coins are host-local and grant atomically with the rest of the
+          // completion, clamped at the maximum balance. Repeatable quests
+          // grant them again on every completed cycle.
+          addStoredCoins(player, this.world.coins, quest.reward.coins);
         }
         setStoredQuestStatus(player, npc.id, quest.id, "done");
       }
