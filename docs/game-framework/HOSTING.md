@@ -84,6 +84,12 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
             { "from": 30, "to": 90, "activity": "patrolling", "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }] }
           ] }
       ],
+      "scene": {                        // optional decorative Baku GLBs; host-local, not signed gameplay
+        "props": [
+          { "asset": "cafe-set", "x": 5.2, "z": -2.8 },
+          { "asset": "tree", "x": -15, "z": 6, "scale": 1 }
+        ]
+      },
       "spawn": { "x": 0, "z": 0 },      // optional default spawn for newly created players (within bounds)
       "garden": {
         "growSeconds": 20,              // 0 in tests for deterministic harvest
@@ -128,6 +134,16 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   the signed manifest `gameplay` descriptor and are not exported across portals; clients render and animate them from
   interest only. The CLI defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s greeting /
   patrolling schedule for plaza and garden.
+- `scene.props` are **decorative only**, rendered by the reference client from the Baku-generated GLBs
+  (`/world-assets/spike/tree.glb`, `cafe-set.glb`). Supported assets are `tree` and `cafe-set`; each prop has finite
+  `x`/`z` within ±`boundsHalfExtent`, optional finite `yaw` in radians (default 0) and optional uniform `scale` in
+  `[0.25, 4]` (default 1); at most 64 props per world. Malformed values or unknown assets fail startup (`world-host:
+  scene ...`). Scene props are **not** signed, not in manifest `gameplay`, not persisted in `WorldSave`, and **do not
+  derive collision**: declare matching `collision` boxes/circles separately when a prop should block players (the CLI
+  demo and `examples/local.json` do this for their café and trees). `/worlds` exposes the resolved `scene` as host-local
+  convenience; older hosts omit it and clients then render no scenic props. The demo plaza scene is a café at
+  `(5.2, -2.8)` plus trees at `(-15, 6)` and `(14, 7)`; the garden has the two trees only so the default plots stay
+  clear. Plaza collision adds the café box and two tree circles; garden collision adds the two tree circles.
 - `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
@@ -193,7 +209,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null) and `spawn` for client prediction/prompts |
+| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts and host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`) |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
@@ -383,6 +399,8 @@ the source manifest from trust, verifies the export
 - NPCs: at most 32 per world, 128 route points each, speed in `(0, 20]`, up to 16 schedule segments with a cycle of at
   most 86400 s and activity strings ≤64 chars; all active routes are path-found and validated when the runtime is
   created.
+- Scene props: at most 64 per world, supported assets `tree`/`cafe-set`, x/z within bounds, yaw finite radians, scale in
+  `[0.25, 4]`. Scene is host-local `/worlds` data and never signed.
 
 ### Host-authoritative movement and collision
 

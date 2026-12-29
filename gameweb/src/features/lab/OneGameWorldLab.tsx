@@ -1,6 +1,6 @@
 import { Client, type Room as ColyseusRoom } from "@colyseus/sdk";
 import { Link } from "one";
-import { Animation, Scene, World } from "one/game";
+import { Animation, Scene, World, type ModelViewerPart } from "one/game";
 import { useEffect, useRef, useState } from "react";
 import {
   AnimationStateMachine,
@@ -18,6 +18,7 @@ import { buildPlayerSessionProof, buildPortalConsentEvent, ensureLabPubkey, rand
 import { useFriends } from "./use-friends";
 import { WorldSocialPanel } from "./WorldSocialPanel";
 import { checkWorldManifest, gameplayFromManifest, type GameplayManifestData } from "./world-manifest";
+import { composeScenePart } from "./scene-props";
 
 /**
  * Reference client for the Creaton world protocol. It is intentionally world-agnostic: the host advertises worlds,
@@ -34,6 +35,27 @@ const MIN_CAMERA_PITCH = 0.2;
 const MAX_CAMERA_PITCH = 1.28;
 const MIN_CAMERA_RADIUS = 5;
 const MAX_CAMERA_RADIUS = 20;
+/** Baku-generated static scene GLBs the world lab can render; keep in sync with the host's supported scene assets. */
+const SCENE_ASSETS: Record<string, string> = { tree: "tree.glb", "cafe-set": "cafe-set.glb" };
+const sceneAssetCache = new Map<string, Promise<ModelViewerPart[]>>();
+
+function loadSceneAsset(asset: string): Promise<ModelViewerPart[]> {
+  const file = SCENE_ASSETS[asset];
+  if (!file) return Promise.reject(new Error(`Unsupported scene asset: ${asset}`));
+  let pending = sceneAssetCache.get(asset);
+  if (!pending) {
+    pending = (async () => {
+      const response = await fetch(`/world-assets/spike/${file}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`${file} HTTP ${response.status}`);
+      return Scene.glb(await response.arrayBuffer());
+    })();
+    sceneAssetCache.set(asset, pending);
+    void pending.catch(() => {
+      if (sceneAssetCache.get(asset) === pending) sceneAssetCache.delete(asset);
+    });
+  }
+  return pending;
+}
 
 interface AvatarAssets {
   prefab: number;
@@ -78,11 +100,21 @@ interface WorldInfo {
   playerRadius?: number;
   interactionRange?: number | null;
   spawn?: { x: number; z: number };
+  /** Host-local decorative scene props (unsigned convenience; `/worlds` only, not manifest gameplay). */
+  scene?: { props?: SceneProp[] };
   /** Browser-side manifest verification result (signed/expiry/server/world binding). */
   manifestVerified?: boolean;
   /** Manifest hash when verification succeeded. */
   verifiedManifestHash?: string;
   manifestReason?: string;
+}
+
+interface SceneProp {
+  asset: string;
+  x: number;
+  z: number;
+  yaw?: number;
+  scale?: number;
 }
 
 interface DirectoryWorld {
@@ -579,6 +611,10 @@ export function OneGameWorldLab() {
     const plotEntities = new Map<string, { signature: string; ids: number[] }>();
     let lastPlots: PlotView[] = [];
     let lastNpcs: NpcView[] = [];
+    const sceneProps = activeWorld.scene?.props ?? [];
+    let scenePropIds: number[] = [];
+    let sceneLoadedAssets: string[] = [];
+    let sceneError: string | null = null;
     let selfEntity: number | null = null;
     let selfAnimation: AnimationStateMachine | null = null;
     let selfClip = "Idle";
@@ -625,12 +661,45 @@ export function OneGameWorldLab() {
       for (const avatar of playerEntities.values()) world.despawn(avatar.entity);
       for (const avatar of npcEntities.values()) world.despawn(avatar.entity);
       for (const plot of plotEntities.values()) for (const id of plot.ids) world.despawn(id);
+      for (const id of scenePropIds) world.despawn(id);
       if (selfEntity !== null) world.despawn(selfEntity);
       playerEntities.clear();
       npcEntities.clear();
       plotEntities.clear();
+      scenePropIds = [];
       selfEntity = null;
     };
+
+    // Decorative Baku GLBs advertised by this host in `/worlds`. They are visual only: collisions are separate host
+    // config, and a missing/unknown asset degrades to no scenery without blocking the join.
+    const loadSceneProps = async () => {
+      if (sceneProps.length === 0) return;
+      for (const asset of [...new Set(sceneProps.map((prop) => prop.asset))]) {
+        if (cancelled) return;
+        try {
+          const parts = await loadSceneAsset(asset);
+          if (cancelled) return;
+          sceneLoadedAssets.push(asset);
+          for (const prop of sceneProps) {
+            if (prop.asset !== asset || !Number.isFinite(prop.x) || !Number.isFinite(prop.z)) continue;
+            const yaw = typeof prop.yaw === "number" && Number.isFinite(prop.yaw) ? prop.yaw : 0;
+            const yawQuat = Scene.turn(yaw);
+            for (const part of parts) {
+              const posed = composeScenePart(prop, part, yawQuat);
+              scenePropIds.push(
+                world.spawn(
+                  Scene.Transform({ position: posed.position, rotation: posed.rotation, scale: posed.scale }),
+                  Scene.Model({ mesh: part.mesh, material: part.material, color: part.color }),
+                ),
+              );
+            }
+          }
+        } catch (error) {
+          if (!cancelled) sceneError = error instanceof Error ? error.message : String(error);
+        }
+      }
+    };
+    void loadSceneProps();
 
     const applyInterest = (payload: InterestPayload) => {
       if (cancelled) return;
@@ -1054,6 +1123,12 @@ export function OneGameWorldLab() {
         activity: lastNpcs.find((npc) => npc.id === id)?.activity ?? null,
       })),
       dialogue: dialogueRef.current,
+      scene: {
+        props: sceneProps.length,
+        entities: scenePropIds.length,
+        loaded: [...sceneLoadedAssets],
+        error: sceneError,
+      },
       collision: {
         boxes: collisionWorld.boxes.length,
         circles: collisionWorld.circles.length,
@@ -1169,6 +1244,7 @@ export function OneGameWorldLab() {
     activeWorld?.playerRadius,
     activeWorld?.kind,
     activeWorld?.interactionRange,
+    activeWorld?.scene,
     hostUrl,
     hostServerId,
     playerPubkey,

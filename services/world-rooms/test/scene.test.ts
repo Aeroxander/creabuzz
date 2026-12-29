@@ -1,0 +1,511 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import {
+  generateServerKeypair,
+  serverKeypairFromHex,
+  verifyManifest,
+  type JsonValue,
+} from "@creaton/game-framework";
+import { DEFAULT_WORLDS } from "../src/cli.js";
+import {
+  MAX_SCENE_PROPS,
+  MAX_SCENE_PROP_SCALE,
+  MIN_SCENE_PROP_SCALE,
+  SUPPORTED_SCENE_ASSETS,
+  resolveHostConfig,
+  type ResolvedWorldDefinition,
+  type ScenePropDefinition,
+  type WorldDefinition,
+  type WorldHostConfig,
+} from "../src/config.js";
+import { createWorldHost } from "../src/server.js";
+
+const HOST_KEYS = serverKeypairFromHex("55".repeat(32));
+const RULES: JsonValue = {
+  tickRateHz: 10,
+  movement: { speedUnitsPerSecond: 6, boundsHalfExtent: 24 },
+  interest: { enterRadius: 12, exitRadius: 16, cellSize: 8 },
+  chat: { maxLength: 240, minIntervalMs: 400 },
+  maxPlayers: 8,
+};
+
+const PILLAR_BOXES = [
+  { id: "pillar-nw", minX: -12.25, maxX: -11.75, minZ: -12.25, maxZ: -11.75 },
+  { id: "pillar-ne", minX: 11.75, maxX: 12.25, minZ: -12.25, maxZ: -11.75 },
+  { id: "pillar-sw", minX: -12.25, maxX: -11.75, minZ: 11.75, maxZ: 12.25 },
+  { id: "pillar-se", minX: 11.75, maxX: 12.25, minZ: 11.75, maxZ: 12.25 },
+];
+const TREE_CIRCLES = [
+  { id: "tree-nw", x: -15, z: 6, radius: 0.82 },
+  { id: "tree-ne", x: 14, z: 7, radius: 0.82 },
+];
+const PLAZA_SCENE_PROPS: ScenePropDefinition[] = [
+  { asset: "cafe-set", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
+  { asset: "tree", x: -15, z: 6, scale: 1 },
+  { asset: "tree", x: 14, z: 7, scale: 1 },
+];
+const GARDEN_SCENE_PROPS: ScenePropDefinition[] = [
+  { asset: "tree", x: -15, z: 6, scale: 1 },
+  { asset: "tree", x: 14, z: 7, scale: 1 },
+];
+
+function withSceneDefaults(props: ScenePropDefinition[]) {
+  return props.map(({ asset, x, z, yaw = 0, scale = 1 }) => ({ asset, x, z, yaw, scale }));
+}
+
+const PLAZA_RESOLVED_SCENE_PROPS = withSceneDefaults(PLAZA_SCENE_PROPS);
+const GARDEN_RESOLVED_SCENE_PROPS = withSceneDefaults(GARDEN_SCENE_PROPS);
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+function resolveWorlds(worlds: WorldDefinition[]): ResolvedWorldDefinition[] {
+  return resolveHostConfig({
+    serverId: "scene-config-test",
+    url: "http://127.0.0.1:4999",
+    dataDir: "/tmp/creaton-scene-config-unused",
+    keypair: HOST_KEYS,
+    ruleset: { rules: RULES },
+    worlds,
+  }).worlds;
+}
+
+function worldWithScene(scene: unknown): WorldDefinition {
+  return { worldId: "plaza", name: "Plaza", kind: "plaza", scene: scene as WorldDefinition["scene"] };
+}
+
+function resolveSceneProps(scene: unknown): ResolvedWorldDefinition["scene"]["props"] {
+  return resolveWorlds([worldWithScene(scene)])[0]!.scene.props;
+}
+
+async function readExampleWorlds(): Promise<WorldDefinition[]> {
+  const raw = JSON.parse(
+    await readFile(new URL("../examples/local.json", import.meta.url), "utf8"),
+  ) as Partial<WorldHostConfig>;
+  assert.ok(Array.isArray(raw.worlds));
+  return raw.worlds;
+}
+
+test("scene config exposes the supported assets/limits and defaults omitted scenes to empty props", () => {
+  assert.deepEqual(SUPPORTED_SCENE_ASSETS, ["tree", "cafe-set"]);
+  assert.equal(MAX_SCENE_PROPS, 64);
+  assert.equal(MIN_SCENE_PROP_SCALE, 0.25);
+  assert.equal(MAX_SCENE_PROP_SCALE, 4);
+
+  const resolved = resolveWorlds([
+    { worldId: "omitted", name: "Omitted", kind: "plaza" },
+    { worldId: "empty-scene", name: "Empty Scene", kind: "plaza", scene: {} },
+    { worldId: "empty-props", name: "Empty Props", kind: "plaza", scene: { props: [] } },
+  ]);
+  assert.deepEqual(
+    resolved.map((world) => world.scene),
+    [{ props: [] }, { props: [] }, { props: [] }],
+  );
+});
+
+test("scene props keep config order, resolve yaw/scale defaults, and drop unknown fields", () => {
+  const resolved = resolveWorlds([
+    {
+      worldId: "plaza",
+      name: "Plaza",
+      kind: "plaza",
+      scene: {
+        ignoredSceneField: "drop",
+        props: [
+          { asset: "tree", x: 1, z: 2, extra: "drop", nested: { evil: true } },
+          { asset: "cafe-set", x: -3, z: 4, yaw: 2 * Math.PI + 0.5, scale: 0.5, rotation: "drop" },
+          { asset: "tree", x: 24, z: -24, yaw: -7.25, scale: 4 },
+          { asset: "cafe-set", x: 0, z: 0, scale: 0.25 },
+        ],
+      } as unknown as WorldDefinition["scene"],
+    },
+  ])[0]!;
+
+  assert.deepEqual(resolved.scene.props, [
+    { asset: "tree", x: 1, z: 2, yaw: 0, scale: 1 },
+    { asset: "cafe-set", x: -3, z: 4, yaw: 2 * Math.PI + 0.5, scale: 0.5 },
+    { asset: "tree", x: 24, z: -24, yaw: -7.25, scale: 4 },
+    { asset: "cafe-set", x: 0, z: 0, yaw: 0, scale: 0.25 },
+  ]);
+  assert.deepEqual(Object.keys(resolved.scene), ["props"]);
+  for (const prop of resolved.scene.props) {
+    // Empty resolved prop key set is stable: no caller-supplied extras leak through.
+    assert.deepEqual(Object.keys(prop), ["asset", "x", "z", "yaw", "scale"]);
+  }
+  // Radians are not normalized.
+  assert.equal(resolved.scene.props[1]!.yaw, 2 * Math.PI + 0.5);
+  assert.equal(resolved.scene.props[2]!.yaw, -7.25);
+  assert.equal("ignoredSceneField" in resolved.scene, false);
+
+  const full = Array.from({ length: MAX_SCENE_PROPS }, (_, index) => ({
+    asset: "tree" as const,
+    x: -20 + (index % 40),
+    z: 0,
+  }));
+  assert.equal(resolveSceneProps({ props: full }).length, MAX_SCENE_PROPS);
+});
+
+test("scene config rejects malformed scenes, props, assets, positions, yaw and scale", () => {
+  const tooManyProps = Array.from({ length: MAX_SCENE_PROPS + 1 }, (_, index) => ({
+    asset: "tree",
+    x: index % 20,
+    z: 0,
+  }));
+  const cases: Array<{ name: string; scene: unknown; message: RegExp }> = [
+    { name: "string scene", scene: "north", message: /^world-host: scene for plaza must be an object/ },
+    { name: "array scene", scene: [], message: /^world-host: scene for plaza must be an object/ },
+    { name: "null scene", scene: null, message: /^world-host: scene for plaza must be an object/ },
+    { name: "props not an array", scene: { props: {} }, message: /^world-host: scene\.props for plaza must be an array/ },
+    { name: "string props", scene: { props: "tree" }, message: /^world-host: scene\.props for plaza must be an array/ },
+    { name: "null props", scene: { props: null }, message: /^world-host: scene\.props for plaza must be an array/ },
+    {
+      name: "more than 64 props",
+      scene: { props: tooManyProps },
+      message: /^world-host: scene\.props for plaza supports at most 64 entries/,
+    },
+    { name: "null prop", scene: { props: [null] }, message: /^world-host: scene\.props\[0\] for plaza must be an object/ },
+    { name: "string prop", scene: { props: ["tree"] }, message: /^world-host: scene\.props\[0\] for plaza must be an object/ },
+    { name: "array prop", scene: { props: [[]] }, message: /^world-host: scene\.props\[0\] for plaza must be an object/ },
+    {
+      name: "missing asset",
+      scene: { props: [{ x: 0, z: 0 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set/,
+    },
+    {
+      name: "unknown asset",
+      scene: { props: [{ asset: "rock", x: 0, z: 0 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set/,
+    },
+    {
+      name: "case-mismatched asset",
+      scene: { props: [{ asset: "Tree", x: 0, z: 0 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set/,
+    },
+    {
+      name: "non-string asset",
+      scene: { props: [{ asset: 7, x: 0, z: 0 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.asset must be one of tree, cafe-set/,
+    },
+    {
+      name: "missing x",
+      scene: { props: [{ asset: "tree", z: 0 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.x must be a finite number/,
+    },
+    {
+      name: "NaN x",
+      scene: { props: [{ asset: "tree", x: Number.NaN, z: 0 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.x must be a finite number/,
+    },
+    {
+      name: "infinite z",
+      scene: { props: [{ asset: "tree", x: 0, z: Number.POSITIVE_INFINITY }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.z must be a finite number/,
+    },
+    {
+      name: "string z",
+      scene: { props: [{ asset: "tree", x: 0, z: "0" }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.z must be a finite number/,
+    },
+    {
+      name: "x above bounds",
+      scene: { props: [{ asset: "tree", x: 24.01, z: 0 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.x must be within ±24 of the origin/,
+    },
+    {
+      name: "x below negative bounds",
+      scene: { props: [{ asset: "tree", x: -25, z: 0 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.x must be within ±24 of the origin/,
+    },
+    {
+      name: "z above bounds",
+      scene: { props: [{ asset: "tree", x: 0, z: 24.01 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.z must be within ±24 of the origin/,
+    },
+    {
+      name: "z below negative bounds",
+      scene: { props: [{ asset: "tree", x: 0, z: -25 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.z must be within ±24 of the origin/,
+    },
+    {
+      name: "NaN yaw",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, yaw: Number.NaN }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.yaw must be a finite number when present/,
+    },
+    {
+      name: "infinite yaw",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, yaw: Number.POSITIVE_INFINITY }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.yaw must be a finite number when present/,
+    },
+    {
+      name: "string yaw",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, yaw: "0" }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.yaw must be a finite number when present/,
+    },
+    {
+      name: "NaN scale",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, scale: Number.NaN }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.scale must be a finite number between 0\.25 and 4/,
+    },
+    {
+      name: "infinite scale",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, scale: Number.POSITIVE_INFINITY }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.scale must be a finite number between 0\.25 and 4/,
+    },
+    {
+      name: "string scale",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, scale: "1" }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.scale must be a finite number between 0\.25 and 4/,
+    },
+    {
+      name: "scale below minimum",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, scale: 0.24 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.scale must be a finite number between 0\.25 and 4/,
+    },
+    {
+      name: "scale above maximum",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, scale: 4.01 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.scale must be a finite number between 0\.25 and 4/,
+    },
+    {
+      name: "zero scale",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, scale: 0 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.scale must be a finite number between 0\.25 and 4/,
+    },
+    {
+      name: "negative scale",
+      scene: { props: [{ asset: "tree", x: 0, z: 0, scale: -1 }] },
+      message: /^world-host: scene\.props\[0\] for plaza\.scale must be a finite number between 0\.25 and 4/,
+    },
+  ];
+  for (const { name, scene, message } of cases) {
+    assert.throws(
+      () => resolveSceneProps(scene),
+      (error: unknown) => {
+        assert.ok(error instanceof Error, name);
+        assert.match(error.message, message, name);
+        return true;
+      },
+      name,
+    );
+  }
+});
+
+test("scene props do not derive or mutate collision", () => {
+  const collision = {
+    boxes: [{ id: "crate", minX: -1, maxX: 1, minZ: -1, maxZ: 1 }],
+    circles: [{ id: "existing-tree", x: 5, z: 5, radius: 0.5 }],
+  };
+  const withCollision = resolveWorlds([
+    {
+      worldId: "plaza",
+      name: "Plaza",
+      kind: "plaza",
+      collision,
+      scene: { props: [{ asset: "tree", x: 10, z: 10 }, { asset: "cafe-set", x: -10, z: -10 }] },
+    },
+  ])[0]!;
+  // The scene adds no boxes/circles and leaves the configured layout byte-for-byte equivalent.
+  assert.deepEqual(withCollision.collision, collision);
+  assert.deepEqual(Object.keys(withCollision.collision), ["boxes", "circles"]);
+  assert.deepEqual(collision, {
+    boxes: [{ id: "crate", minX: -1, maxX: 1, minZ: -1, maxZ: 1 }],
+    circles: [{ id: "existing-tree", x: 5, z: 5, radius: 0.5 }],
+  });
+
+  const sceneOnly = resolveWorlds([worldWithScene({ props: [{ asset: "tree", x: 0, z: 0 }] })])[0]!;
+  assert.deepEqual(sceneOnly.collision, { boxes: [], circles: [] });
+});
+
+test("GET /worlds exposes scene while manifests and the world save stay scene-free", async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-scene-host-"));
+  const port = await freePort();
+  const keypair = generateServerKeypair();
+  const collision = {
+    boxes: [{ id: "crate", minX: 2, maxX: 4, minZ: -1, maxZ: 1 }],
+    circles: [{ id: "existing-tree", x: 8, z: 8, radius: 1.5 }],
+  };
+  const host = await createWorldHost({
+    serverId: "scene-host",
+    url: `http://127.0.0.1:${port}`,
+    dataDir,
+    keypair,
+    ruleset: { gameId: "scene-host-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    origins: [`http://127.0.0.1:${port}`],
+    worlds: [
+      {
+        worldId: "plaza",
+        name: "Plaza",
+        kind: "plaza",
+        playerCapacity: 8,
+        collision,
+        scene: { props: [{ asset: "cafe-set", x: 1, z: 2, yaw: 0.75, scale: 1.5 }] },
+      },
+      { worldId: "garden", name: "Garden", kind: "garden", playerCapacity: 8, garden: { growSeconds: 20 } },
+    ],
+  });
+  try {
+    await host.listen(port, "127.0.0.1");
+    const response = await fetch(`http://127.0.0.1:${port}/worlds`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { worlds: any[] };
+    assert.deepEqual(
+      body.worlds.map((world) => world.worldId),
+      ["plaza", "garden"],
+    );
+    assert.deepEqual(body.worlds[0]!.scene, {
+      props: [{ asset: "cafe-set", x: 1, z: 2, yaw: 0.75, scale: 1.5 }],
+    });
+    assert.deepEqual(body.worlds[1]!.scene, { props: [] });
+    // Scene is host-local convenience data, not gameplay: collision is untouched.
+    assert.deepEqual(body.worlds[0]!.collision, collision);
+    assert.deepEqual(body.worlds[1]!.collision, { boxes: [], circles: [] });
+
+    for (const world of body.worlds) {
+      const manifest = world.manifest;
+      assert.equal(
+        verifyManifest(manifest, { now: Math.floor(Date.now() / 1000), expectedServerPubkey: keypair.pubkey }).ok,
+        true,
+      );
+      assert.equal("scene" in manifest, false, `${world.worldId} manifest must not carry scene`);
+      assert.equal("scene" in manifest.gameplay, false, `${world.worldId} gameplay must not carry scene`);
+      assert.equal(JSON.stringify(manifest).includes("cafe-set"), false);
+    }
+
+    const runtime = host.runtimes.get("plaza")!;
+    assert.equal("scene" in runtime.state, false, "WorldSave must not carry scene");
+    assert.equal(JSON.stringify(runtime.state).includes("cafe-set"), false);
+    runtime.markDirty();
+    await runtime.flush();
+    const savedRaw = await readFile(path.join(dataDir, "worlds", "plaza.json"), "utf8");
+    const saved = JSON.parse(savedRaw) as Record<string, unknown>;
+    assert.equal("scene" in saved, false, "persisted world save must not carry scene");
+    assert.equal(savedRaw.includes("cafe-set"), false);
+  } finally {
+    await host.shutdown();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("CLI default demo worlds carry the specified props and matching collision", async () => {
+  const worlds = resolveWorlds(DEFAULT_WORLDS);
+  assert.deepEqual(worlds.map((world) => world.worldId), ["plaza", "garden"]);
+  assert.deepEqual(worlds[0]!.scene.props, PLAZA_RESOLVED_SCENE_PROPS);
+  assert.deepEqual(worlds[1]!.scene.props, GARDEN_RESOLVED_SCENE_PROPS);
+  assert.deepEqual(worlds[0]!.collision, {
+    boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }],
+    circles: TREE_CIRCLES,
+  });
+  assert.deepEqual(worlds[1]!.collision, { boxes: PILLAR_BOXES, circles: TREE_CIRCLES });
+});
+
+test("examples/local.json demo worlds carry the specified props and matching collision", async () => {
+  const worlds = resolveWorlds(await readExampleWorlds());
+  assert.deepEqual(worlds.map((world) => world.worldId), ["plaza", "garden"]);
+  assert.deepEqual(worlds[0]!.scene.props, PLAZA_RESOLVED_SCENE_PROPS);
+  assert.deepEqual(worlds[1]!.scene.props, GARDEN_RESOLVED_SCENE_PROPS);
+  assert.deepEqual(worlds[0]!.collision, {
+    boxes: [...PILLAR_BOXES, { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 }],
+    circles: TREE_CIRCLES,
+  });
+  assert.deepEqual(worlds[1]!.collision, { boxes: PILLAR_BOXES, circles: TREE_CIRCLES });
+});
+
+async function openDemoHost(worlds: WorldDefinition[], label: string): Promise<{ base: string; scene: unknown[] }> {
+  const dataDir = await mkdtemp(path.join(tmpdir(), `creaton-scene-demo-${label}-`));
+  const port = await freePort();
+  const keypair = generateServerKeypair();
+  const host = await createWorldHost({
+    serverId: `scene-demo-${label}`,
+    url: `http://127.0.0.1:${port}`,
+    dataDir,
+    keypair,
+    ruleset: { gameId: "scene-demo-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    origins: [`http://127.0.0.1:${port}`],
+    worlds,
+  });
+  try {
+    await host.listen(port, "127.0.0.1");
+    const response = await fetch(`http://127.0.0.1:${port}/worlds`);
+    assert.equal(response.status, 200, label);
+    const body = (await response.json()) as { worlds: Array<{ worldId: string; scene: unknown }> };
+    return { base: `http://127.0.0.1:${port}`, scene: body.worlds.map((world) => world.scene) };
+  } finally {
+    await host.shutdown();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}
+
+async function assertGuideBaseRoutesReachable(worlds: WorldDefinition[], label: string): Promise<void> {
+  const dataDir = await mkdtemp(path.join(tmpdir(), `creaton-scene-base-${label}-`));
+  const keypair = generateServerKeypair();
+  // Demo Guides use a schedule, so runtime creation normally validates only the
+  // scheduled routes. Strip the schedule on a throwaway host to prove the base
+  // route is also reachable with the tree circles in place.
+  const baseWorlds = worlds.map((world) => ({
+    ...world,
+    scene: undefined,
+    npcs: world.npcs?.map((npc) => ({ ...npc, schedule: undefined })),
+  }));
+  const host = await createWorldHost({
+    serverId: `scene-base-${label}`,
+    url: "http://127.0.0.1:4999",
+    dataDir,
+    keypair,
+    ruleset: { gameId: "scene-base-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    worlds: baseWorlds,
+  });
+  try {
+    assert.equal(host.runtimes.size, 2, `${label}: both demo worlds should open with base routes`);
+    for (const runtime of host.runtimes.values()) {
+      assert.equal(runtime.world.npcs[0]!.schedule.length, 0);
+    }
+  } finally {
+    await host.shutdown();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}
+
+test("CLI default demo worlds open, keep Guide base/scheduled routes reachable, and expose scene", async () => {
+  const worlds = DEFAULT_WORLDS;
+  const resolved = resolveWorlds(worlds);
+  const opened = await openDemoHost(worlds, "cli");
+  assert.deepEqual(
+    opened.scene,
+    resolved.map((world) => world.scene),
+    "CLI host /worlds should advertise the resolved scene per world",
+  );
+  assert.deepEqual(opened.scene, [
+    { props: PLAZA_RESOLVED_SCENE_PROPS },
+    { props: GARDEN_RESOLVED_SCENE_PROPS },
+  ]);
+  // Both world runtimes opened (scheduled Guide routes validated by creation) above.
+  await assertGuideBaseRoutesReachable(worlds, "cli");
+});
+
+test("examples/local.json demo worlds open, keep Guide base/scheduled routes reachable, and expose scene", async () => {
+  const worlds = await readExampleWorlds();
+  const resolved = resolveWorlds(worlds);
+  const opened = await openDemoHost(worlds, "example");
+  assert.deepEqual(
+    opened.scene,
+    resolved.map((world) => world.scene),
+    "example host /worlds should advertise the resolved scene per world",
+  );
+  assert.deepEqual(opened.scene, [
+    { props: PLAZA_RESOLVED_SCENE_PROPS },
+    { props: GARDEN_RESOLVED_SCENE_PROPS },
+  ]);
+  await assertGuideBaseRoutesReachable(worlds, "example");
+});

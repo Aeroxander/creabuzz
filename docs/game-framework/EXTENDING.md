@@ -265,7 +265,10 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    A* NPC routes, timed schedules/activities and sends them in `world:interest.npcs`; `/lab/world` renders/interpolates
    them and talks to them with E (`talk` → `npc:talk` scripted lines), while the solo lab's NPC is still local. Browser
    manifest verification, shared browser session-proof/consent/command helpers and the default legacy-`move` gate are
-   in place. Next: NPC needs/branching dialogue, tools/energy, save/load and the lab farm becoming host gameplay. The controller is flat-ground today. Keep Godot as a single-client pivot decision, not a second client maintained in parallel.
+   in place, and the world lab composes host-advertised Baku café/tree scene props. Next: NPC needs/branching dialogue,
+   tools/energy, farm persistence verification and content-pipeline work (humanoid villagers, converted CC0 packs, more
+   props/LODs/textures). The controller is flat-ground today. Keep Godot as a single-client pivot decision, not a second
+   client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow
    high-value claim. In that order of necessity, with tests for the exact claim each proves.

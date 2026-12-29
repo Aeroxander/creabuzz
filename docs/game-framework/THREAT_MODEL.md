@@ -44,6 +44,7 @@ These are enforced by the kernel/host and covered by tests:
 | Restart persistence | Atomic fsync+rename JSON snapshots; clock, players, claims/crops and ledgers survive restart. A failed save keeps the dirty flag and retries; shutdown waits for queued writes before releasing the lock. |
 | Interest is filtered | Spatial grid with radius/hysteresis; two-client runtime + browser tests show a far player is not sent; self is not duplicated in the player list. |
 | Host NPCs are server-controlled | Each world simulates its configured NPCs on the host tick with the shared A* grid/follower; every base/schedule route is validated at runtime creation and NPC state is never persisted. Schedules are static host config: the host picks `[from,to)` segments from the persisted clock and resets the NPC to the segment start; clients cannot choose activities or move NPCs. `talk {npcId}` is range-checked (shared 2.5 m) against the authoritative player/NPC poses, rejects silent NPCs, muted players and repeat attempts within 250 ms, and only ever emits host-configured dialogue lines (never player-supplied text). |
+| Scenery is presentation, not authority | Host `/worlds` scene props are validated (supported `tree`/`cafe-set` assets, ≤64 props, finite coords/yaw, scale 0.25..4) but unsigned, host-local and never part of manifest gameplay, saves or portals. The client renders only its allowlisted GLB assets and derives no collision; scene changes can only alter visuals. Host collisions for blocking props are separate config carried in signed `gameplay`. |
 | Server-authoritative movement/action | The reference client sends `walk` input intents; the host runs the shared `CharacterController` over the XZ collision layout from signed manifest `gameplay` (`boxes`/`circles`, radius 0.38) with ≤1/60 s substeps, grounded-only jump/gravity and flat-ground landing, clears input unrefreshed for >4 ticks, and broadcasts accepted `x`/`z`/`yaw`/`y` in interest. A legacy absolute `move` command is disabled by default (`legacy_move_disabled`); a host can opt in with `allowLegacyMove: true` (bounds/step clamp + collision still apply). Host checks ownership/timing and owns inventory/claim state. `interact` is range-checked against the plot rectangle and re-validates ownership/role/state; successful actions emit generic `player:action` (`from`, `action`, `plotId?`) plus Garden events for remote `Use` replay. Client prediction/visuals are advisory. |
 
 ## What a host can still do
@@ -62,6 +63,10 @@ The host is the authority for its shard. That is the v0 trust assumption, not a 
   Discovery/ranking/reputation is the next layer; do not treat an unverified offer as trustworthy.
 - **Curate `/directory` listings.** The seed directory is convenience only; manifests are still verified by clients and
   listing a peer in `directoryPeerUrls` never grants portal/import trust.
+- **Choose or fabricate scenery.** `/worlds` scene props are unsigned host-local decoration; a host (or a tamperer of
+  that HTTP response) can change which Baku props appear or where. This is visual only: the client's allowlist limits
+  assets to known GLBs, no collision is derived from props, and signed gameplay/collision remain authoritative. Do not
+  treat scenery as a map/obstacle oracle; use the signed `manifest.gameplay.collision` for movement.
 - **Move, hide or invent NPCs, choose what they say and when they work.** Routes, schedules, activity labels and
   dialogue lines are operator config outside the signed manifest `gameplay` descriptor, and the host can teleport,
   omit or change NPCs at will (including arbitrary segment resets). Clients cannot drive NPCs, pick their schedule or

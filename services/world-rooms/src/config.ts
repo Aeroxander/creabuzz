@@ -33,6 +33,37 @@ export interface WorldCollisionDefinition {
   circles?: CircleCollider[];
 }
 
+/** Assets the reference client can render as decorative scene props. */
+export const SUPPORTED_SCENE_ASSETS = ["tree", "cafe-set"] as const;
+
+/** One supported decorative scene asset name. */
+export type SceneAsset = (typeof SUPPORTED_SCENE_ASSETS)[number];
+
+/**
+ * One decorative prop placed on the XZ plane. Props are host-local convenience
+ * data: they never add collision or enter the signed manifest or world save.
+ */
+export interface ScenePropDefinition {
+  /** Supported asset name the client resolves under its world-assets path. */
+  asset: SceneAsset;
+  /** Position on the XZ plane; finite and within ±`boundsHalfExtent`. */
+  x: number;
+  z: number;
+  /** Rotation in radians; finite, kept exactly as supplied. Defaults to 0. */
+  yaw?: number;
+  /** Uniform scale; finite and within [0.25, 4]. Defaults to 1. */
+  scale?: number;
+}
+
+/** Normalized decorative prop with every optional field resolved. */
+export interface ResolvedScenePropDefinition {
+  asset: SceneAsset;
+  x: number;
+  z: number;
+  yaw: number;
+  scale: number;
+}
+
 /** One waypoint of an NPC route on the XZ plane. */
 export interface NpcRoutePoint {
   x: number;
@@ -124,6 +155,11 @@ export interface WorldDefinition {
   garden?: GardenWorldOptions;
   /** Static obstacles the host enforces when moving players. Omitted means an empty layout. */
   collision?: WorldCollisionDefinition;
+  /**
+   * Decorative props advertised to clients through `/worlds`. Purely visual:
+   * they are not collision, signed manifest gameplay, or persisted world state.
+   */
+  scene?: { props?: ScenePropDefinition[] };
   /** Deterministic host-driven NPCs. Omitted means no NPCs (`[]`). */
   npcs?: NpcDefinition[];
   /**
@@ -199,6 +235,8 @@ export interface ResolvedWorldDefinition {
   garden?: Required<GardenWorldOptions>;
   /** Normalized collision layout (only ids and finite numeric bounds are kept). */
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
+  /** Normalized decorative props in config order; always present (`{ props: [] }` when omitted). */
+  scene: { props: ResolvedScenePropDefinition[] };
   /** Normalized NPC definitions (only id/name/kind/route/speed/loop/dialogue/schedule are kept). */
   npcs: ResolvedNpcDefinition[];
   /** Validated default spawn for newly created players. */
@@ -275,6 +313,12 @@ export const MAX_NPC_SCHEDULE_SEGMENTS = 16;
 export const MAX_NPC_SCHEDULE_SECONDS = 86400;
 /** Upper bound on one activity label, in characters after trimming. */
 export const MAX_NPC_ACTIVITY_LENGTH = 64;
+/** Upper bound on decorative props per world, so a huge config stays bounded. */
+export const MAX_SCENE_PROPS = 64;
+/** Smallest allowed decorative prop scale. */
+export const MIN_SCENE_PROP_SCALE = 0.25;
+/** Largest allowed decorative prop scale. */
+export const MAX_SCENE_PROP_SCALE = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -371,6 +415,66 @@ function resolveWorldSpawn(worldId: string, raw: unknown, boundsHalfExtent: numb
     throw new Error(`world-host: spawn for ${worldId} must be within ±${boundsHalfExtent} of the origin`);
   }
   return { x: raw.x, z: raw.z };
+}
+
+/**
+ * Validate and normalize one world's decorative scene props. Only
+ * `asset`/`x`/`z`/`yaw`/`scale` are copied, so unknown scene and prop fields
+ * never reach `/worlds`. Malformed values are rejected rather than dropped:
+ * an operator typo would otherwise silently remove or misplace a visual prop.
+ * This never touches collision, the signed manifest, or persisted state.
+ */
+function resolveWorldScene(worldId: string, raw: unknown, boundsHalfExtent: number): { props: ResolvedScenePropDefinition[] } {
+  if (raw === undefined) return { props: [] };
+  if (!isRecord(raw)) throw new Error(`world-host: scene for ${worldId} must be an object`);
+  const rawProps = raw.props === undefined ? [] : raw.props;
+  if (!Array.isArray(rawProps)) throw new Error(`world-host: scene.props for ${worldId} must be an array`);
+  if (rawProps.length > MAX_SCENE_PROPS) {
+    throw new Error(`world-host: scene.props for ${worldId} supports at most ${MAX_SCENE_PROPS} entries`);
+  }
+  const props = rawProps.map((entry, index): ResolvedScenePropDefinition => {
+    const label = `scene.props[${index}] for ${worldId}`;
+    if (!isRecord(entry)) throw new Error(`world-host: ${label} must be an object`);
+    if (typeof entry.asset !== "string" || !(SUPPORTED_SCENE_ASSETS as readonly string[]).includes(entry.asset)) {
+      throw new Error(`world-host: ${label}.asset must be one of ${SUPPORTED_SCENE_ASSETS.join(", ")}`);
+    }
+    const asset = entry.asset as SceneAsset;
+    const positions: Record<"x" | "z", number> = { x: 0, z: 0 };
+    for (const axis of ["x", "z"] as const) {
+      const value = entry[axis];
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw new Error(`world-host: ${label}.${axis} must be a finite number`);
+      }
+      if (Math.abs(value) > boundsHalfExtent) {
+        throw new Error(`world-host: ${label}.${axis} must be within ±${boundsHalfExtent} of the origin`);
+      }
+      positions[axis] = value;
+    }
+    let yaw = 0;
+    if (entry.yaw !== undefined) {
+      if (typeof entry.yaw !== "number" || !Number.isFinite(entry.yaw)) {
+        throw new Error(`world-host: ${label}.yaw must be a finite number when present`);
+      }
+      // Radians are kept exactly as supplied; callers may pass outside [-π, π].
+      yaw = entry.yaw;
+    }
+    let scale = 1;
+    if (entry.scale !== undefined) {
+      if (
+        typeof entry.scale !== "number" ||
+        !Number.isFinite(entry.scale) ||
+        entry.scale < MIN_SCENE_PROP_SCALE ||
+        entry.scale > MAX_SCENE_PROP_SCALE
+      ) {
+        throw new Error(
+          `world-host: ${label}.scale must be a finite number between ${MIN_SCENE_PROP_SCALE} and ${MAX_SCENE_PROP_SCALE}`,
+        );
+      }
+      scale = entry.scale;
+    }
+    return { asset, x: positions.x, z: positions.z, yaw, scale };
+  });
+  return { props };
 }
 
 /**
@@ -613,6 +717,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     seenRoomTypes.add(roomType);
     const gardenDefaults = world.kind === "garden";
     const collision = resolveWorldCollision(world.worldId, world.collision);
+    const scene = resolveWorldScene(world.worldId, world.scene, settings.boundsHalfExtent);
     const npcs = resolveWorldNpcs(world.worldId, world.npcs, settings.boundsHalfExtent);
     const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
     const garden = gardenDefaults
@@ -637,6 +742,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
         world.features ?? (world.kind === "garden" ? ["presence", "chat", "emotes", "portals", "claims", "garden"] : ["presence", "chat", "emotes", "portals"]),
       ...(garden === undefined ? {} : { garden }),
       collision,
+      scene,
       npcs,
       spawn,
     };

@@ -151,6 +151,14 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   the HUD dialogue line (`world-lab-dialogue`); the generic `player:action` for `talk` plays `Use`. Lines cycle per
   player per NPC from index 0 and wrap; cursors/cooldown are session-ephemeral and reset on reconnect. Routes, collision
   and dialogue are host config; NPCs do not block players, are never persisted and are not in the signed manifest.
+- **Scene composition:** host `/worlds` may advertise decorative `scene.props` (validated `tree`/`cafe-set` assets with
+  x/z/yaw/scale). `/lab/world` loads the existing Baku `tree.glb`/`cafe-set.glb` (allowlisted, cached by asset), composes
+  each GLB part under the prop's yaw/uniform scale (`scene-props.ts`, 5 pure helper tests), spawns them as scenery and
+  clears them when the world changes. A missing asset records a `scene.error` and never blocks joining. Scene is unsigned
+  presentation, not in `manifest.gameplay`: it derives no collision, so demo host configs declare matching café/tree
+  collision separately (plaza: café at 5.2,-2.8 plus two trees; garden: the two trees only, clear of plots). The world lab
+  now renders the Baku café and orchard trees instead of only plot boxes and pillars. No new GLB was generated in this
+  slice and no CC0 pack has been converted yet.
 
 Integration evidence (two Chromium/WebGPU clients against a live host with one test box obstacle):
 
@@ -192,6 +200,12 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   `Guide guide · patrolling`, the NPC reset to the patrol route start and walked >0.4 m with `Walk`. The next wrap
   returned both to `greeting`, reset to the station and idled again. Screenshot:
   [images/one-game-world-lab-npc-schedule.png](images/one-game-world-lab-npc-schedule.png);
+- a **world scene run** with two clients against a host advertising café + two trees observed both clients loading
+  `tree.glb` and `cafe-set.glb` and reporting the same 63 spawned prop entities, `scene.error: null`; walking did not
+  change or duplicate the scenery; `/worlds` scene listed the three props, `manifest.gameplay` still had only
+  `boundsHalfExtent/collision/interactionRange/playerRadius/schema/spawn`, and the host's signed collision carried the
+  café box + two tree circles. The live demo rendered the same café + two-tree plaza and two-tree garden scene. Screenshot:
+  [images/one-game-world-lab-scene.png](images/one-game-world-lab-scene.png);
 - a Garden button regression run with two clients still synced claim → plant → water → harvest through the host,
   showed the `Use` animation on the claiming client, replayed `Use` on the observer's remote avatar and cleared the crop
   for the observer after harvest;
@@ -211,12 +225,12 @@ Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-av
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
-4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **81** (69 + 4 manifest-verification + 4
-protocol-template + 4 NPC-talk-helper tests), framework **45** (36 + manifest gameplay + 8 browser template/command tests), SDK **15** (14 +
-gameplay pass-through) and the host has **95 tests** (42 existing + 7 collision/config/`/worlds`
-+ 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1 legacy-move-gate + 1 crop-selection
-+ 10 NPC route/interest + 11 NPC dialogue + 9 NPC schedule tests; Garden/runtime event assertions cover `data.from`,
-generic `player:action`, `npc:talk` and duplicate suppression).
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
+protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **104 tests** (42 existing + 7
+collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
+legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 9 NPC schedule + 9 scene-prop tests;
+Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk` and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -247,9 +261,10 @@ Idle).
   prediction/reconciliation, interpolated remotes and animated avatars are wired. Collision, bounds, radius,
   interaction range and spawn are carried in the signed manifest `gameplay` descriptor (with `/worlds` fallback).
   Host-side A* NPCs with interest replication, client rendering/animation, timed schedules/activities and scripted
-  per-player dialogue (`talk`, `npc:talk`) are now in place; legacy `move` is disabled by default. Still missing: the
-  lab's `FarmModel` as host Garden (the host Garden is authoritative, but save/load and tools/energy are not built), and
-  NPC needs/utility AI, branching/state-aware dialogue, activity-specific dialogue or player-written text. Gameplay data does not travel through portals; the target host enforces its own
+  per-player dialogue (`talk`, `npc:talk`) are now in place, and the world lab renders host-advertised Baku café/tree
+  scenery; legacy `move` is disabled by default. Still missing: the lab's `FarmModel` as host Garden (the host Garden is
+  authoritative, but tools/energy and seasons are not built), NPC needs/utility AI, branching/state-aware dialogue,
+  activity-specific dialogue, humanoid villager assets and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -270,13 +285,16 @@ Idle).
   state/cursors/cooldown are ephemeral and reset on restart or reconnect. The `/lab/play` solo lab still uses its own
   local A* walker. NPCs are demo walkers, not simulated villagers.
 - **Farm loop.** Turnip/carrot/tomato selection, crop-aware E prompts, harvest and a Pocket inventory are wired through
-  host-authoritative Garden claims/crops. Still missing: persistence across host restarts, seasons, tools/energy,
-  economy, and the lab's standalone `FarmModel` becoming the host Garden.
+  host-authoritative Garden claims/crops; host snapshots already persist claims, crops and inventory across restarts
+  (covered by host tests). Still missing: a browser-verified restart playthrough, seasons, tools/energy, economy, and the
+  lab's standalone `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step; the lab still uses nearest-in-range + E, and no target picking is
   wired.
-- **Asset coverage:** one stylized sprout avatar and the existing static Baku set; no humanoid villagers, animals,
-  transition/tool animations, LODs, collision meshes or textured assets.
+- **Asset coverage:** one stylized sprout avatar and the existing static Baku set; the multiplayer world lab now renders
+  the Baku café and orchard trees via host `scene` props (plus sprout avatars/plot boxes/pillars). No humanoid villagers,
+  animals, transition/tool animations, LODs, texture/KTX2 pipeline, asset-derived colliders or converted CC0 packs yet;
+  visual sign-off is still a human task.
 
 ## Next steps
 
@@ -290,8 +308,10 @@ Idle).
    activity-specific dialogue trees/quests, dynamic obstacle replanning, crowd separation and real villager assets; NPC
    state/save semantics, signed/content-owned routes and a typed `NpcDecisionProvider` seam for optional server-side
    models.
-5. **Game loop.** Save/load farm state across restarts, tools/energy, seasons, a combined homestead/town world with
-   claims and social groups, and a multi-player vertical slice.
+5. **Game loop.** Browser-verify host-restart farm persistence, add tools/energy and seasons, a combined
+   homestead/town world with claims and social groups, and a multi-player vertical slice.
+6. **Content pipeline.** Convert/curate CC0 packs through the Baku pipeline, generate humanoid villagers and more props,
+   add LODs/texture(KTX2)/collider tooling and performance budgets; visual approval and device coverage need a human.
 
 ## Reproduce
 
@@ -303,12 +323,12 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 95 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 9 schedule tests
+pnpm --filter @creaton/world-rooms test        # 104 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 9 schedule + 9 scene tests
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 81 tests, including 55 gameplay + 4 NPC-talk helper + 4 manifest + 4 protocol-template tests
+~/.local/bin/one test          # 86 tests, including 55 gameplay + 4 NPC-talk helper + 5 scene-transform + 4 manifest + 4 protocol-template tests
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

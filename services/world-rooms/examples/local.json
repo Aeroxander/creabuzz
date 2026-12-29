@@ -16,9 +16,20 @@
           { "id": "pillar-nw", "minX": -12.25, "maxX": -11.75, "minZ": -12.25, "maxZ": -11.75 },
           { "id": "pillar-ne", "minX": 11.75, "maxX": 12.25, "minZ": -12.25, "maxZ": -11.75 },
           { "id": "pillar-sw", "minX": -12.25, "maxX": -11.75, "minZ": 11.75, "maxZ": 12.25 },
-          { "id": "pillar-se", "minX": 11.75, "maxX": 12.25, "minZ": 11.75, "maxZ": 12.25 }
+          { "id": "pillar-se", "minX": 11.75, "maxX": 12.25, "minZ": 11.75, "maxZ": 12.25 },
+          { "id": "cafe", "minX": 1.76, "maxX": 8.98, "minZ": -5.42, "maxZ": -0.43 }
         ],
-        "circles": []
+        "circles": [
+          { "id": "tree-nw", "x": -15, "z": 6, "radius": 0.82 },
+          { "id": "tree-ne", "x": 14, "z": 7, "radius": 0.82 }
+        ]
+      },
+      "scene": {
+        "props": [
+          { "asset": "cafe-set", "x": 5.2, "z": -2.8, "yaw": 0, "scale": 1 },
+          { "asset": "tree", "x": -15, "z": 6, "scale": 1 },
+          { "asset": "tree", "x": 14, "z": 7, "scale": 1 }
+        ]
       },
       "npcs": [
         {
@@ -76,7 +87,16 @@
           { "id": "pillar-sw", "minX": -12.25, "maxX": -11.75, "minZ": 11.75, "maxZ": 12.25 },
           { "id": "pillar-se", "minX": 11.75, "maxX": 12.25, "minZ": 11.75, "maxZ": 12.25 }
         ],
-        "circles": []
+        "circles": [
+          { "id": "tree-nw", "x": -15, "z": 6, "radius": 0.82 },
+          { "id": "tree-ne", "x": 14, "z": 7, "radius": 0.82 }
+        ]
+      },
+      "scene": {
+        "props": [
+          { "asset": "tree", "x": -15, "z": 6, "scale": 1 },
+          { "asset": "tree", "x": 14, "z": 7, "scale": 1 }
+        ]
       },
       "npcs": [
         {

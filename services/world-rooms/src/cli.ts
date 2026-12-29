@@ -1,7 +1,14 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadOrCreateServerKeypair } from "@creaton/game-world-sdk";
-import { DEFAULT_HOST_ORIGINS, type NpcDefinition, type WorldDefinition, type WorldHostConfig } from "./config.js";
+import {
+  DEFAULT_HOST_ORIGINS,
+  type NpcDefinition,
+  type ScenePropDefinition,
+  type WorldDefinition,
+  type WorldHostConfig,
+} from "./config.js";
 import { createWorldHost } from "./server.js";
 
 interface Args {
@@ -54,16 +61,53 @@ function parseArgs(argv: string[]): Args {
   return args;
 }
 
+type DemoCollision = NonNullable<WorldDefinition["collision"]>;
+type DemoBox = NonNullable<DemoCollision["boxes"]>[number];
+type DemoCircle = NonNullable<DemoCollision["circles"]>[number];
+
 /** The four 0.5m decorative pillars the client renders at x/z ±12 in both demo worlds. */
-const DEMO_PILLAR_COLLISION = {
+const DEMO_PILLAR_BOXES: DemoBox[] = [
+  { id: "pillar-nw", minX: -12.25, maxX: -11.75, minZ: -12.25, maxZ: -11.75 },
+  { id: "pillar-ne", minX: 11.75, maxX: 12.25, minZ: -12.25, maxZ: -11.75 },
+  { id: "pillar-sw", minX: -12.25, maxX: -11.75, minZ: 11.75, maxZ: 12.25 },
+  { id: "pillar-se", minX: 11.75, maxX: 12.25, minZ: 11.75, maxZ: 12.25 },
+];
+
+/** Tree trunk footprints matching the decorative tree props in both demo worlds. */
+const DEMO_TREE_CIRCLES: DemoCircle[] = [
+  { id: "tree-nw", x: -15, z: 6, radius: 0.82 },
+  { id: "tree-ne", x: 14, z: 7, radius: 0.82 },
+];
+
+/** Decorative props shared by the demo worlds; they never add collision by themselves. */
+const DEMO_TREE_PROPS: ScenePropDefinition[] = [
+  { asset: "tree", x: -15, z: 6, scale: 1 },
+  { asset: "tree", x: 14, z: 7, scale: 1 },
+];
+
+const DEMO_PLAZA_COLLISION: DemoCollision = {
   boxes: [
-    { id: "pillar-nw", minX: -12.25, maxX: -11.75, minZ: -12.25, maxZ: -11.75 },
-    { id: "pillar-ne", minX: 11.75, maxX: 12.25, minZ: -12.25, maxZ: -11.75 },
-    { id: "pillar-sw", minX: -12.25, maxX: -11.75, minZ: 11.75, maxZ: 12.25 },
-    { id: "pillar-se", minX: 11.75, maxX: 12.25, minZ: 11.75, maxZ: 12.25 },
+    ...DEMO_PILLAR_BOXES,
+    { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 },
   ],
-  circles: [],
-} satisfies NonNullable<WorldDefinition["collision"]>;
+  circles: [...DEMO_TREE_CIRCLES],
+};
+
+const DEMO_GARDEN_COLLISION: DemoCollision = {
+  boxes: [...DEMO_PILLAR_BOXES],
+  circles: [...DEMO_TREE_CIRCLES],
+};
+
+const DEMO_PLAZA_SCENE: NonNullable<WorldDefinition["scene"]> = {
+  props: [
+    { asset: "cafe-set", x: 5.2, z: -2.8, yaw: 0, scale: 1 },
+    ...DEMO_TREE_PROPS,
+  ],
+};
+
+const DEMO_GARDEN_SCENE: NonNullable<WorldDefinition["scene"]> = {
+  props: [...DEMO_TREE_PROPS],
+};
 
 /**
  * A gentle demo actor that stays in the free centre/left area, clear of the
@@ -105,13 +149,14 @@ const DEMO_GUIDE_NPC: NpcDefinition = {
   ],
 };
 
-const DEFAULT_WORLDS: WorldDefinition[] = [
+export const DEFAULT_WORLDS: WorldDefinition[] = [
   {
     worldId: "plaza",
     name: "Creaton Plaza",
     kind: "plaza",
     description: "No claims: presence, chat, emotes and portals.",
-    collision: DEMO_PILLAR_COLLISION,
+    collision: DEMO_PLAZA_COLLISION,
+    scene: DEMO_PLAZA_SCENE,
     npcs: [DEMO_GUIDE_NPC],
   },
   {
@@ -120,7 +165,8 @@ const DEFAULT_WORLDS: WorldDefinition[] = [
     kind: "garden",
     description: "Optional claims, plots and simple crops on the same protocol.",
     garden: { growSeconds: 20 },
-    collision: DEMO_PILLAR_COLLISION,
+    collision: DEMO_GARDEN_COLLISION,
+    scene: DEMO_GARDEN_SCENE,
     npcs: [DEMO_GUIDE_NPC],
   },
 ];
@@ -201,7 +247,10 @@ async function main(): Promise<void> {
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
 }
 
-main().catch((error: unknown) => {
-  console.error("world-rooms: failed to start", error);
-  process.exitCode = 1;
-});
+// Importing this module (for the exported demo defaults) must not start a host.
+if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error: unknown) => {
+    console.error("world-rooms: failed to start", error);
+    process.exitCode = 1;
+  });
+}

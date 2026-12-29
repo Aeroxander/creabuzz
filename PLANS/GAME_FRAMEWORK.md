@@ -40,15 +40,20 @@ The generic v0 plan below is implemented on `gameframework`:
   intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
-  81 tests (55 gameplay + 4 NPC-talk helpers + 4 manifest + 4 protocol-template + 14 existing app); 4 package smoke
-  tests; framework 45; SDK 15; 53 new host tests (world-rooms 95); browser evidence. The host simulates configured A*
+  86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
+  existing app); 4 package smoke tests; framework 45; SDK 15; 62 new host tests (world-rooms 104); browser evidence.
+  The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set` assets ≤64 props with
+  x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision derived); `/lab/world` loads the existing
+  Baku café/tree GLBs, composes each part under prop yaw/uniform scale, and renders the demo plaza café + two trees with
+  separately declared host collision. The host simulates configured A*
   NPC routes deterministically, replicates them in `world:interest.npcs` to every observer, follows fixed timed
   schedules (contiguous 0..cycle segments with activity labels; segment routes validated at creation; reset to segment
   start on change) and serves scripted per-player dialogue via `talk {npcId}` / `npc:talk` (2.5 m shared range, 250 ms
   cooldown, 1..16 lines, ephemeral cursors; routes/schedules/dialogue are host config, not signed gameplay).
-  `/lab/world` renders/interpolates NPCs with activity labels, prompts talkable ones on E (Garden plots keep priority)
-  and shows broadcast dialogue. Still partial: the controller is flat-ground without slopes/steps or Jolt, NPC
-  needs/utility AI and branching dialogue are absent, and the lab's standalone farm is not host gameplay. Legacy
+  `/lab/world` renders/interpolates NPCs with activity labels, prompts talkable ones on E (Garden plots keep priority),
+  shows broadcast dialogue and composes the Baku café/tree scene. Still partial: the controller is flat-ground without
+  slopes/steps or Jolt, NPC needs/utility AI and branching dialogue are absent, no humanoid villagers/CC0 packs are
+  converted yet, and the lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
@@ -66,8 +71,8 @@ The generic v0 plan below is implemented on `gameframework`:
   interpolated remotes; remote `Use` replays from host Garden events. `/lab/world` now uses `walk` input intents,
   generic `player:action`, range-checked E interaction and signed `manifest.gameplay` (collision/range/spawn); legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in); the host simulates configured A* NPC routes
-  replicated through interest, fixed timed activity schedules (`activity` in interest) and scripted NPC dialogue
-  through `talk`/`npc:talk`.
+  replicated through interest, fixed timed activity schedules (`activity` in interest), scripted NPC dialogue through
+  `talk`/`npc:talk`, and exposes decorative Baku scene props in `/worlds` for `/lab/world` to compose.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
 (account revocation/rate limits, relay deployment, portable/cross-host social state, player moderator roles/audit,

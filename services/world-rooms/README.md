@@ -32,6 +32,12 @@ NPCs, muted players and repeat attempts within 250 ms, and reports `invalid_talk
 line cursors cycle and wrap and are session-ephemeral (reset on reconnect). The CLI defaults and `examples/local.json`
 include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling` (30..90) schedule.
 
+Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`/`cafe-set`, at most 64,
+finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries fail startup). Props are purely visual:
+they are not signed, not persisted and do not derive collision — declare matching collision boxes/circles separately.
+`GET /worlds` exposes the resolved `scene` (host-local convenience), and the demo configs place a café at `(5.2,-2.8)`
+plus trees at `(-15,6)`/`(14,7)` in the plaza — with matching café box/tree circles — and the two trees in the garden.
+
 Beyond the kernel, the host has a **host-local private social layer** (`/social/*`, `social.json`): friend requests,
 directed blocks, invite-only/open groups (towns) with owner/moderator/member roles, and player reports. Reports use the
 admin-only `/reports` queue/resolve endpoints, alongside `/moderation*` ban/mute/kick. These are host-local and
@@ -98,4 +104,5 @@ the legacy-move gate/default check, crop-selection/interact inventory tests and 
 impact), 11 NPC dialogue tests (config, talkable view, cycling/wrap, per-player cursors, 2.5 m range, errors,
 cooldown, mute, broadcast payloads, save/reconnect isolation) and 9 NPC schedule tests (config/contiguity/limits,
 phase selection, boundaries/wrap, route reset, one-point/loop:false, unreachable segments, multi-client activity
-equality, restart/clock behavior; 95 tests total).
+equality, restart/clock behavior) and 9 scene-prop tests (config validation/defaults, `/worlds` exposure, manifest
+separation, demo props/collision; 104 tests total).
