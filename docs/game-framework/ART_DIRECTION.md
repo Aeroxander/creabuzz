@@ -183,6 +183,14 @@ Full audit JSON, screenshots, probe logs and the judges’ verdicts are in
   designed; the `Scene.ColorGrade`/`Bloom` values are mild and may need re-tuning if One Game’s look
   units change.
 
+## Adjacent study (not this direction)
+
+The 2026-12-30 [Windworn Vale study](OPEN_AIR_STUDY.md) tests a different, deliberately quieter direction in
+`/lab/vale`: a wide open-air ridge, layered blue-green distance, wind-hooked tall grass, a custom banded-light
+hook and four light presets. It reuses the original/CC0 assets but builds its own terrain and HUD. It is a lab
+only — the live farm's storybook direction above is unchanged — and the screenshots are waiting for human visual
+review before any asset budget is spent.
+
 ## Reproduce
 
 ```sh

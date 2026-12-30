@@ -24,6 +24,7 @@ screens of the old app are intentionally left out.
 | `/lab/assets` | One Game asset lab: loads the Baku-generated GLB spike into a `one/game` scene and shows previews |
 | `/lab/engine` | One Game capability lab: skinned GLB animation, custom character controller/collision, pointer picking, interaction and Web Audio |
 | `/lab/play` | One Game gameplay lab (Sprout Hollow): reusable controller/collision, real Idle/Walk/Run/Jump/Use clips, farm loop, proximity interactions and an NPC walking A* paths |
+| `/lab/vale` | Windworn Vale: a separate open-air light study — new ridge/waystone geometry, wind-blown grass, four light presets and a minimal overlay; no host, save or gameplay connection |
 | `/lab/moderation` | Operator moderation lab: loads open player reports and host bans/mutes with an admin token; resolve reports (dismiss/mute/ban), unban, unmute/kick |
 
 ## Stack
@@ -62,14 +63,14 @@ cd gameweb
 bun install
 one check
 one test
-node scripts/test-unit.mjs   # portable 153-test run without the One binary (Node 24 + installed tsx)
+node scripts/test-unit.mjs   # portable 156-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
 
 The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
 `pnpm test:unit`) runs the same 22 pure helper files without One, using `test-support/` shims for `one/test` and the
-Node 24 test runner. It needs no `one` binary on PATH, and covers all 153 unit tests; keep using `one test` for
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 156 unit tests; keep using `one test` for
 One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
@@ -416,7 +417,7 @@ The page:
   changed host ruleset/config requires a refresh to re-discover worlds;
 - has **on-screen touch controls** on coarse-pointer devices (phones/tablets) or narrow viewports (<768px): a bottom-left
   D-pad (forward/back/left/right) and bottom-right **Jump** and **E** buttons, anchored above the bottom safe area (the
-  global tab bar is hidden on `/lab/world`) (`world-touch-controls`,
+  global tab bar is hidden on `/lab/world` and `/lab/vale`) (`world-touch-controls`,
   `world-touch-forward`/`-back`/`-left`/`-right`/`-jump`/`-interact`, accessible labels). Holding a direction feeds the
   same key state as WASD and releases on pointerup/cancel/lost-capture; Jump/E use the same one-shot refs as Space/E. The
   mobile Pocket and action stack sit above the controls; fine-pointer desktop at 1400px renders none of them, and no
@@ -1102,7 +1103,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (153 total, including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 153 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (156 total, including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper, 4 meadow helper and 3 open-air-look helper tests), the portable `node scripts/test-unit.mjs` (same 156 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -1254,6 +1255,31 @@ Measured with Chromium/WebGPU (headless, Apple GPU) against the demo-like Garden
   no WebGPU/scene error; all eight textured GLBs loaded HTTP 200 at manifest size.
 - Still unmeasured: physical iOS/Android devices and low-end GPUs, long sessions (memory growth), thermal throttling,
   and larger worlds (more players/props/NPCs). The low-power toggle is the mitigation until those are measured.
+
+## Open-air light study (`/lab/vale`)
+
+`/lab/vale` — **Windworn Vale** — is a deliberately separate visual study started after the Garden HUD/UX felt too
+chaotic and the direction needed testing against a calmer, larger, more open-air mood. It is not wired to a host, a
+save, the Garden or the protocol; the live farm and gallery are unchanged. See
+[OPEN_AIR_STUDY.md](../docs/game-framework/OPEN_AIR_STUDY.md) for the design brief, full screenshots, measurements
+and honest limits.
+
+- **Scene:** a foreground grass ridge with a new procedural waystone arch, three step-back hills, six far ridges and
+  a valley floor; original/CC0 trees, rocks, bushes, flowers and tall grass; the original Wren rig as a small
+  traveller. All geometry and materials are original to this repo; no external game art or code is used.
+- **Rendering:** a custom `Scene.LightInput` hook bands direct sunlight, and a custom `Scene.VertexInput` hook drives
+  two wind waves through 605 grass clumps. Four presets (Dawn, Day, Dusk, Rain) drive sun, ambient, sky, cloud speed,
+  fog, grade and bloom. The 0.9 rad camera can be dragged to orbit and wheeled closer/farther.
+- **Interface:** one title, one caption, four light buttons, a Hide control and a clean `?ui=0` photo state. `H` or a
+  tap toggles the interface. The global app tab bar is suppressed here, as on `/lab/world`.
+- **Measured:** Chromium/WebGPU at 1600×1000 and 390×844: 60 fps, 125 draws, 16 trees, 8 props, 1 traveller, 605
+  grass clumps, 0 asset warnings; no lab page errors. `one check` 0/0, `one test` and `node scripts/test-unit.mjs`
+  **156/156**, `one build` clean. The world and gallery browser audits still pass with TypeGPU enabled.
+- **Config:** `one.config.ts` sets `typegpu: true` because this lab authors shader hooks with `GPU.fn`. That transform
+  is now part of the client build and was regression-checked against the existing labs.
+- **Not claimed:** this is still the HM chibi traveller and pastel low-poly flora; it tests light, composition and a
+  quiet HUD, not a finished BOTW-like asset pass, open-world traversal, an opening sequence or gameplay. The
+  screenshots need human visual review.
 
 ## Verified on the One web build
 

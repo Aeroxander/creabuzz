@@ -15,6 +15,7 @@ declare module 'one' {
         | `/lab/moderation`
         | `/lab/one-game`
         | `/lab/play`
+        | `/lab/vale`
         | `/lab/world`
         | `/make`
         | `/play`
