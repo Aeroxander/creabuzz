@@ -16,6 +16,7 @@ import {
   TownMark,
 } from "./town-chrome";
 import { TownArrival, TownPanel, type TownPanelId } from "./TownPanels";
+import { writeClipboard } from "./town-clipboard";
 import {
   TOWN_FOV,
   TOWN_ORBIT,
@@ -31,13 +32,14 @@ import {
 } from "./town-scene";
 
 /**
- * Alderwick — Chunk 1 of the social-town direction: a visual and interface
- * foundation for a resident-owned, multiplayer town.
+ * Alderwick — chunks 1 and 1b of the social-town direction: the visual and
+ * interface prototype for a resident-owned, multiplayer town.
  *
- * The scene and the invitation/role/town surfaces are real; the town data,
- * other residents and invite code are illustrative. There is no host, town
- * protocol, settlement or persistence here yet. The UI is deliberately small:
- * a town plate, your role, who is here, and one dock of social surfaces.
+ * The scene, the Alderwick cast/kit and the invitation/founding/role/town
+ * surfaces are real; the town data, other residents, roles and invite codes are
+ * illustrative. There is no host, town protocol, settlement, real founding or
+ * persistence here yet. The UI is deliberately small: a town plate, your role,
+ * who is here, and one dock of social surfaces.
  */
 
 type Stage = "arrival" | "town";
@@ -56,31 +58,6 @@ const DOCK_BUTTON =
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
-}
-
-async function writeClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the selection-based copy path.
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  } catch {
-    return false;
-  }
 }
 
 export function TownLab() {
@@ -253,6 +230,9 @@ export function TownLab() {
     setStage("town");
     setPanel(null);
   }, []);
+  const foundTown = useCallback(() => {
+    openPanel("founding");
+  }, [openPanel]);
 
   const copyInvite = useCallback(() => {
     void (async () => {
@@ -343,8 +323,12 @@ export function TownLab() {
         </div>
       ) : null}
 
-      {ready && stage === "arrival" ? (
-        <TownArrival onBecomeResident={becomeResident} onLookAround={lookAround} />
+      {ready && stage === "arrival" && !panel ? (
+        <TownArrival
+          onBecomeResident={becomeResident}
+          onFoundTown={foundTown}
+          onLookAround={lookAround}
+        />
       ) : null}
 
       {stage === "town" && ready ? (

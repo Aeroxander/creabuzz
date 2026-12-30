@@ -56,7 +56,7 @@ implemented and verified.
 | One Game gameplay layer | [`packages/game-play`](../../packages/game-play) (`@creaton/game-play`, shared by host + web) + [`/lab/play`](../../gameweb/src/features/lab/OneGamePlayLab.tsx) + [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md) | Pure, tested modules: XZ collision with wall sliding, character controller (walk/run/jump/gravity/grounding/events), five-state animation machine with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower, and a local till→plant→water→grow→harvest farm loop. Host imports it for the `walk` CharacterController simulation (collision, jump/gravity, `y` broadcast), authoritative `interact` and proximity checks, NPC A* routes and the shared 2.5 m talk-range helper; `/lab/world` imports it for prediction, avatars, animation, E plot/NPC focus prompts and interpolated remotes, replaying `Use` from host `player:action`/Garden events; `/lab/play` is the full solo Sprout Hollow lab (Baku tree/café/crops, A* NPC, farm loop, audio). Browser-verified across both labs; legacy `move` is disabled by default (`allowLegacyMove` opt-in), and manifest-carried collision/interaction data is verified by the browser |
 | Open-air light study | [`gameweb` `/lab/vale`](../../gameweb/src/features/lab/openair/OpenAirLab.tsx) + [OPEN_AIR_STUDY.md](OPEN_AIR_STUDY.md) | **Separate visual study, not a host world.** New procedural ridge, waystone, valley and far-ridge geometry; 605 tall-grass clumps with a wind vertex hook; banded direct light via a custom `Scene.LightInput` hook; four light presets (Dawn/Day/Dusk/Rain) over sky, fog, grade and bloom; minimal overlay with clean `?ui=0` photo state. Uses only existing original/CC0 art plus new lab geometry. Measured 60 fps / 125 draws at 1600×1000 and 390×844; 0 asset warnings; no host, save, traversal or gameplay. The farm and gallery remain unchanged; screenshots and human-review limits are in the brief. |
 | In-browser Blender asset agent | [`gameweb` `/lab/blender`](../../gameweb/src/features/lab/blender/BlenderLab.tsx) + [BLENDER_LAB.md](BLENDER_LAB.md) | First working slice of the browser AI-asset request: headless **Blender 5.3 WebAssembly** (bpy/Python, numpy, glTF, CPU Cycles) in a worker plus a provider-agnostic agent loop driven by an OpenAI-compatible model. BYOK URL/key/model stay in browser localStorage and go directly to the chosen endpoint; scripts run locally in the WASM worker. Auto-exported GLB + `.blend` + 512 JPEG preview; six-step cap, timeouts, Stop and New asset. Runtime served by an API route with COOP/COEP/CORP; `bun run blender:runtime` installs it. Browser E2E passes with a scripted stub (deliberate failure → corrected step → downloads); 8 helper tests. No hosted model, full Blender UI, asset publishing or real-LLM quality check yet; `@knervous/blender-web` is GPL-3.0-or-later from an open contributor PR. |
-| Social-town visual foundation | [`gameweb` `/lab/town`](../../gameweb/src/features/lab/town/TownLab.tsx) + [SOCIAL_TOWN_FOUNDATION.md](SOCIAL_TOWN_FOUNDATION.md) | Chunk 1 of the Second Life/VRChat × Harvest Moon/Animal Crossing direction: **Alderwick**, a golden-hour home and common with 5 existing building assets, 6 props, 5 resident rigs, 8 trees, 6 flower groups, 175 grass clumps and new procedural path/plaza/notice-board geometry. Quiet resident HUD (town plate, role chip, presence, four-action dock) plus cream sheets for invitation, Town, People, Roles and Invite. 60 fps / 1026 draws at 1440×900; 44 px controls; 390×844 fit; focus-trapped sheets. All residents/plots/projects/roles/invite codes are local illustrative data; no host, persistence, town founding, multiplayer, chat/voice, UGC or new art pass yet. 3 helper tests; existing chibi cast/buildings are placeholders. Recommended next: original cast/home/town art pass, or start the real town/residency core. |
+| Social-town visual direction | [`gameweb` `/lab/town`](../../gameweb/src/features/lab/town/TownLab.tsx) + [SOCIAL_TOWN_FOUNDATION.md](SOCIAL_TOWN_FOUNDATION.md) | Chunks 1 + 1b of the Second Life/VRChat × Harvest Moon/Animal Crossing direction: **Alderwick**, a golden-hour home and common with six Alderwick buildings (five re-skinned originals + new meeting house), 5 recut cast rigs, 6 props, 8 trees, 6 flower groups, 175 grass clumps and new path/plaza/approach/notice-board geometry. Quiet resident HUD plus cream sheets for invitation, founding preview, Town, People, Roles and Invite. New cast/town-kit packs under `gameweb/public/world-assets/alderwick/` (see [cast generator](../../scripts/world-assets/alderwick-characters/README.md) and [kit generator](../../scripts/world-assets/alderwick-kit/README.md)). 60 fps / 1137 draws at 1440×900; 44 px controls; 390×844 fit; focus-trapped sheets; 5 helper tests. All residents/plots/projects/roles/invite codes and the founding preview are local illustrative data; no host, persistence, live founding/invites, multiplayer, chat/voice or UGC. Human art review still needed. Recommended next: real town/social core; glTF 2.0 now, VRM/WebXR/voice/DID as later standards, no Hubs/Vircadia port. |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
 
 ## What is intentionally not done yet
@@ -179,7 +179,7 @@ pnpm --filter @creaton/world-rooms test
 cd gameweb
 one check
 one test
-node scripts/test-unit.mjs   # portable 167-test run without the One binary (Node 24 + installed tsx shims)
+node scripts/test-unit.mjs   # portable 169-test run without the One binary (Node 24 + installed tsx shims)
 one build
 ```
 
@@ -399,9 +399,9 @@ What the tests cover, mapped to the acceptance list:
   390×844 (touch D-pad move/release, tap Jump, tap E claim/plant, accessible controls visible; hidden on desktop 1400)
   and the cross-host portal flow with the target host join. The browser suite was rerun under both `walk` and signed
   gameplay;
-  gameweb has 167 tests including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper,
+  gameweb has 169 tests including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper,
   5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking, 3
-  crop-visual, 4 meadow helper, 3 open-air-look helper, 8 Blender Lab LLM/agent helper and 3 Alderwick town-foundation helper unit tests, and a tampered-`gameplay` browser run was rejected (`manifest_bad_signature`, no
+  crop-visual, 4 meadow helper, 3 open-air-look helper, 8 Blender Lab LLM/agent helper and 5 Alderwick town-foundation helper unit tests, and a tampered-`gameplay` browser run was rejected (`manifest_bad_signature`, no
   worlds/join) while valid hosts verified.
 - **Account UX:** passkey/local/recovery-key and NIP-07 browser-extension sign-in tests cover precedence, explicit
   extension choice, reload restore, missing-extension blocking, sign-out and recovery-key switching (13 tests).
@@ -431,7 +431,7 @@ same event order and state hash. The 9 simulation tests cover determinism/replay
 auto-save retry, fail-closed joins, corrupt-snapshot rejection/recovery, scripted restart equivalence and concurrent
   duplicate delivery. Gates at that point: SDK 19/19, genre 112/112, host 507/507, client 125/125 (later passes:
   host 518/518, genre 112/112 and client 150/150; Framework v1 current gates: world SDK 19/19, browser SDK 23/23,
-  genre 112/112, gallery 30/30, host 524/524 and client 167/167; see [FRAMEWORK_V1.md](FRAMEWORK_V1.md)). See
+  genre 112/112, gallery 30/30, host 524/524 and client 169/169; see [FRAMEWORK_V1.md](FRAMEWORK_V1.md)). See
 [`services/world-rooms/README.md`](../../services/world-rooms/README.md#deterministic-simulation-dst) and
 [HOSTING.md](HOSTING.md#deterministic-simulation-and-replay).
 
@@ -527,9 +527,10 @@ The art now mixes original procedural packs (spike + homestead + villager) with 
 - [BLENDER_LAB.md](BLENDER_LAB.md) — the in-browser Blender + AI agent lab (`/lab/blender`): headless Blender
   5.3 WASM, BYOK OpenAI-compatible model connection, Python feedback loop, GLB/`.blend`/preview output, serving
   headers, GPL notes, measurements and what is intentionally not done.
-- [SOCIAL_TOWN_FOUNDATION.md](SOCIAL_TOWN_FOUNDATION.md) — chunk 1 of the social-town direction (`/lab/town`):
-  Alderwick's home→common look, quiet resident HUD, invitation/Town/People/Roles/Invite sheets, what is real vs
-  illustrative, the chunk plan, creator guardrails and the cast/home art decision.
+- [SOCIAL_TOWN_FOUNDATION.md](SOCIAL_TOWN_FOUNDATION.md) — chunks 1 + 1b of the social-town direction
+  (`/lab/town`): Alderwick's home→common look, the recut cast and honey/sage/slate town kit (including the
+  new meeting house), quiet resident HUD, invitation/founding/Town/People/Roles/Invite sheets, what is real
+  vs illustrative, the chunk plan, creator guardrails, and the standards-not-platforms interoperability table.
 - [HM_DIRECTION.md](HM_DIRECTION.md) — Harvest Moon / Story of Seasons reference study, shipped Pocket/Journal/friendship
   pass, original 3D farm-animal pass, and the mechanics roadmap (livestock care next).
 - [BTN_REFERENCE.md](BTN_REFERENCE.md) — reference-only findings from the Back to Nature decomp and the user-supplied

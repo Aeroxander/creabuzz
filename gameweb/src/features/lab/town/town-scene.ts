@@ -9,10 +9,14 @@ import { meadowTufts } from "../world/meadow";
  * It reuses the open-air terrain/sky/wind work from Windworn Vale but changes
  * the light and composition for a lived-in town: the sun travels toward the
  * valley (front-lighting the façades), the foreground home leads the eye down
- * a flagstone path to a common with a well, store, notice board and residents.
+ * a flagstone path to a common with a well, pantry, notice board, meeting house
+ * and residents.
  *
- * All models are existing original/CC0 assets already in the repo. The new
- * geometry here is the flagstone path, the plaza ring and the notice board.
+ * The cast is the Alderwick storybook recut of our original procedural
+ * characters; the town buildings are the original kit in Alderwick's palette
+ * (see scripts/world-assets/alderwick-*). Nature and homestead props are the
+ * existing original/CC0 assets. The new geometry here is the flagstone path,
+ * the plaza ring, the meeting-house approach and the notice board.
  */
 
 export interface TownOrbit {
@@ -170,6 +174,14 @@ const PATH_POINTS: readonly Point[] = [
   [0.25, -10.8],
 ];
 
+/** A short approach from the well's ring to the meeting-house door. */
+const HALL_APPROACH: readonly Point[] = [
+  [0.12, -13.25],
+  [0.08, -14.2],
+  [0.04, -15.15],
+  [0, -16.1],
+];
+
 function createPaving(base: TownWorld): void {
   const widths = [0.86, 0.78, 0.9, 0.74, 0.82, 0.7];
   const depths = [0.52, 0.6, 0.48, 0.56, 0.5, 0.62];
@@ -201,6 +213,18 @@ function createPaving(base: TownWorld): void {
       depths[index % depths.length]!,
       Math.atan2(dx, dz) + side * 0.09,
       index,
+    );
+  });
+
+  HALL_APPROACH.forEach(([x, z], index) => {
+    const side = index % 2 === 0 ? 1 : -1;
+    addStone(
+      x + side * 0.09,
+      z,
+      widths[(index + 2) % widths.length]!,
+      depths[(index + 1) % depths.length]!,
+      side * 0.07,
+      index + 2,
     );
   });
 
@@ -431,7 +455,7 @@ const ROCKS: readonly RockPlacement[] = [
 ];
 
 interface BuildingPlacement {
-  kind: "home" | "store" | "barn" | "windmill" | "shipping";
+  kind: "home" | "store" | "barn" | "windmill" | "shipping" | "hall";
   x: number;
   z: number;
   yaw: number;
@@ -443,6 +467,7 @@ const BUILDINGS: readonly BuildingPlacement[] = [
   { kind: "barn", x: -8.5, z: -14.5, yaw: 0.2 },
   { kind: "windmill", x: 10.0, z: -17.0, yaw: -0.28 },
   { kind: "shipping", x: -1.2, z: 1.6, yaw: 0.1 },
+  { kind: "hall", x: 0, z: -19.2, yaw: 0.02 },
 ];
 
 interface PropPlacement {
@@ -485,19 +510,20 @@ const ASSET_URLS = {
   flowers: "/world-assets/nature/flowers.glb",
   flowerBush: "/world-assets/nature/flower-bush.glb",
   rock: "/world-assets/nature/rock.glb",
-  home: "/world-assets/hm/buildings/farmhouse.glb",
-  store: "/world-assets/hm/buildings/village-store.glb",
-  barn: "/world-assets/hm/buildings/barn.glb",
-  windmill: "/world-assets/hm/buildings/windmill.glb",
-  shipping: "/world-assets/hm/buildings/shipping-bin.glb",
+  home: "/world-assets/alderwick/buildings/farmhouse.glb",
+  store: "/world-assets/alderwick/buildings/village-store.glb",
+  barn: "/world-assets/alderwick/buildings/barn.glb",
+  windmill: "/world-assets/alderwick/buildings/windmill.glb",
+  shipping: "/world-assets/alderwick/buildings/shipping-bin.glb",
+  hall: "/world-assets/alderwick/buildings/meeting-house.glb",
   well: "/world-assets/homestead/well.glb",
   bench: "/world-assets/homestead/bench.glb",
   lantern: "/world-assets/homestead/lantern.glb",
-  rowan: "/world-assets/hm/characters/farmer.glb",
-  wren: "/world-assets/hm/characters/wren.glb",
-  pip: "/world-assets/hm/characters/pip.glb",
-  bram: "/world-assets/hm/characters/bram.glb",
-  tilly: "/world-assets/hm/characters/tilly.glb",
+  rowan: "/world-assets/alderwick/characters/farmer.glb",
+  wren: "/world-assets/alderwick/characters/wren.glb",
+  pip: "/world-assets/alderwick/characters/pip.glb",
+  bram: "/world-assets/alderwick/characters/bram.glb",
+  tilly: "/world-assets/alderwick/characters/tilly.glb",
 } as const;
 
 type AssetKey = keyof typeof ASSET_URLS;

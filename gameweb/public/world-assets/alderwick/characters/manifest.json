@@ -1,0 +1,1740 @@
+{
+  "schema": "creaton.world-assets.alderwick-characters/1",
+  "pack": {
+    "id": "creaton-world-assets-alderwick-characters",
+    "title": "Alderwick storybook recut of the original cast — Rowan the farmer, Wren the guide, Pip the merchant, Bram the elder and Tilly the gardener",
+    "summary": "Alderwick's own recut of the five original procedural characters: the same Rowan, Wren, Pip, Bram and Tilly designs, outfits, faces, palettes, 15-joint rig and five clips (Idle 2.0 s loop, Walk 1.0 s loop, Run 0.7 s loop, Jump 0.5 s one-shot, Use 0.6 s one-shot), re-proportioned from ultra-chibi (1.26-1.33 m) to a warmer storybook silhouette (1.52-1.62 m) by folding the authored bodies 1.26x and heads 1.03x instead of 0.84x/1.20x. Every GLB is a self-contained skinned glTF 2.0 file, faces +Z, soles at y=0, root at the origin and loads through Scene.prefab(bytes) + Animation.clip({glb, animation:name}). Original procedural geometry only: no textures, UVs, normal maps, morph targets, fonts, downloads or extracted assets. This is a proportion/art-style recut, not a new design.",
+    "branch": "gameframework",
+    "generatorScripts": "scripts/world-assets/alderwick-characters/ (seam + pack) and scripts/world-assets/hm-characters/ (shared original designs, builder, clips)",
+    "generator": "scripts/world-assets/alderwick-characters/alderwick-characters.mjs",
+    "assetsDir": "gameweb/public/world-assets/alderwick/characters/",
+    "previewsDir": "gameweb/public/world-assets/alderwick/previews/characters/",
+    "rebuild": "bash scripts/world-assets/alderwick-characters/run.sh",
+    "recutOf": "creaton-world-assets-hm-characters (scripts/world-assets/hm-characters/, gameweb/public/world-assets/hm/characters/)",
+    "regeneration": "bash scripts/world-assets/alderwick-characters/run.sh"
+  },
+  "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+  "originalWork": true,
+  "provenance": "The five character designs, meshes, faces, outfits, palettes and clips were authored for this repository as original procedural work in scripts/world-assets/hm-characters/ (inspired by the cozy farm-life mood of Harvest Moon; no third-party or extracted assets). This pack reuses those design modules verbatim and changes only the post-design proportion fold, the recut budgets/wave clearance and the Jump grounding solve. No third-party, downloaded, traced or extracted art is used.",
+  "inspiration": "Cozy farm-life mood and saturated earthy palette inspired by the Harvest Moon series; all names, designs, meshes, faces and outfits are original Creaton work. Alderwick's recut moves the silhouette from ultra-chibi toward a more natural storybook illustration proportion.",
+  "style": {
+    "name": "Alderwick storybook recut",
+    "recut": true,
+    "notANewDesign": true,
+    "proportions": {
+      "bodyScale": 1.26,
+      "headScale": 1.03,
+      "previousHm": {
+        "bodyScale": 0.84,
+        "headScale": 1.2
+      },
+      "method": "After each original design is built, every vertex skinned to Head (head, face, hair, hats, braids, flowers) scales about the neck pivot by headScale; every other vertex scales uniformly by bodyScale. The rest rig, inverse bind matrices, clips and auto-grounding are rebuilt on the folded rig."
+    },
+    "designChanges": "none — all five designs/farmer.mjs, wren.mjs, pip.mjs, bram.mjs and tilly.mjs are used verbatim from scripts/world-assets/hm-characters/",
+    "paletteChanges": "none — identical material names, sRGB hex palettes, roughness and metallic values to the HM pack",
+    "clipChanges": "same five clip names, durations and authored rotation keys. The Alderwick profile solves Jump Hips grounding from the FK slope because Root scale/rotation (unlike the HM path assumption) means a Hips-local Y offset does not land 1:1 in world Y on longer legs; the raised-wave clearance and budgets are recomputed for the recut.",
+    "headWeightedFraction": {
+      "farmer": 0.3701,
+      "wren": 0.4805,
+      "pip": 0.3617,
+      "bram": 0.4704,
+      "tilly": 0.4707
+    },
+    "bareHeadFraction": {
+      "farmer": 0.2548,
+      "wren": 0.2569,
+      "pip": 0.269,
+      "bram": 0.2551,
+      "tilly": 0.2599
+    },
+    "previousHmHeadWeightedFraction": {
+      "farmer": 0.517,
+      "wren": 0.669,
+      "pip": 0.508,
+      "bram": 0.668,
+      "tilly": 0.655
+    },
+    "previousHmBareHeadFraction": "about 0.35-0.36 for every character"
+  },
+  "technicalContract": {
+    "format": "glTF 2.0 binary (.glb), embedded buffer, JSON + BIN chunks",
+    "skinned": true,
+    "rig": {
+      "jointCount": 15,
+      "joints": [
+        "Root",
+        "Hips",
+        "Spine",
+        "Chest",
+        "Head",
+        "UpperArm.L",
+        "Forearm.L",
+        "UpperArm.R",
+        "Forearm.R",
+        "Thigh.L",
+        "Shin.L",
+        "Foot.L",
+        "Thigh.R",
+        "Shin.R",
+        "Foot.R"
+      ],
+      "hierarchy": "Root (origin) -> Hips -> Spine -> Chest -> Head; Chest -> UpperArm.L/R -> Forearm.L/R; Hips -> Thigh.L/R -> Shin.L/R -> Foot.L/R",
+      "weights": "hard weights [1,0,0,0] (flat-shaded low-poly, one joint per vertex)",
+      "armatureNode": "<Name>Rig, mesh node <Name>Body, mesh <Name>, skin <Name>Skin"
+    },
+    "clips": [
+      {
+        "name": "Idle",
+        "duration": 2,
+        "loop": true
+      },
+      {
+        "name": "Walk",
+        "duration": 1,
+        "loop": true
+      },
+      {
+        "name": "Run",
+        "duration": 0.7,
+        "loop": true
+      },
+      {
+        "name": "Jump",
+        "duration": 0.5,
+        "loop": false
+      },
+      {
+        "name": "Use",
+        "duration": 0.6,
+        "loop": false
+      }
+    ],
+    "facing": "+Z (head/face, bib, toes all point +Z); +X is the character left",
+    "up": "+Y",
+    "units": "metres",
+    "ground": "boot soles at y = 0",
+    "root": "Root joint at (0,0,0)",
+    "load": "Scene.prefab(bytes); Animation.clip({ glb: bytes, animation: \"Idle\" | \"Walk\" | \"Run\" | \"Jump\" | \"Use\" })",
+    "rootMotion": "Idle/Walk/Run are in-place loops with no Root translation; Jump animates Root Y to +0.44 m at its apex (same as the existing sprout/villager Jump); Use is an in-place bow + wave",
+    "noTextures": true,
+    "noMorphTargets": true,
+    "materials": "Principled baseColorFactor only (sRGB palette converted to linear), matte roughness, a little metallic on brass buttons"
+  },
+  "characters": [
+    {
+      "id": "farmer",
+      "file": "farmer.glb",
+      "name": "Rowan",
+      "role": "Player farmer",
+      "roleKey": "farmer",
+      "title": "Rowan the farmer — the player avatar",
+      "description": "A cozy original farmer, recut with warmer storybook proportions for Alderwick: wide golden straw hat with a scarlet band and back bow, warm chestnut-brown hair in soft side-swept tufts, cream-white shirt with rolled sleeves, full denim-blue bib overalls with a breast pocket (leaf emblem), brass buttons and back pockets, a red neckerchief, chunky tan-cuffed leather work boots and amber-brown eyes with blush and a small smile.",
+      "silhouette": "Wide drooping straw brim + red bow, round hat-weighted head roughly a quarter of the total 1.58 m height, proportional A-pose arms with mitten hands, broad denim bib and straps, longer baggy trouser legs rolled above chunky work boots. Reads clearly in a 12 m third-person camera.",
+      "paletteNotes": "Saturated golden straw, scarlet neckerchief and hat band, denim blues, oat-cream shirt, warm chestnut hair and honey-tan leather.",
+      "palette": {
+        "skin": "#F6C89E",
+        "skinShade": "#E4A97F",
+        "blush": "#EE9083",
+        "hair": "#7A4A2B",
+        "brow": "#59351F",
+        "eye": "#33231A",
+        "iris": "#A56A32",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#8B3E2F",
+        "shirt": "#F8F1DF",
+        "shirtShade": "#E4D8BC",
+        "cream": "#F3E7CB",
+        "overalls": "#3B6CA2",
+        "denimLight": "#6B99C2",
+        "denimDark": "#2D527B",
+        "boot": "#6B4527",
+        "bootCuff": "#A57642",
+        "sole": "#3B291C",
+        "straw": "#EFC25D",
+        "strawShade": "#C99A3B",
+        "hatBand": "#D94F38",
+        "kerchief": "#D84935",
+        "kerchiefShade": "#B53828",
+        "brass": "#E9B148",
+        "leaf": "#5E8B3E"
+      },
+      "height": 1.576,
+      "triangles": 6608,
+      "vertices": 13942,
+      "bytes": 710968,
+      "sha256": "7a188396044684373acb8d817baa1f2934ae47c23248f76a3cb8b168b899c1b7",
+      "materialCount": 25,
+      "materials": [
+        "HmFarmerSkin",
+        "HmFarmerSkinShade",
+        "HmFarmerBlush",
+        "HmFarmerHair",
+        "HmFarmerBrow",
+        "HmFarmerEye",
+        "HmFarmerIris",
+        "HmFarmerEyeShine",
+        "HmFarmerMouth",
+        "HmFarmerShirt",
+        "HmFarmerShirtShade",
+        "HmFarmerCream",
+        "HmFarmerOveralls",
+        "HmFarmerDenimLight",
+        "HmFarmerDenimDark",
+        "HmFarmerBoot",
+        "HmFarmerBootCuff",
+        "HmFarmerSole",
+        "HmFarmerStraw",
+        "HmFarmerStrawShade",
+        "HmFarmerHatBand",
+        "HmFarmerKerchief",
+        "HmFarmerKerchiefShade",
+        "HmFarmerBrass",
+        "HmFarmerLeaf"
+      ],
+      "unusedPaletteSlots": [],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "FarmerRig",
+        "meshNode": "FarmerBody",
+        "mesh": "Farmer",
+        "skin": "FarmerSkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.507,
+          0,
+          -0.351
+        ],
+        "max": [
+          0.507,
+          1.576,
+          0.351
+        ],
+        "size": [
+          1.015,
+          1.576,
+          0.702
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0
+      },
+      "generator": "scripts/world-assets/alderwick-characters/alderwick-characters.mjs (procedural glTF 2.0; Alderwick recut of the original hm-characters designs; no third-party assets)",
+      "style": {
+        "id": "alderwick",
+        "bodyScale": 1.26,
+        "headScale": 1.03,
+        "headWeightedFraction": 0.3701,
+        "headWeightedRange": [
+          0.35,
+          0.39
+        ],
+        "bareHeadFraction": 0.2548,
+        "bareHeadRange": [
+          0.24,
+          0.28
+        ]
+      },
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0044,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.0063,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0004,
+        "jumpApexLowestSoleY": 0.56,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.484,
+          1.122,
+          0.238
+        ],
+        "useWaveHandRKey4": [
+          -0.328,
+          1.117,
+          0.218
+        ],
+        "useWaveHandRadius": 0.54,
+        "jumpApexHandL": [
+          0.295,
+          1.928,
+          0.107
+        ],
+        "restHandX": 0.444,
+        "torsoHalfWidth": 0.18,
+        "waveClear": 0.356,
+        "waveBrimY": 1.379
+      },
+      "limits": {
+        "bytes": 1500000,
+        "triangles": 15000,
+        "height": [
+          1.52,
+          1.63
+        ],
+        "width": [
+          0.96,
+          1.07
+        ],
+        "depth": [
+          0.64,
+          0.76
+        ]
+      },
+      "path": "gameweb/public/world-assets/alderwick/characters/farmer.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/farmer.png",
+          "valid": true,
+          "bytes": 763359,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/farmer-turnaround.png",
+          "valid": true,
+          "bytes": 940084,
+          "width": 1960,
+          "height": 682
+        },
+        "clipStills": [
+          {
+            "name": "walk",
+            "file": "previews/characters/farmer-walk.png",
+            "valid": true,
+            "width": 512,
+            "height": 512,
+            "bytes": 266784
+          },
+          {
+            "name": "run",
+            "file": "previews/characters/farmer-run.png",
+            "valid": true,
+            "width": 512,
+            "height": 512,
+            "bytes": 266638
+          },
+          {
+            "name": "jump",
+            "file": "previews/characters/farmer-jump.png",
+            "valid": true,
+            "width": 512,
+            "height": 512,
+            "bytes": 266775
+          },
+          {
+            "name": "use",
+            "file": "previews/characters/farmer-use.png",
+            "valid": true,
+            "width": 512,
+            "height": 512,
+            "bytes": 268365
+          }
+        ],
+        "clipSheet": {
+          "file": "previews/characters/farmer-clips.png",
+          "valid": true,
+          "bytes": 1083838,
+          "width": 1054,
+          "height": 1153
+        }
+      }
+    },
+    {
+      "id": "wren",
+      "file": "wren.glb",
+      "name": "Wren",
+      "role": "Village guide",
+      "roleKey": "guide",
+      "title": "Wren the village guide",
+      "description": "A bright original village guide, recut with warmer storybook proportions for Alderwick: auburn hair with side-swept fringe and one thick braid over her shoulder tied with coral ribbon, leaf-green A-line dress with a cream pinafore apron (bib pocket with a daisy, shoulder straps and brass buttons, flared skirt with coral hem trim), puffed cream short sleeves, cream socks and tan-cuffed ankle boots, green eyes with blush, and a wide coral-banded straw hat crowned with a cream daisy and leaves.",
+      "silhouette": "Flared green dress + cream apron bell, long braid on the left shoulder, wide straw brim with a flower, bare forearms and legs, small ankle boots. Softer and slighter than the farmer, clearly a different shape at 12 m.",
+      "paletteNotes": "Leaf green, oat cream, coral-terracotta ribbon and hem, golden straw, auburn hair, daisy white and butter yellow.",
+      "palette": {
+        "skin": "#FAD2AE",
+        "skinShade": "#EEB68D",
+        "blush": "#F1948D",
+        "hair": "#A75D35",
+        "brow": "#7B4125",
+        "eye": "#32241C",
+        "iris": "#4E8A49",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#A44B3F",
+        "dress": "#6FA459",
+        "dressShade": "#4D7C42",
+        "cream": "#F8F1DF",
+        "creamShade": "#E6D9BC",
+        "apron": "#F3E7CB",
+        "apronTrim": "#D98462",
+        "sock": "#F7F0DF",
+        "boot": "#7A4C30",
+        "bootCuff": "#C7945A",
+        "sole": "#42301F",
+        "straw": "#F1C765",
+        "strawShade": "#D0A143",
+        "hatBand": "#E27855",
+        "ribbon": "#E27855",
+        "flowerPetal": "#FFF6E5",
+        "flowerCenter": "#F3C14F",
+        "leaf": "#5A8A3D",
+        "brass": "#E9B148"
+      },
+      "height": 1.54,
+      "triangles": 8334,
+      "vertices": 17768,
+      "bytes": 891780,
+      "sha256": "c7f271d468a22379a373817ff9df28014848ae9fde21c1c51cabba17e915799e",
+      "materialCount": 27,
+      "materials": [
+        "HmWrenSkin",
+        "HmWrenSkinShade",
+        "HmWrenBlush",
+        "HmWrenHair",
+        "HmWrenBrow",
+        "HmWrenEye",
+        "HmWrenIris",
+        "HmWrenEyeShine",
+        "HmWrenMouth",
+        "HmWrenDress",
+        "HmWrenDressShade",
+        "HmWrenCream",
+        "HmWrenCreamShade",
+        "HmWrenApron",
+        "HmWrenApronTrim",
+        "HmWrenSock",
+        "HmWrenBoot",
+        "HmWrenBootCuff",
+        "HmWrenSole",
+        "HmWrenStraw",
+        "HmWrenStrawShade",
+        "HmWrenHatBand",
+        "HmWrenRibbon",
+        "HmWrenFlowerPetal",
+        "HmWrenFlowerCenter",
+        "HmWrenLeaf",
+        "HmWrenBrass"
+      ],
+      "unusedPaletteSlots": [],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "WrenRig",
+        "meshNode": "WrenBody",
+        "mesh": "Wren",
+        "skin": "WrenSkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.47,
+          0,
+          -0.341
+        ],
+        "max": [
+          0.47,
+          1.54,
+          0.341
+        ],
+        "size": [
+          0.939,
+          1.54,
+          0.682
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0
+      },
+      "generator": "scripts/world-assets/alderwick-characters/alderwick-characters.mjs (procedural glTF 2.0; Alderwick recut of the original hm-characters designs; no third-party assets)",
+      "style": {
+        "id": "alderwick",
+        "bodyScale": 1.26,
+        "headScale": 1.03,
+        "headWeightedFraction": 0.4805,
+        "headWeightedRange": [
+          0.46,
+          0.5
+        ],
+        "bareHeadFraction": 0.2569,
+        "bareHeadRange": [
+          0.24,
+          0.28
+        ]
+      },
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0082,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.0072,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0004,
+        "jumpApexLowestSoleY": 0.56,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.455,
+          1.078,
+          0.223
+        ],
+        "useWaveHandRKey4": [
+          -0.308,
+          1.077,
+          0.206
+        ],
+        "useWaveHandRadius": 0.507,
+        "jumpApexHandL": [
+          0.267,
+          1.87,
+          0.101
+        ],
+        "restHandX": 0.406,
+        "torsoHalfWidth": 0.169,
+        "waveClear": 0.346,
+        "waveBrimY": 1.336
+      },
+      "limits": {
+        "bytes": 1600000,
+        "triangles": 16000,
+        "height": [
+          1.49,
+          1.59
+        ],
+        "width": [
+          0.88,
+          1
+        ],
+        "depth": [
+          0.63,
+          0.74
+        ]
+      },
+      "path": "gameweb/public/world-assets/alderwick/characters/wren.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/wren.png",
+          "valid": true,
+          "bytes": 762016,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/wren-turnaround.png",
+          "valid": true,
+          "bytes": 951797,
+          "width": 1960,
+          "height": 682
+        }
+      }
+    },
+    {
+      "id": "pip",
+      "file": "pip.glb",
+      "name": "Pip",
+      "role": "Village merchant",
+      "roleKey": "merchant",
+      "title": "Pip the village merchant",
+      "description": "A cheerful, round original shopkeeper, recut with warmer storybook proportions for Alderwick: warm red newsboy cap with a teal band and brass button, ginger sideburns and fringe, freckles and a little ginger moustache, teal-blue apron with a cream pocket and hem over a cream shirt with rolled sleeves, a round belly, plum-brown trousers with turned cuffs, brown buckled shoes, and a leather coin pouch on the hip.",
+      "silhouette": "Shortest and roundest of the cast: newsboy cap with a forward peak, round head and belly, big teal apron bell over rust/plum trousers, bare forearms held in a wide A-pose. No hat brim and no beard — unmistakably the merchant at 12 m.",
+      "paletteNotes": "Warm red cap, teal apron, cream shirt, plum-brown trousers, ginger hair, brass and honey leather.",
+      "palette": {
+        "skin": "#F3C299",
+        "skinShade": "#E1A47B",
+        "blush": "#EC8B7D",
+        "hair": "#C15D2B",
+        "brow": "#92431F",
+        "eye": "#2F241C",
+        "iris": "#3B8C89",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#974130",
+        "freckle": "#B37448",
+        "shirt": "#F8EFDA",
+        "shirtShade": "#E5D8BA",
+        "apron": "#2E7F86",
+        "apronShade": "#23636A",
+        "apronTrim": "#F3E6C9",
+        "cream": "#F6EDD8",
+        "trousers": "#6A4B5A",
+        "trousersShade": "#553A47",
+        "cap": "#C6513A",
+        "capShade": "#A53D2B",
+        "capBand": "#2E7F86",
+        "shoe": "#5C3B28",
+        "shoeCuff": "#8D6038",
+        "sole": "#36251A",
+        "leather": "#8A5A32",
+        "leatherShade": "#5E3D22",
+        "brass": "#EFB647"
+      },
+      "height": 1.516,
+      "triangles": 6904,
+      "vertices": 14512,
+      "bytes": 738820,
+      "sha256": "a91606b7abb398d9319fa6cf4c4a04384b89e0b9210aac6827ed2a6dfaac85a8",
+      "materialCount": 26,
+      "materials": [
+        "HmPipSkin",
+        "HmPipSkinShade",
+        "HmPipBlush",
+        "HmPipHair",
+        "HmPipBrow",
+        "HmPipEye",
+        "HmPipIris",
+        "HmPipEyeShine",
+        "HmPipMouth",
+        "HmPipFreckle",
+        "HmPipShirt",
+        "HmPipShirtShade",
+        "HmPipApron",
+        "HmPipApronShade",
+        "HmPipApronTrim",
+        "HmPipTrousers",
+        "HmPipTrousersShade",
+        "HmPipCap",
+        "HmPipCapShade",
+        "HmPipCapBand",
+        "HmPipShoe",
+        "HmPipShoeCuff",
+        "HmPipSole",
+        "HmPipLeather",
+        "HmPipLeatherShade",
+        "HmPipBrass"
+      ],
+      "unusedPaletteSlots": [
+        "HmPipCream"
+      ],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "PipRig",
+        "meshNode": "PipBody",
+        "mesh": "Pip",
+        "skin": "PipSkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.528,
+          0,
+          -0.283
+        ],
+        "max": [
+          0.528,
+          1.516,
+          0.312
+        ],
+        "size": [
+          1.055,
+          1.516,
+          0.596
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0.015
+      },
+      "generator": "scripts/world-assets/alderwick-characters/alderwick-characters.mjs (procedural glTF 2.0; Alderwick recut of the original hm-characters designs; no third-party assets)",
+      "style": {
+        "id": "alderwick",
+        "bodyScale": 1.26,
+        "headScale": 1.03,
+        "headWeightedFraction": 0.3617,
+        "headWeightedRange": [
+          0.34,
+          0.38
+        ],
+        "bareHeadFraction": 0.269,
+        "bareHeadRange": [
+          0.24,
+          0.28
+        ]
+      },
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0067,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.0068,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0004,
+        "jumpApexLowestSoleY": 0.56,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.501,
+          1.109,
+          0.249
+        ],
+        "useWaveHandRKey4": [
+          -0.346,
+          1.104,
+          0.23
+        ],
+        "useWaveHandRadius": 0.559,
+        "jumpApexHandL": [
+          0.313,
+          1.92,
+          0.1
+        ],
+        "restHandX": 0.464,
+        "torsoHalfWidth": 0.198,
+        "waveClear": 0.27,
+        "waveBrimY": 1.386
+      },
+      "limits": {
+        "bytes": 1600000,
+        "triangles": 16000,
+        "height": [
+          1.47,
+          1.57
+        ],
+        "width": [
+          0.99,
+          1.12
+        ],
+        "depth": [
+          0.54,
+          0.66
+        ]
+      },
+      "path": "gameweb/public/world-assets/alderwick/characters/pip.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/pip.png",
+          "valid": true,
+          "bytes": 758537,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/pip-turnaround.png",
+          "valid": true,
+          "bytes": 939689,
+          "width": 1960,
+          "height": 682
+        }
+      }
+    },
+    {
+      "id": "bram",
+      "file": "bram.glb",
+      "name": "Bram",
+      "role": "Village elder and mayor",
+      "roleKey": "elder",
+      "title": "Bram the village elder",
+      "description": "A warm, towering original elder, recut with warmer storybook proportions for Alderwick: olive tweed flat cap with a small peak and brass button, thick silver-white hair, bushy eyebrows, moustache and a full pointed beard that reaches his chest, a mustard waistcoat with brass buttons and a pocket-watch chain over a cream shirt with rolled sleeves, a red mayoral rosette on the vest, brown trousers tucked into tall tan-cuffed leather boots, and soft grey-blue eyes with blush.",
+      "silhouette": "Tallest and broadest of the cast: flat tweed cap, full white beard, mustard vest with a brass chain and red rosette, rolled shirt sleeves and tall cuffed boots. Beard, vest and cap set him apart from the farmer at 12 m.",
+      "paletteNotes": "Olive tweed, mustard-ochre vest, cream shirt, brown trousers, tan leather, silver-white beard, red rosette and brass.",
+      "palette": {
+        "skin": "#EDBD97",
+        "skinShade": "#D7A07B",
+        "blush": "#E18B77",
+        "hair": "#ECE6D8",
+        "beard": "#F3EEE2",
+        "brow": "#E7E0D0",
+        "eye": "#2E231B",
+        "iris": "#6C8FA6",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#8E4A3C",
+        "shirt": "#F5EBD3",
+        "shirtShade": "#E2D5B7",
+        "vest": "#C7912F",
+        "vestShade": "#A67322",
+        "trousers": "#6D5037",
+        "trousersShade": "#553E2C",
+        "boot": "#5A3C27",
+        "bootCuff": "#8A6137",
+        "sole": "#33241A",
+        "cap": "#6E693E",
+        "capShade": "#56512E",
+        "capBand": "#8A6B3A",
+        "leather": "#7C5531",
+        "leatherShade": "#5B3D23",
+        "brass": "#E5B04C",
+        "ribbon": "#B63E30"
+      },
+      "height": 1.615,
+      "triangles": 6882,
+      "vertices": 14874,
+      "bytes": 752472,
+      "sha256": "dc45a506b129226d5448e8527d1dfc1039462174b6752423fe0046ef7e660db5",
+      "materialCount": 24,
+      "materials": [
+        "HmBramSkin",
+        "HmBramSkinShade",
+        "HmBramBlush",
+        "HmBramHair",
+        "HmBramBeard",
+        "HmBramBrow",
+        "HmBramEye",
+        "HmBramIris",
+        "HmBramEyeShine",
+        "HmBramMouth",
+        "HmBramShirt",
+        "HmBramShirtShade",
+        "HmBramVest",
+        "HmBramTrousers",
+        "HmBramTrousersShade",
+        "HmBramBoot",
+        "HmBramBootCuff",
+        "HmBramSole",
+        "HmBramCap",
+        "HmBramCapShade",
+        "HmBramCapBand",
+        "HmBramLeather",
+        "HmBramBrass",
+        "HmBramRibbon"
+      ],
+      "unusedPaletteSlots": [
+        "HmBramVestShade",
+        "HmBramLeatherShade"
+      ],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "BramRig",
+        "meshNode": "BramBody",
+        "mesh": "Bram",
+        "skin": "BramSkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.565,
+          0,
+          -0.264
+        ],
+        "max": [
+          0.565,
+          1.615,
+          0.269
+        ],
+        "size": [
+          1.131,
+          1.615,
+          0.533
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0.003
+      },
+      "generator": "scripts/world-assets/alderwick-characters/alderwick-characters.mjs (procedural glTF 2.0; Alderwick recut of the original hm-characters designs; no third-party assets)",
+      "style": {
+        "id": "alderwick",
+        "bodyScale": 1.26,
+        "headScale": 1.03,
+        "headWeightedFraction": 0.4704,
+        "headWeightedRange": [
+          0.45,
+          0.49
+        ],
+        "bareHeadFraction": 0.2551,
+        "bareHeadRange": [
+          0.24,
+          0.28
+        ]
+      },
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0083,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.0076,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0005,
+        "jumpApexLowestSoleY": 0.56,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.543,
+          1.205,
+          0.256
+        ],
+        "useWaveHandRKey4": [
+          -0.367,
+          1.198,
+          0.235
+        ],
+        "useWaveHandRadius": 0.6,
+        "jumpApexHandL": [
+          0.337,
+          2.029,
+          0.114
+        ],
+        "restHandX": 0.501,
+        "torsoHalfWidth": 0.196,
+        "waveClear": 0.28,
+        "waveBrimY": 1.479
+      },
+      "limits": {
+        "bytes": 1700000,
+        "triangles": 17000,
+        "height": [
+          1.56,
+          1.67
+        ],
+        "width": [
+          1.07,
+          1.19
+        ],
+        "depth": [
+          0.48,
+          0.59
+        ]
+      },
+      "path": "gameweb/public/world-assets/alderwick/characters/bram.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/bram.png",
+          "valid": true,
+          "bytes": 763881,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/bram-turnaround.png",
+          "valid": true,
+          "bytes": 942034,
+          "width": 1960,
+          "height": 682
+        }
+      }
+    },
+    {
+      "id": "tilly",
+      "file": "tilly.glb",
+      "name": "Tilly",
+      "role": "Village gardener",
+      "roleKey": "gardener",
+      "title": "Tilly the village gardener",
+      "description": "A sunny original gardener, recut with warmer storybook proportions for Alderwick: wide golden straw sun hat with a coral band and a big ten-petal sunflower with leaves, copper twin braids tied with coral ribbons, freckles and a closed smile, sunflower-yellow blouse with rolled sleeves, moss-green bib overalls (leaf-emblem pocket, brass buttons, back pockets, turned cuffs), a warm brown canvas waist apron with cream hem trim, a pocket with a little carrot and a wooden trowel, and chunky tan-cuffed work boots.",
+      "silhouette": "Twin copper braids either side of the face, a wide straw brim with a large sunflower, yellow sleeves above moss-green overalls and a brown waist apron flaring over the knees, chunky boots. The yellow/green/brown gardener palette and twin braids separate her from Wren (green dress, cream apron, one side braid) at 12 m.",
+      "paletteNotes": "Sunflower yellow, moss green, warm canvas brown, golden straw, coral ribbon, copper hair, cream trim and a little brass.",
+      "palette": {
+        "skin": "#F9CDA6",
+        "skinShade": "#EBB086",
+        "blush": "#F09187",
+        "freckle": "#C58A5C",
+        "hair": "#C96A2E",
+        "brow": "#96451F",
+        "eye": "#32241B",
+        "iris": "#B5822C",
+        "eyeShine": "#FFFFFF",
+        "mouth": "#A2493C",
+        "shirt": "#F2C14E",
+        "shirtShade": "#D9A83A",
+        "overalls": "#5E8C4A",
+        "denimLight": "#8DB073",
+        "denimDark": "#456B36",
+        "apron": "#B9854F",
+        "apronShade": "#94683A",
+        "apronTrim": "#F3E6C9",
+        "boot": "#7A4C30",
+        "bootCuff": "#C7945A",
+        "sole": "#42301F",
+        "straw": "#F1C765",
+        "strawShade": "#D0A143",
+        "hatBand": "#E27855",
+        "ribbon": "#E27855",
+        "flowerPetal": "#F7D24B",
+        "flowerCenter": "#7A4A26",
+        "leaf": "#5A8A3D",
+        "brass": "#E9B148"
+      },
+      "height": 1.522,
+      "triangles": 9554,
+      "vertices": 20540,
+      "bytes": 1023356,
+      "sha256": "c2445a88310f8047c68253306e948a4e04e0a80d8c481da877c989c2758549c4",
+      "materialCount": 29,
+      "materials": [
+        "HmTillySkin",
+        "HmTillySkinShade",
+        "HmTillyBlush",
+        "HmTillyFreckle",
+        "HmTillyHair",
+        "HmTillyBrow",
+        "HmTillyEye",
+        "HmTillyIris",
+        "HmTillyEyeShine",
+        "HmTillyMouth",
+        "HmTillyShirt",
+        "HmTillyShirtShade",
+        "HmTillyOveralls",
+        "HmTillyDenimLight",
+        "HmTillyDenimDark",
+        "HmTillyApron",
+        "HmTillyApronShade",
+        "HmTillyApronTrim",
+        "HmTillyBoot",
+        "HmTillyBootCuff",
+        "HmTillySole",
+        "HmTillyStraw",
+        "HmTillyStrawShade",
+        "HmTillyHatBand",
+        "HmTillyRibbon",
+        "HmTillyFlowerPetal",
+        "HmTillyFlowerCenter",
+        "HmTillyLeaf",
+        "HmTillyBrass"
+      ],
+      "unusedPaletteSlots": [],
+      "clips": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 16,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 15,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 18,
+          "keys": 9
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 14,
+          "keys": 8
+        }
+      ],
+      "clipNames": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Use"
+      ],
+      "rig": {
+        "armature": "TillyRig",
+        "meshNode": "TillyBody",
+        "mesh": "Tilly",
+        "skin": "TillySkin",
+        "jointCount": 15,
+        "joints": [
+          "Root",
+          "Hips",
+          "Spine",
+          "Chest",
+          "Head",
+          "UpperArm.L",
+          "Forearm.L",
+          "UpperArm.R",
+          "Forearm.R",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R"
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.468,
+          0,
+          -0.346
+        ],
+        "max": [
+          0.468,
+          1.522,
+          0.346
+        ],
+        "size": [
+          0.937,
+          1.522,
+          0.692
+        ]
+      },
+      "centre": {
+        "x": 0,
+        "z": 0
+      },
+      "generator": "scripts/world-assets/alderwick-characters/alderwick-characters.mjs (procedural glTF 2.0; Alderwick recut of the original hm-characters designs; no third-party assets)",
+      "style": {
+        "id": "alderwick",
+        "bodyScale": 1.26,
+        "headScale": 1.03,
+        "headWeightedFraction": 0.4707,
+        "headWeightedRange": [
+          0.45,
+          0.49
+        ],
+        "bareHeadFraction": 0.2599,
+        "bareHeadRange": [
+          0.24,
+          0.28
+        ]
+      },
+      "license": "Original procedural work inspired by the Harvest Moon reference; no third-party or extracted assets",
+      "repeatable": true,
+      "selfCheck": {
+        "errors": 0,
+        "checks": "container, accessors, nodes/skin/IBM, materials, flat normals, winding, hard weights, joint use, bounds, clips, FK pose audit (keys + 5 sub-key samples)"
+      },
+      "poses": {
+        "idleLowestSoleY": 0,
+        "idleHighestSoleY": 0,
+        "idleSampledLowestSoleY": 0,
+        "walkLowestSoleY": 0,
+        "walkHighestSoleY": 0.02,
+        "walkSampledLowestSoleY": -0.0048,
+        "runLowestSoleY": 0,
+        "runHighestSoleY": 0.07,
+        "runSampledLowestSoleY": -0.0064,
+        "useLowestSoleY": 0,
+        "useHighestSoleY": 0,
+        "useSampledLowestSoleY": -0.0004,
+        "jumpApexLowestSoleY": 0.56,
+        "jumpApexRootLift": 0.44,
+        "jumpSampleCount": 215,
+        "useWaveHandR": [
+          -0.456,
+          1.065,
+          0.225
+        ],
+        "useWaveHandRKey4": [
+          -0.309,
+          1.064,
+          0.209
+        ],
+        "useWaveHandRadius": 0.509,
+        "jumpApexHandL": [
+          0.265,
+          1.859,
+          0.1
+        ],
+        "restHandX": 0.404,
+        "torsoHalfWidth": 0.175,
+        "waveClear": 0.351,
+        "waveBrimY": 1.315
+      },
+      "limits": {
+        "bytes": 1600000,
+        "triangles": 16000,
+        "height": [
+          1.47,
+          1.58
+        ],
+        "width": [
+          0.88,
+          1
+        ],
+        "depth": [
+          0.64,
+          0.75
+        ]
+      },
+      "path": "gameweb/public/world-assets/alderwick/characters/tilly.glb",
+      "preview": {
+        "hero": {
+          "file": "previews/characters/tilly.png",
+          "valid": true,
+          "bytes": 763206,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/characters/tilly-turnaround.png",
+          "valid": true,
+          "bytes": 948136,
+          "width": 1960,
+          "height": 682
+        }
+      }
+    }
+  ],
+  "previews": {
+    "dir": "gameweb/public/world-assets/alderwick/previews/characters/",
+    "heroes": [
+      {
+        "id": "farmer",
+        "file": "farmer.png"
+      },
+      {
+        "id": "wren",
+        "file": "wren.png"
+      },
+      {
+        "id": "pip",
+        "file": "pip.png"
+      },
+      {
+        "id": "bram",
+        "file": "bram.png"
+      },
+      {
+        "id": "tilly",
+        "file": "tilly.png"
+      }
+    ],
+    "turnaround": [
+      {
+        "id": "farmer",
+        "file": "farmer-turnaround.png"
+      },
+      {
+        "id": "wren",
+        "file": "wren-turnaround.png"
+      },
+      {
+        "id": "pip",
+        "file": "pip-turnaround.png"
+      },
+      {
+        "id": "bram",
+        "file": "bram-turnaround.png"
+      },
+      {
+        "id": "tilly",
+        "file": "tilly-turnaround.png"
+      }
+    ],
+    "clipStills": "farmer-walk.png, farmer-run.png, farmer-jump.png, farmer-use.png and farmer-clips.png (2x2 contact sheet)",
+    "renderer": "Baku 0.7.5 / Blender 5.3 EEVEE, preview-only garden stage and studio backdrop (never exported)"
+  },
+  "validation": {
+    "generatorSelfCheck": {
+      "description": "Built into the shared hm-characters builder and run by alderwick-characters.mjs with the Alderwick profile; runs on every generation. Any failure exits non-zero. Profile checks: recut Head-weighted span per character, bare-head diameter band, recut height/width/depth budgets, recut wave clearance and Jump landing/grounding with exact FK-slope grounding.",
+      "checks": [
+        "GLB container, chunk sizes, bufferView alignment, accessors, embedded single buffer",
+        "17 nodes: armature + 15 joints + mesh; rest translations, hierarchy, scene roots",
+        "skin joints and inverse bind matrices match the rest pivots",
+        "material palette, doubleSided, roughness/metallic, no textures or extensions",
+        "POSITION/NORMAL/JOINTS_0/WEIGHTS_0, unit flat normals, winding agreement, degenerate triangles, hard weights, joint coverage (14 geometry joints, Root motion-only)",
+        "bounds, height/width/depth budgets, min y = 0, x/z centring, byte and triangle budgets",
+        "exact clip names/order/durations, strictly increasing key times, authored values, loop endpoints, one-shot rest endpoints, in-place loops, Jump Root lift +0.44 m",
+        "forward-kinematics pose audit at every key plus 5 sub-key samples per interval: Idle/Use grounded, Walk/Run no sinking with visible bob, Jump apex clearance, Use wave hand raised and clear of headwear, Jump apex hands raised, A-pose hands clear of the torso",
+        "recut proportion bands: Head-weighted geometry span per character and bare head diameter as fractions of total height"
+      ],
+      "result": "0 errors on all 5 GLBs"
+    },
+    "independentValidator": {
+      "script": "scripts/world-assets/alderwick-characters/validate.mjs",
+      "description": "Re-parses each GLB byte-for-byte (does not trust generator stats), recomputes heights/tris/verts/materials/clips/rig with the Alderwick profile, checks the client contract and recut proportion bands, compares fresh-build SHA-256 with the file on disk, re-checks default-profile HM byte identity, checks previews and writes this manifest.",
+      "result": "PASS",
+      "characters": [
+        {
+          "id": "farmer",
+          "ok": true,
+          "errors": []
+        },
+        {
+          "id": "wren",
+          "ok": true,
+          "errors": []
+        },
+        {
+          "id": "pip",
+          "ok": true,
+          "errors": []
+        },
+        {
+          "id": "bram",
+          "ok": true,
+          "errors": []
+        },
+        {
+          "id": "tilly",
+          "ok": true,
+          "errors": []
+        }
+      ]
+    },
+    "hmDefaultByteIdentity": {
+      "description": "Rebuild every character with the default HM profile (profile seam omitted) and compare byte-for-byte with the untouched HM pack on disk, proving the shared generator still produces the original HM outputs.",
+      "result": "PASS (5/5 byte-identical)",
+      "files": {
+        "farmer.glb": {
+          "ok": true,
+          "bytes": 710976,
+          "sha256": "04012b27dc2230308b4284fcd7aca90769a14b1993ba7cfb7140fcdf1822ff68",
+          "hmSha256": "04012b27dc2230308b4284fcd7aca90769a14b1993ba7cfb7140fcdf1822ff68"
+        },
+        "wren.glb": {
+          "ok": true,
+          "bytes": 891732,
+          "sha256": "dceefbd41031388f7415f6e414588a9942cfc1fc1cf9247343139e0efb237e6f",
+          "hmSha256": "dceefbd41031388f7415f6e414588a9942cfc1fc1cf9247343139e0efb237e6f"
+        },
+        "pip.glb": {
+          "ok": true,
+          "bytes": 738828,
+          "sha256": "29e3a83b3e480f5e63c5ced6ed34b507157a72e689228ca6028681628db8433c",
+          "hmSha256": "29e3a83b3e480f5e63c5ced6ed34b507157a72e689228ca6028681628db8433c"
+        },
+        "bram.glb": {
+          "ok": true,
+          "bytes": 752444,
+          "sha256": "c989703261cb5c4050d2109848e8daa65b297879dc2476614473178d56b6a0c6",
+          "hmSha256": "c989703261cb5c4050d2109848e8daa65b297879dc2476614473178d56b6a0c6"
+        },
+        "tilly.glb": {
+          "ok": true,
+          "bytes": 1023272,
+          "sha256": "00d68493a368818f756a18a320875537e01e22e76cdba90fb1ab029026ee8db5",
+          "hmSha256": "00d68493a368818f756a18a320875537e01e22e76cdba90fb1ab029026ee8db5"
+        }
+      }
+    },
+    "recutProportions": {
+      "bodyScale": 1.26,
+      "headScale": 1.03,
+      "headWeightedRanges": {
+        "farmer": [
+          0.35,
+          0.39
+        ],
+        "wren": [
+          0.46,
+          0.5
+        ],
+        "pip": [
+          0.34,
+          0.38
+        ],
+        "bram": [
+          0.45,
+          0.49
+        ],
+        "tilly": [
+          0.45,
+          0.49
+        ]
+      },
+      "bareHeadRange": [
+        0.24,
+        0.28
+      ],
+      "measured": {
+        "farmer": {
+          "headWeightedFraction": 0.3701,
+          "bareHeadFraction": 0.2548
+        },
+        "wren": {
+          "headWeightedFraction": 0.4805,
+          "bareHeadFraction": 0.2569
+        },
+        "pip": {
+          "headWeightedFraction": 0.3617,
+          "bareHeadFraction": 0.269
+        },
+        "bram": {
+          "headWeightedFraction": 0.4704,
+          "bareHeadFraction": 0.2551
+        },
+        "tilly": {
+          "headWeightedFraction": 0.4707,
+          "bareHeadFraction": 0.2599
+        }
+      }
+    },
+    "khronos": {
+      "available": true,
+      "module": "/Users/alexanderklus/.npm/_npx/a6797f7ff67bb1f2/node_modules/gltf-validator",
+      "validatorVersion": "2.0.0-dev.3.10",
+      "errors": 0,
+      "warnings": 0,
+      "infos": 0,
+      "hints": 0,
+      "files": {
+        "farmer.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 25,
+            "drawCallCount": 25,
+            "totalVertexCount": 13942,
+            "totalTriangleCount": 6608
+          }
+        },
+        "wren.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 27,
+            "drawCallCount": 27,
+            "totalVertexCount": 17768,
+            "totalTriangleCount": 8334
+          }
+        },
+        "pip.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 26,
+            "drawCallCount": 26,
+            "totalVertexCount": 14512,
+            "totalTriangleCount": 6904
+          }
+        },
+        "bram.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 24,
+            "drawCallCount": 24,
+            "totalVertexCount": 14874,
+            "totalTriangleCount": 6882
+          }
+        },
+        "tilly.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": [],
+          "info": {
+            "animationCount": 5,
+            "materialCount": 29,
+            "drawCallCount": 29,
+            "totalVertexCount": 20540,
+            "totalTriangleCount": 9554
+          }
+        }
+      }
+    },
+    "repeatability": {
+      "method": "rebuild each character in memory with the deterministic generator and compare SHA-256 with the committed-to-disk bytes",
+      "result": "PASS (5/5 byte-identical)",
+      "sha256": {
+        "farmer": "7a188396044684373acb8d817baa1f2934ae47c23248f76a3cb8b168b899c1b7",
+        "wren": "c7f271d468a22379a373817ff9df28014848ae9fde21c1c51cabba17e915799e",
+        "pip": "a91606b7abb398d9319fa6cf4c4a04384b89e0b9210aac6827ed2a6dfaac85a8",
+        "bram": "dc45a506b129226d5448e8527d1dfc1039462174b6752423fe0046ef7e660db5",
+        "tilly": "c2445a88310f8047c68253306e948a4e04e0a80d8c481da877c989c2758549c4"
+      }
+    },
+    "warnings": []
+  },
+  "notDelivered": [
+    "This is a recut, not a new design: outfits, faces, hair, headwear, materials, palettes, rig joint names and clip names/durations are the original HM cast; only the proportion fold, recut budgets/wave clearance and Jump grounding solve differ.",
+    "No in-engine (Scene.prefab/Animation.clip) browser smoke test was run from this asset task; the GLBs follow the same glTF 2.0/15-joint/5-clip contract as the existing villager.glb and were structurally validated and rendered in Baku.",
+    "Previews were rendered with the shared original HM Baku preview scripts into the Alderwick preview folder only; they are diagnostic/storybook previews, not a human eyeball sign-off. No design-level repaint, new outfit, texture or clip re-authoring was done."
+  ],
+  "tooling": {
+    "node": "Node 24 (repo Hermit toolchain, v24.15.0 on this build); generator/validator use built-in modules only",
+    "baku": "Baku 0.7.5 with bundled Blender 5.3.0 EEVEE for preview renders (sessions/build dirs prefixed alderwick-characters)",
+    "khronos": "gltf-validator 2.0.0-dev.3.10"
+  }
+}

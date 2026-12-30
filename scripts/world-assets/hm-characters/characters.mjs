@@ -107,10 +107,18 @@ export const CHIBI_PROPORTIONS = {
   headScale: 1.2,
 };
 
-/** Return the post-chibi rest rig consistent with the transformed geometry. */
-export function chibiRig(rig) {
-  const b = CHIBI_PROPORTIONS.bodyScale;
-  const h = CHIBI_PROPORTIONS.headScale;
+/**
+ * Return the post-fold rest rig consistent with the transformed geometry.
+ *
+ * The fold is a pure function of the authored rig and two uniform scales: the
+ * body (everything not skinned to Head) scales by `bodyScale`, while Head
+ * geometry (head, face, hair, hats, braids, flowers) scales by `headScale`
+ * about the neck pivot. The HM pack always uses CHIBI_PROPORTIONS; other packs
+ * (for example the Alderwick recut) pass their own profile proportions.
+ */
+export function chibiRig(rig, proportions = CHIBI_PROPORTIONS) {
+  const b = proportions.bodyScale;
+  const h = proportions.headScale;
   const pivot = rig.headPivotY * b;
   return {
     ...rig,

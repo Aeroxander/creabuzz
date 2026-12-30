@@ -415,7 +415,14 @@ function measureLowestSole(world, ctx, corners) {
 }
 
 // Build the five final clips for a rig, auto-grounding every key.
-export function buildClips(rig) {
+//
+// The historical HM path assumes a Hips-local Y offset lands 1:1 in world Y,
+// which is true for Idle/Walk/Run/Use. Jump also animates Root scale/rotation,
+// so on longer legs that assumption leaves the landing a few millimetres high.
+// `exactGrounding: true` (used by the Alderwick recut profile) solves each
+// key's offset from the FK slope instead; the default `false` keeps every HM
+// clip byte-identical.
+export function buildClips(rig, { exactGrounding = false } = {}) {
   const ctx = makeJoints(rig);
   const corners = soleCorners(rig);
   const clips = [];
@@ -430,7 +437,18 @@ export function buildClips(rig) {
       lowest.push(measureLowestSole(world, ctx, corners));
     }
     // Grounding: move Hips in Y so the lowest sole lands on the target.
-    const offsets = lowest.map((low, k) => show.targets[k] - low);
+    let offsets = lowest.map((low, k) => show.targets[k] - low);
+    if (exactGrounding) {
+      for (let k = 0; k < show.times.length; k++) {
+        const withOffset = (offset) => hipsXZ.map(([x, z], i) => [x, i === k ? offset : offsets[i], z]);
+        tracks.Hips.translation = withOffset(0);
+        const low0 = measureLowestSole(fkFromPose(poseFromTracks(tracks, k, ctx), ctx), ctx, corners);
+        tracks.Hips.translation = withOffset(1);
+        const low1 = measureLowestSole(fkFromPose(poseFromTracks(tracks, k, ctx), ctx), ctx, corners);
+        const slope = low1 - low0;
+        offsets[k] = Math.abs(slope) > 1e-9 ? (show.targets[k] - low0) / slope : show.targets[k] - low0;
+      }
+    }
     tracks.Hips.translation = hipsXZ.map(([x, z], k) => [x, offsets[k], z]);
     clips.push({
       name: show.name,

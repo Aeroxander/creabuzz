@@ -107,7 +107,7 @@ the worker.** `BLENDER_RUNTIME_DIR` can point the route at an alternate runtime 
 
 ## Verification
 
-`gameweb` pure tests (8 new, total **167/167** in this checkout including the separate Alderwick town-foundation tests) cover URL completion, settings persistence
+`gameweb` pure tests (8 new, total **169/169** in this checkout including the separate Alderwick town-foundation tests) cover URL completion, settings persistence
 with/without a remembered key, the agent's fenced-code extraction and prose splitting, feedback formatting,
 the key boundary in the request body, provider error wording and conversation trimming:
 

@@ -9,6 +9,14 @@
 //   windmill.glb        tapered octagonal tower, lattice sails, terracotta cap
 //   village-store.glb   sage/cream shop, striped awning, FRESH sign, crates
 //
+// Optional Alderwick skin (backwards compatible; omit params.style for HM):
+//   params.style = "alderwick" re-colours the same named materials through
+//   ./lib/alderwick.mjs, changes the store/bin signage to PANTRY / SHARE, uses a
+//   golden-hour preview stage, and adds the Alderwick-only meeting-house asset
+//   (HALL sign, belfry, central double door). With params.style omitted the
+//   palette, signs, preview stage and asset list are exactly the HM pack, so
+//   default rebuilds stay byte-identical.
+//
 // Run from the repo root (run.sh builds all six, one clean Baku session each):
 //   export PATH="$HOME/.local/bin:$PATH"
 //   export BAKU_RUNTIME_DIR=/tmp/creaton-baku-runtime
@@ -35,6 +43,12 @@
 import { MeshBuilder, material, rng, vadd, vsub, vmul, vcross, vnorm, vlerp } from './lib/geo.js';
 import { ASSET_BY_ID } from './assets.mjs';
 import {
+  ALDERWICK_MEETING_HOUSE,
+  ALDERWICK_PREVIEW_STAGE,
+  ALDERWICK_SIGNS,
+  alderwickPaletteFor,
+} from './lib/alderwick.mjs';
+import {
   definePreviewMaterials,
   dressStage,
   flagPath,
@@ -53,18 +67,34 @@ import {
 const OUT = params.outDir;
 const PREV = params.previewDir;
 const KIND = params.asset;
-if (!ASSET_BY_ID[KIND]) {
+// Style skin selection. Anything other than "alderwick" keeps the original HM
+// paths (palette, signs, preview stage, six-asset list) byte-for-byte.
+const STYLE = params.style === 'alderwick' ? 'alderwick' : 'hm';
+const ASSET_TABLE =
+  STYLE === 'alderwick'
+    ? { ...ASSET_BY_ID, [ALDERWICK_MEETING_HOUSE.id]: ALDERWICK_MEETING_HOUSE }
+    : ASSET_BY_ID;
+if (!ASSET_TABLE[KIND]) {
   throw new Error(
-    `params.asset must be one of ${Object.keys(ASSET_BY_ID).join('|')} (got ${KIND})`,
+    `params.asset must be one of ${Object.keys(ASSET_TABLE).join('|')} (got ${KIND})`,
   );
 }
 if (!OUT || !PREV) throw new Error('params.outDir and params.previewDir are required');
-const ASSET = ASSET_BY_ID[KIND];
+const ASSET = ASSET_TABLE[KIND];
+// Alderwick signage overrides (text + lettering fit); null on the HM path.
+const SIGN = STYLE === 'alderwick' ? ALDERWICK_SIGNS[KIND] : null;
 
 // ------------------------------------------------------------- materials ----
 // Shared palette for the whole pack so every asset sits in the same world.
 function defineMaterials() {
-  const M = (name, hex, opts) => material(name, hex, opts);
+  // Alderwick resolves the same material names to a new palette. On the HM
+  // path `pal` is null and M() is the original material(name, hex, opts).
+  const pal = STYLE === 'alderwick' ? alderwickPaletteFor(KIND) : null;
+  const M = (name, hex, opts) => {
+    const over = pal && pal[name];
+    if (!over) return material(name, hex, opts);
+    return material(name, over.hex, over.opts ? { ...opts, ...over.opts } : opts);
+  };
   // cream plaster
   M('HM_Plaster', '#F4E6C8', { roughness: 0.92 });
   M('HM_PlasterShade', '#E9D3AB', { roughness: 0.93 });
@@ -1600,9 +1630,21 @@ function buildShippingBin(b) {
   }
 
   // --- SHIP plaque: oak back board, cream face, pixel-block lettering, leaves
+  // (Alderwick: SHARE, lettering fit reduced to px 0.028 to sit between the leaves)
   b.box({ center: [0, -0.362, 0.53], size: [0.78, 0.035, 0.4], mat: 'HM_OakDark' });
   b.box({ center: [0, -0.388, 0.53], size: [0.72, 0.04, 0.34], mat: 'HM_SignCream' });
-  const text = blockText(b, { text: 'SHIP', cx: 0, z: 0.53, px: 0.034, pz: 0.046, faceY: -0.41, mat: 'HM_SignInk', depth: 0.014 });
+  const binSign = SIGN || { text: 'SHIP', px: 0.034, pz: 0.046, gap: 1 };
+  const text = blockText(b, {
+    text: binSign.text,
+    cx: 0,
+    z: 0.53,
+    px: binSign.px,
+    pz: binSign.pz,
+    gap: binSign.gap,
+    faceY: -0.41,
+    mat: 'HM_SignInk',
+    depth: 0.014,
+  });
   for (const s of [-1, 1]) {
     b.prismY({
       x: s * 0.305,
@@ -2400,7 +2442,7 @@ function buildVillageStore(b) {
     b.box({ center: [x, -1.86, 2.02], size: [0.09, 0.06, 0.16], mat: 'HM_IronDark' });
   }
 
-  // --- FRESH sign + round clock in the gable
+  // --- FRESH sign + round clock in the gable (Alderwick: PANTRY, same board)
   b.box({ center: [0, -1.93, 2.84], size: [1.42, 0.07, 0.48], mat: 'HM_SignTeal' });
   b.box({ center: [0, -1.955, 2.84 + 0.262], size: [1.5, 0.06, 0.045], mat: 'HM_CreamTrim' });
   b.box({ center: [0, -1.955, 2.84 - 0.262], size: [1.5, 0.06, 0.045], mat: 'HM_CreamTrim' });
@@ -2408,7 +2450,18 @@ function buildVillageStore(b) {
     b.box({ center: [s * 0.7275, -1.955, 2.84], size: [0.045, 0.06, 0.48], mat: 'HM_CreamTrim' });
     b.box({ center: [s * 0.55, -1.885, 2.84], size: [0.1, 0.07, 0.1], mat: 'HM_SageDark' });
   }
-  blockText(b, { text: 'FRESH', cx: 0, z: 2.845, px: 0.05, pz: 0.066, faceY: -1.978, mat: 'HM_CreamTrim', depth: 0.016 });
+  const storeSign = SIGN || { text: 'FRESH', px: 0.05, pz: 0.066, gap: 1 };
+  blockText(b, {
+    text: storeSign.text,
+    cx: 0,
+    z: 2.845,
+    px: storeSign.px,
+    pz: storeSign.pz,
+    gap: storeSign.gap,
+    faceY: -1.978,
+    mat: 'HM_CreamTrim',
+    depth: 0.016,
+  });
   for (const sx of [-1, 1]) {
     b.ico({ center: [sx * 0.68, -1.99, 2.84 + 0.215], radius: 0.018, mat: 'HM_Brass', subdiv: 0 });
     b.ico({ center: [sx * 0.68, -1.99, 2.84 - 0.215], radius: 0.018, mat: 'HM_Brass', subdiv: 0 });
@@ -2449,10 +2502,334 @@ function buildVillageStore(b) {
   potPlant(b, 2.42, -2.22, 79, { h: 0.28, r: 0.15, flowers: 4 });
 }
 
+// ============================================================ MEETING HOUSE ===
+// Alderwick-only sixth asset: a small honey-stone/plaster meeting house with
+// dark oak framing, a slate front-gable roof, a central teal double door, a
+// HALL sign over the door, a glowing gable oculus and a small open ridge
+// belfry with a brass bell. Front faces +Z (Blender -Y), base at y = 0.
+// Kept within the village-store's scale (5.36 x 4.77 x 4.89 m).
+function buildMeetingHouse(b) {
+  const bodyX = 2.3;
+  const bodyY = 1.86;
+  const wallTop = 2.86;
+  const gableApex = 3.82;
+  const roofRidgeZ = 3.97;
+  const eaveX = 2.68;
+  // Eave sits below the wall top by the same margin the HM store uses: at the
+  // wall plane (x = bodyX) the roof surface is ~3.7 cm above wallTop, so the
+  // gable wall corners stay tucked under the roof (not poking through it).
+  const eaveZ = 2.72;
+  const roofT = 0.14;
+  const roofY0 = -2.12;
+  const roofY1 = 2.08;
+
+  // --- honey limestone plinth with two-course ashlar blocks, central stoop
+  stoneBase(b, { x0: -2.42, x1: 2.42, y0: -1.93, y1: 1.93, z0: 0, zTop: 0.4, rowH: 0.2, seed: 173, minW: 0.46, maxW: 0.9 });
+  b.box({ center: [0, -2.16, 0.1], size: [1.86, 0.46, 0.2], mat: 'HM_Stone' });
+  b.box({ center: [0, -2.16, 0.21], size: [1.72, 0.4, 0.05], mat: 'HM_StoneLight' });
+  b.box({ center: [0, -2.44, 0.05], size: [2.1, 0.32, 0.1], mat: 'HM_StoneWarm' });
+  b.box({ center: [0, -2.44, 0.11], size: [1.96, 0.26, 0.04], mat: 'HM_StoneLight' });
+
+  // --- honey roughcast plaster walls + front/back gables
+  b.box({ center: [0, 0, (0.38 + wallTop) / 2], size: [2 * bodyX, 2 * bodyY, wallTop - 0.38], mat: 'HM_Plaster' });
+  for (const [y, mat] of [
+    [-bodyY + 0.055, 'HM_Plaster'],
+    [bodyY - 0.055, 'HM_PlasterShade'],
+  ]) {
+    gableWallY(b, {
+      y,
+      thickness: 0.11,
+      mat,
+      points: [
+        [-bodyX, wallTop],
+        [bodyX, wallTop],
+        [0, gableApex],
+      ],
+    });
+  }
+
+  // --- slate front-gable roof, buff bargeboards, raised ridge cap
+  for (const side of [1, -1]) {
+    roofSlopeZ(b, {
+      side,
+      y0: roofY0,
+      y1: roofY1,
+      zRidge: roofRidgeZ,
+      xEave: eaveX,
+      zEave: eaveZ,
+      thickness: roofT,
+      baseMat: 'HM_RoofRedDark',
+      bandMats: ['HM_RoofRed', 'HM_RoofRedLight', 'HM_RoofRed', 'HM_RoofRedDark', 'HM_RoofRedLight'],
+      bands: 5,
+      gap: 0.014,
+      lift: 0.017,
+    });
+    for (const y of [roofY0 - 0.035, roofY1 + 0.035]) {
+      bargeboardZ(b, { side, y, zRidge: roofRidgeZ, xEave: eaveX, zEave: eaveZ, drop: 0.17, thickness: 0.07, mat: 'HM_CreamTrim' });
+    }
+  }
+  ridgeCapZ(b, { z: roofRidgeZ, y0: roofY0 - 0.02, y1: roofY1 + 0.02, width: 0.21, height: 0.078, mat: 'HM_RoofRedLight' });
+
+  // --- open ridge belfry: timber platform + four posts, slate pyramid cap,
+  // brass bell and finial
+  b.box({ center: [0, 0, 3.99], size: [0.66, 0.66, 0.09], mat: 'HM_TimberDark' });
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      b.box({ center: [sx * 0.235, sy * 0.235, 4.17], size: [0.075, 0.075, 0.28], mat: 'HM_TimberDark' });
+    }
+  }
+  b.lathe({
+    cx: 0,
+    cy: 0,
+    z0: 4.31,
+    sides: 4,
+    phase: Math.PI / 4,
+    mats: ['HM_RoofRed', 'HM_RoofRedLight', 'HM_RoofRed', 'HM_RoofRedDark'],
+    profile: [
+      [0.48, 0],
+      [0.34, 0.1],
+      [0.2, 0.2],
+      [0.09, 0.27],
+      [0.02, 0.31],
+    ],
+  });
+  b.box({ center: [0, 0, 4.315], size: [0.56, 0.56, 0.035], mat: 'HM_CreamTrim' });
+  b.tube({ a: [0, 0, 4.61], b: [0, 0, 4.7], rA: 0.035, rB: 0.018, sides: 6, mat: 'HM_Brass' });
+  b.ico({ center: [0, 0, 4.72], radius: 0.05, mat: 'HM_Brass', subdiv: 0 });
+  // bell (lathe, open bottom) and clapper, hanging inside the posts
+  b.lathe({
+    cx: 0,
+    cy: 0,
+    z0: 4.09,
+    sides: 10,
+    mats: ['HM_Brass', 'HM_BrassDark', 'HM_Brass', 'HM_BrassDark', 'HM_Brass'],
+    profile: [
+      [0.125, 0],
+      [0.11, 0.03],
+      [0.088, 0.085],
+      [0.062, 0.15],
+      [0.03, 0.195],
+      [0.016, 0.215],
+    ],
+    capBottom: false,
+  });
+  b.ico({ center: [0, 0, 4.08], radius: 0.03, mat: 'HM_BrassDark', subdiv: 0 });
+  b.box({ center: [0, 0, 4.29], size: [0.24, 0.09, 0.05], mat: 'HM_Timber' });
+
+  // --- dark oak half-timbering: corner posts, sills, plates and studs
+  for (const y of [-1.885, 1.885]) {
+    for (const x of [-2.22, 2.22]) {
+      b.box({ center: [x, y, (0.4 + wallTop) / 2], size: [0.16, 0.075, wallTop - 0.4], mat: 'HM_TimberDark' });
+    }
+  }
+  for (const x of [-2.315, 2.315]) {
+    for (const y of [-1.78, 1.78]) {
+      b.box({ center: [x, y, (0.4 + wallTop) / 2], size: [0.075, 0.16, wallTop - 0.4], mat: 'HM_TimberDark' });
+    }
+  }
+  // sills
+  b.box({ center: [0, -1.885, 0.44], size: [4.76, 0.08, 0.13], mat: 'HM_TimberDark' });
+  b.box({ center: [0, 1.885, 0.44], size: [4.76, 0.08, 0.13], mat: 'HM_TimberDark' });
+  for (const s of [-1, 1]) {
+    b.box({ center: [s * 2.31, 0, 0.44], size: [0.08, 3.72, 0.13], mat: 'HM_TimberDark' });
+  }
+  // top plates
+  b.box({ center: [0, -1.885, 2.8], size: [4.76, 0.09, 0.14], mat: 'HM_TimberDark' });
+  b.box({ center: [0, 1.885, 2.8], size: [4.76, 0.09, 0.14], mat: 'HM_TimberDark' });
+  for (const s of [-1, 1]) {
+    b.box({ center: [s * 2.31, 0, 2.8], size: [0.09, 3.76, 0.14], mat: 'HM_TimberDark' });
+  }
+  // mid rail (behind the flower boxes / door) and front studs by the door
+  b.box({ center: [0, -1.885, 0.96], size: [4.76, 0.07, 0.1], mat: 'HM_Timber' });
+  b.box({ center: [0, 1.885, 0.96], size: [4.76, 0.07, 0.1], mat: 'HM_Timber' });
+  for (const s of [-1, 1]) {
+    b.box({ center: [s * 2.31, 0, 0.96], size: [0.07, 3.72, 0.1], mat: 'HM_Timber' });
+    b.box({ center: [s * 0.84, -1.885, (0.4 + wallTop) / 2], size: [0.1, 0.07, wallTop - 0.4], mat: 'HM_TimberDark' });
+  }
+  // side studs
+  for (const s of [-1, 1]) {
+    for (const y of [-1.42, 1.42]) {
+      b.box({ center: [s * 2.315, y, (0.4 + wallTop) / 2], size: [0.07, 0.1, wallTop - 0.4], mat: 'HM_TimberDark' });
+    }
+  }
+  // gable: collar beam, two short studs and raking braces
+  b.box({ center: [0, -1.885, 3.2], size: [2.34, 0.075, 0.12], mat: 'HM_TimberDark' });
+  for (const s of [-1, 1]) {
+    b.box({ center: [s * 0.62, -1.885, 3.0], size: [0.09, 0.07, 0.28], mat: 'HM_TimberDark' });
+    barXZ(b, -1.885, s * 1.38, 2.88, s * 0.62, 3.2, 0.09, 0.065, 'HM_TimberDark');
+  }
+
+  // --- central teal double door with glowing lites, brass handles and kick plates
+  // (door base sits on the plinth top at z = 0.40, matching the HM store door)
+  const dz0 = 0.4;
+  const dz1 = 2.08;
+  b.box({ center: [-0.56, -1.95, 1.27], size: [0.12, 0.12, 1.9], mat: 'HM_CreamTrim' });
+  b.box({ center: [0.56, -1.95, 1.27], size: [0.12, 0.12, 1.9], mat: 'HM_CreamTrim' });
+  b.box({ center: [0, -1.95, 2.14], size: [1.24, 0.12, 0.12], mat: 'HM_CreamTrim' });
+  for (const s of [-1, 1]) {
+    b.box({ center: [s * 0.245, -1.93, (dz0 + dz1) / 2], size: [0.47, 0.07, dz1 - dz0], mat: 'HM_DoorTeal' });
+    for (let i = 1; i < 4; i++) {
+      b.box({
+        center: [s * 0.245 - 0.235 + (0.47 * i) / 4, -1.972, (dz0 + dz1) / 2],
+        size: [0.014, 0.02, dz1 - dz0 - 0.08],
+        mat: 'HM_DoorTealDark',
+      });
+    }
+    // upper glowing lite in a cream frame
+    b.box({ center: [s * 0.245, -1.972, 1.72], size: [0.3, 0.03, 0.42], mat: 'HM_CreamTrim' });
+    b.box({ center: [s * 0.245, -1.992, 1.72], size: [0.22, 0.02, 0.34], mat: 'HM_WindowGlow' });
+    b.box({ center: [s * 0.245, -2.008, 1.72], size: [0.022, 0.018, 0.34], mat: 'HM_CreamTrim' });
+    b.box({ center: [s * 0.245, -2.008, 1.72], size: [0.22, 0.018, 0.022], mat: 'HM_CreamTrim' });
+    // lower raised panel
+    b.box({ center: [s * 0.245, -1.972, 1.02], size: [0.32, 0.03, 0.52], mat: 'HM_DoorTealDark' });
+    b.box({ center: [s * 0.245, -1.988, 1.02], size: [0.24, 0.018, 0.42], mat: 'HM_DoorTeal' });
+    // brass kick plate, hinges and twin pull handles at the meeting stile
+    b.box({ center: [s * 0.245, -1.98, 0.52], size: [0.4, 0.022, 0.09], mat: 'HM_BrassDark' });
+    for (const hz of [0.62, 1.9]) {
+      b.box({ center: [s * 0.465, -1.99, hz], size: [0.05, 0.025, 0.14], mat: 'HM_BrassDark' });
+    }
+    b.box({ center: [s * 0.07, -1.992, 1.12], size: [0.055, 0.03, 0.28], mat: 'HM_BrassDark' });
+    b.tube({ a: [s * 0.07, -2.05, 1.0], b: [s * 0.07, -2.05, 1.24], rA: 0.024, rB: 0.024, sides: 6, mat: 'HM_Brass' });
+    for (const hz of [1.03, 1.21]) {
+      b.tube({ a: [s * 0.07, -1.992, hz], b: [s * 0.07, -2.05, hz], rA: 0.02, rB: 0.02, sides: 6, mat: 'HM_BrassDark' });
+    }
+  }
+
+  // --- HALL sign board over the door, cream trim and brass rivets/rosettes
+  b.box({ center: [0, -1.92, 2.475], size: [1.42, 0.07, 0.42], mat: 'HM_SignTeal' });
+  b.box({ center: [0, -1.945, 2.475 + 0.232], size: [1.5, 0.06, 0.045], mat: 'HM_CreamTrim' });
+  b.box({ center: [0, -1.945, 2.475 - 0.232], size: [1.5, 0.06, 0.045], mat: 'HM_CreamTrim' });
+  for (const s of [-1, 1]) {
+    b.box({ center: [s * 0.7275, -1.945, 2.475], size: [0.045, 0.06, 0.42], mat: 'HM_CreamTrim' });
+    b.ico({ center: [s * 0.55, -1.975, 2.475], radius: 0.028, mat: 'HM_Brass', subdiv: 0 });
+  }
+  const hallSign = SIGN || { text: 'HALL', px: 0.05, pz: 0.062, gap: 1 };
+  blockText(b, {
+    text: hallSign.text,
+    cx: 0,
+    z: 2.475,
+    px: hallSign.px,
+    pz: hallSign.pz,
+    gap: hallSign.gap,
+    faceY: -1.968,
+    mat: 'HM_CreamTrim',
+    depth: 0.016,
+  });
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      b.ico({ center: [sx * 0.68, -1.978, 2.475 + sz * 0.182], radius: 0.017, mat: 'HM_Brass', subdiv: 0 });
+    }
+  }
+
+  // --- glowing round oculus in the front gable, over the collar beam
+  b.discY({ center: [0, -1.9, 3.49], radius: 0.21, thickness: 0.07, mat: 'HM_CreamTrim', sides: 20 });
+  b.discY({ center: [0, -1.94, 3.49], radius: 0.155, thickness: 0.03, mat: 'HM_WindowGlow', sides: 20 });
+  b.box({ center: [0, -1.962, 3.49], size: [0.034, 0.022, 0.31], mat: 'HM_TimberDark' });
+  b.box({ center: [0, -1.962, 3.49], size: [0.31, 0.022, 0.034], mat: 'HM_TimberDark' });
+  b.ico({ center: [0, -1.972, 3.49], radius: 0.034, mat: 'HM_Brass', subdiv: 0 });
+
+  // --- two tall glowing front windows with teal shutters and oak flower boxes
+  for (const [cx, seed] of [
+    [-1.53, 231],
+    [1.53, 233],
+  ]) {
+    windowY(b, {
+      cx,
+      wallY: -bodyY,
+      outward: -1,
+      z0: 1.1,
+      h: 1.05,
+      w: 0.66,
+      frameW: 0.085,
+      vMull: 1,
+      hMull: 2,
+      shutterMat: 'HM_DoorTeal',
+      shutterW: 0.16,
+      box: { width: 0.98, depth: 0.24, height: 0.2 },
+      boxSeed: seed,
+    });
+  }
+
+  // --- side windows with flower boxes
+  windowX(b, {
+    side: 1,
+    wallX: bodyX,
+    cy: 0.15,
+    z0: 1.1,
+    h: 1.02,
+    w: 0.95,
+    frameW: 0.085,
+    vMull: 1,
+    hMull: 2,
+    box: { width: 1.16, depth: 0.23, height: 0.2 },
+    boxSeed: 241,
+  });
+  windowX(b, {
+    side: -1,
+    wallX: -bodyX,
+    cy: 0.1,
+    z0: 1.1,
+    h: 1.02,
+    w: 0.95,
+    frameW: 0.085,
+    vMull: 1,
+    hMull: 2,
+    box: { width: 1.16, depth: 0.23, height: 0.2 },
+    boxSeed: 243,
+  });
+
+  // --- back service door + stone step, and a small back window
+  b.box({ center: [-0.95, 1.93, 1.24], size: [0.86, 0.07, 1.68], mat: 'HM_DoorTeal' });
+  for (const s of [-1, 1]) {
+    b.box({ center: [-0.95 + s * 0.48, 1.95, 1.27], size: [0.11, 0.11, 1.9], mat: 'HM_CreamTrim' });
+  }
+  b.box({ center: [-0.95, 1.95, 2.22], size: [1.1, 0.11, 0.12], mat: 'HM_CreamTrim' });
+  for (let i = 1; i < 4; i++) {
+    b.box({ center: [-1.38 + (0.86 * i) / 4, 1.965, 1.26], size: [0.016, 0.02, 1.56], mat: 'HM_DoorTealDark' });
+  }
+  b.ico({ center: [-0.6, 2.0, 1.15], radius: 0.045, mat: 'HM_Brass', subdiv: 0 });
+  b.box({ center: [-0.95, 2.0, 0.9], size: [0.52, 0.03, 0.42], mat: 'HM_DoorTealDark' });
+  b.box({ center: [-0.95, 2.02, 0.9], size: [0.42, 0.02, 0.34], mat: 'HM_DoorTeal' });
+  b.box({ center: [-0.95, 2.08, 0.08], size: [1.25, 0.42, 0.16], mat: 'HM_Stone' });
+  b.box({ center: [-0.95, 2.08, 0.17], size: [1.13, 0.36, 0.045], mat: 'HM_StoneLight' });
+  windowY(b, {
+    cx: 0.8,
+    wallY: bodyY,
+    outward: 1,
+    z0: 1.15,
+    h: 0.95,
+    w: 0.8,
+    frameW: 0.085,
+    vMull: 1,
+    hMull: 2,
+  });
+
+  // --- warm wall lanterns flanking the door, mounted on the front studs
+  for (const lx of [-0.78, 0.78]) {
+    b.box({ center: [lx, -1.93, 1.92], size: [0.12, 0.06, 0.24], mat: 'HM_Iron' });
+    b.tube({ a: [lx, -1.91, 2.02], b: [lx, -2.06, 2.02], rA: 0.022, rB: 0.02, sides: 5, mat: 'HM_Iron' });
+    b.box({ center: [lx, -2.06, 2.0], size: [0.24, 0.24, 0.05], mat: 'HM_IronDark' });
+    b.ico({ center: [lx, -2.06, 2.04], radius: 0.035, mat: 'HM_Brass', subdiv: 0 });
+    b.box({ center: [lx, -2.06, 1.82], size: [0.14, 0.14, 0.26], mat: 'HM_WindowWarm' });
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        b.box({ center: [lx + sx * 0.075, -2.06 + sy * 0.075, 1.82], size: [0.022, 0.022, 0.28], mat: 'HM_IronDark' });
+      }
+    }
+    b.box({ center: [lx, -2.06, 1.67], size: [0.2, 0.2, 0.045], mat: 'HM_IronDark' });
+  }
+
+  // --- terracotta pots with flowers on the stoop corners
+  potPlant(b, -1.14, -2.14, 251, { h: 0.34, r: 0.17, flowers: 5 });
+  potPlant(b, 1.14, -2.14, 253, { h: 0.3, r: 0.15, flowers: 4 });
+}
+
 // Preview renderer: builds a preview-only set and renders the asset PNG.
 async function renderPreview() {
   definePreviewMaterials();
-  dressStage();
+  // HM keeps the exact original call; Alderwick passes its golden-hour stage.
+  if (STYLE === 'alderwick') dressStage(ALDERWICK_PREVIEW_STAGE);
+  else dressStage();
 
   if (KIND === 'farmhouse') {
     const prev = new MeshBuilder();
@@ -2750,6 +3127,50 @@ async function renderPreview() {
     return ba.render.frame({ path: `${PREV}/${ASSET.preview}`, view: ASSET.previewCamera, attach: 'none' });
   }
 
+  if (KIND === 'meeting-house') {
+    const prev = new MeshBuilder();
+    flagPath(prev, [
+      [0, -2.88, 1.04, 0.66, 0.04, 'Prev_StoneA'],
+      [0.16, -3.5, 1.0, 0.62, -0.06, 'Prev_StoneB'],
+      [-0.06, -4.12, 1.02, 0.62, 0.06, 'Prev_StoneA'],
+      [0.14, -4.76, 1.0, 0.62, -0.04, 'Prev_StoneC'],
+      [-0.08, -5.4, 1.04, 0.64, 0.05, 'Prev_StoneA'],
+      [0.12, -6.06, 1.06, 0.64, -0.03, 'Prev_StoneB'],
+    ]);
+    // a pair of oak barrels by the right front corner
+    barrel(prev, 3.36, -1.86, { h: 0.74, r: 0.27 });
+    barrel(prev, 3.0, -2.3, { h: 0.6, r: 0.22 });
+    tufts(prev, [
+      [-1.85, -2.42, 0.72], [-1.35, -2.62, 0.66], [1.4, -2.62, 0.7], [2.0, -2.44, 0.68],
+      [2.72, -2.4, 0.7], [-2.65, -2.28, 0.68], [3.2, 0.3, 0.85], [-3.1, 0.4, 0.85],
+      [3.55, -2.8, 0.9], [-3.55, -2.75, 0.9], [1.8, -3.4, 0.82], [-1.8, -3.45, 0.82],
+      [2.7, 1.5, 0.95], [-2.65, 1.6, 0.95], [0.8, 3.45, 1.0], [-1.25, 3.65, 1.0],
+      [1.5, 4.65, 1.0], [-3.65, 4.25, 1.05], [-2.1, -3.9, 0.8], [2.3, -4.0, 0.82],
+    ], 2401);
+    flower(prev, -1.95, -2.56, 0.3, 'Prev_FlowerCoral', 2431, [0.02, 0.01]);
+    flower(prev, -1.5, -2.74, 0.26, 'Prev_FlowerCream', 2432, [-0.02, 0.02]);
+    flower(prev, 1.5, -2.76, 0.28, 'Prev_FlowerYellow', 2433, [0.02, 0.01]);
+    flower(prev, 2.05, -2.6, 0.3, 'Prev_FlowerPink', 2434, [-0.01, 0.02]);
+    flower(prev, 2.8, -2.6, 0.26, 'Prev_FlowerCoral', 2435, [0.02, 0.01]);
+    flower(prev, -2.75, -2.36, 0.28, 'Prev_FlowerCream', 2436, [-0.02, 0.02]);
+    flower(prev, 2.35, -3.6, 0.28, 'Prev_FlowerYellow', 2437, [0.02, 0.02]);
+    flower(prev, -1.7, -3.98, 0.3, 'Prev_FlowerCoral', 2438, [0.01, 0.02]);
+    flower(prev, 0.34, -3.04, 0.24, 'Prev_FlowerLavender', 2439, [0.02, 0.02]);
+    pottedPlant(prev, -2.82, -2.78, 2461, { potH: 0.3, leafR: 0.22, flowers: 4 });
+    pottedPlant(prev, 2.62, -3.1, 2471, { potH: 0.28, leafR: 0.2, flowers: 3 });
+    shrub(prev, -3.72, 1.05, 0.6, 2481);
+    shrub(prev, 3.9, 1.4, 0.58, 2491);
+    shrub(prev, 3.0, 2.92, 0.46, 2501);
+    shrub(prev, -2.95, 2.96, 0.5, 2511);
+    tree(prev, -5.9, 4.7, 1.5, 2531, { trunkH: 2.15 });
+    tree(prev, 6.0, 5.7, 1.56, 2551, { trunkH: 2.25 });
+    tree(prev, -2.75, 8.2, 1.24, 2571, { trunkH: 2.05 });
+    tree(prev, 2.7, 8.9, 1.3, 2591, { trunkH: 2.1 });
+    picketFence(prev, -9.2, 9.3, 2.72, { height: 0.84 });
+    prev.build('PreviewSet');
+    return ba.render.frame({ path: `${PREV}/${ASSET.preview}`, view: ASSET.previewCamera, attach: 'none' });
+  }
+
   throw new Error('No preview builder for ' + KIND);
 }
 
@@ -2762,6 +3183,7 @@ else if (KIND === 'chicken-coop') buildChickenCoop(b);
 else if (KIND === 'shipping-bin') buildShippingBin(b);
 else if (KIND === 'windmill') buildWindmill(b);
 else if (KIND === 'village-store') buildVillageStore(b);
+else if (KIND === 'meeting-house') buildMeetingHouse(b);
 else throw new Error('No builder for ' + KIND);
 
 const assetObject = b.build(ASSET.object);
@@ -2775,6 +3197,7 @@ const shot = await renderPreview();
 return {
   asset: KIND,
   object: assetObject.name,
+  ...(STYLE === 'alderwick' ? { style: STYLE } : {}),
   export: exported,
   render: {
     path: shot.path,

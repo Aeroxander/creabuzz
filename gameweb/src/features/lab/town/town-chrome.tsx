@@ -6,10 +6,16 @@ export const TOWN_SERIF =
   '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
 
 /** An original little roof-and-sun crest; a town mark, not a borrowed logo. */
-export function TownMark({ className = "" }: { className?: string }) {
+export function TownMark({
+  className = "",
+  background = "#e7c989",
+}: {
+  className?: string;
+  background?: string;
+}) {
   return (
     <svg aria-hidden="true" className={className} fill="none" viewBox="0 0 40 40">
-      <circle cx="20" cy="20" fill="#e7c989" r="20" />
+      <circle cx="20" cy="20" fill={background} r="20" />
       <circle cx="20" cy="9.3" fill="#b35f41" r="2.05" />
       <path
         d="M10.9 22.4 20 12.2l9.1 10.2"

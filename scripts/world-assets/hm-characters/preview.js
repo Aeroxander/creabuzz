@@ -169,7 +169,11 @@ prev.build('HmCharacterPreviewDressing');
 // ------------------------------------------------------------ shoot clips -----
 colorManagement({ viewTransform: 'Standard', look: 'None', exposure: 0 });
 
-const HERO_VIEW = { location: [1.18, -3.3, 1.38], target: [0, 0, 0.72], lens: 55 };
+// Optional camera override for taller recuts (for example Alderwick's 1.52-1.62 m
+// characters). The HM pack passes nothing, so its hero framing is unchanged.
+const HERO_VIEW = params.heroView
+  ? { location: params.heroView.location ?? [1.18, -3.3, 1.38], target: params.heroView.target ?? [0, 0, 0.72], lens: params.heroView.lens ?? 55 }
+  : { location: [1.18, -3.3, 1.38], target: [0, 0, 0.72], lens: 55 };
 const CLIP_VIEW = { location: [1.38, -3.35, 1.55], target: [0, 0, 0.86], lens: 50 };
 
 async function shoot(file, clip, seconds, width, height, view, samples) {

@@ -58,6 +58,17 @@ const WAVE_CLEAR = {
 };
 const GENERATOR = 'scripts/world-assets/hm-characters/hm-characters.mjs (procedural glTF 2.0; original HM-inspired chibi)';
 
+// Style/profile seam. The default HM profile is exactly the existing
+// ultra-chibi fold and leaves every HM GLB byte-identical. Another pack can
+// pass a profile with its own proportions, per-character budgets, wave
+// clearance, generator string and proportion-range checks; see
+// scripts/world-assets/alderwick-characters/ for the Alderwick recut.
+export const HM_PROFILE = {
+  id: 'hm',
+  proportions: CHIBI_PROPORTIONS,
+  generator: GENERATOR,
+};
+
 // ---------------------------------------------------------------- helpers ---
 const DEG = Math.PI / 180;
 const f32 = Math.fround;
@@ -171,11 +182,15 @@ function buildAnimation(clip, restLocal, writer) {
 }
 
 // ---------------------------------------------------------------- builder ----
-export function buildCharacter(id) {
+export function buildCharacter(id, { profile = HM_PROFILE } = {}) {
   const spec = CHARACTERS[id];
   if (!spec) throw new Error(`unknown character "${id}"`);
   const designFn = DESIGNS[id];
   if (!designFn) throw new Error(`no design registered for "${id}"`);
+  const proportions = profile.proportions ?? CHIBI_PROPORTIONS;
+  const budgets = profile.budgets?.[id] ?? spec.budgets;
+  const generator = profile.generator ?? GENERATOR;
+  const wave = profile.waveClear?.[id] ?? WAVE_CLEAR[id] ?? { r: 0.3, brimY: 1.15 };
   const rig = resolveRig(spec);
   const names = describeCharacter(spec, rig);
   const allMaterials = describeMaterials(spec);
@@ -193,8 +208,8 @@ export function buildCharacter(id) {
   // before accessors are written. Both scales are uniform, which keeps the
   // authored flat normals valid and leaves winding untouched.
   const headJoint = JOINT_NAMES.indexOf('Head');
-  const bodyScale = CHIBI_PROPORTIONS.bodyScale;
-  const headScale = CHIBI_PROPORTIONS.headScale;
+  const bodyScale = proportions.bodyScale;
+  const headScale = proportions.headScale;
   const headPivot = rig.headPivotY * bodyScale;
   for (const prim of b.prims) {
     for (let i = 0; i < prim.pos.length / 3; i += 1) {
@@ -205,7 +220,7 @@ export function buildCharacter(id) {
       prim.pos[i * 3 + 2] *= head ? headScale : bodyScale;
     }
   }
-  const finalRig = chibiRig(rig);
+  const finalRig = chibiRig(rig, proportions);
   const { joints, restLocal } = makeJoints(finalRig);
 
   // --- mesh → accessors (only materials that actually carry faces) ----------
@@ -263,7 +278,7 @@ export function buildCharacter(id) {
   const inverseBindAcc = writer.accessor(Float32Array.from(ibm), { componentType: 5126, type: 'MAT4', count: joints.length });
 
   // --- clips & animations ---------------------------------------------------
-  const { clips } = buildClips(finalRig);
+  const { clips } = buildClips(finalRig, { exactGrounding: profile.exactGrounding === true });
   const animations = clips.map((clip) => buildAnimation(clip, restLocal, writer));
 
   // --- nodes / scene --------------------------------------------------------
@@ -278,7 +293,7 @@ export function buildCharacter(id) {
   nodes.push({ name: names.meshNodeName, mesh: 0, skin: 0 });
 
   const gltf = {
-    asset: { version: '2.0', generator: GENERATOR },
+    asset: { version: '2.0', generator },
     scene: 0,
     scenes: [{ name: names.sceneName, nodes: [0, nodes.length - 1] }],
     nodes,
@@ -318,26 +333,38 @@ export function buildCharacter(id) {
   const glb = Buffer.concat([header, jsonHeader, jsonPadded, binHeader, paddedBin]);
 
   // --- built-in validation --------------------------------------------------
-  const expected = { names, rig: finalRig, materials: used.map((m) => ({ ...m })), clips, limits: limitsFor(spec), wave: WAVE_CLEAR[id] ?? { r: 0.3, brimY: 1.15 } };
+  const expected = {
+    names,
+    rig: finalRig,
+    materials: used.map((m) => ({ ...m })),
+    clips,
+    limits: limitsFor(spec, budgets),
+    wave,
+    generator: generator === GENERATOR ? undefined : generator,
+    proportions: profile.id === 'hm' ? undefined : { bodyScale, headScale },
+    style: profile.id ?? 'hm',
+    headWeightedRange: profile.headWeightedRange?.[id] ?? profile.headWeightedRange,
+    bareHeadRange: profile.bareHeadRange?.[id] ?? profile.bareHeadRange,
+  };
   const report = validateGlb(glb, spec, expected);
   report.stats.id = spec.id;
   report.stats.file = spec.file;
   report.stats.name = spec.name;
   report.stats.role = spec.role;
-  report.stats.generator = GENERATOR;
+  report.stats.generator = generator;
   report.stats.sha256 = createHash('sha256').update(glb).digest('hex');
   return { glb, report, rig: finalRig, spec };
 }
 
-function limitsFor(spec) {
+function limitsFor(spec, budgets = spec.budgets) {
   return {
-    bytes: [30_000, spec.budgets.bytes],
-    triangles: [1_500, spec.budgets.triangles],
+    bytes: [30_000, budgets.bytes],
+    triangles: [1_500, budgets.triangles],
     materials: [8, 40],
     joints: 15,
-    height: spec.budgets.height,
-    width: spec.budgets.width,
-    depth: spec.budgets.depth,
+    height: budgets.height,
+    width: budgets.width,
+    depth: budgets.depth,
     groundTolerance: 0.002,
     centreTolerance: 0.045,
   };
@@ -432,7 +459,7 @@ export function validateGlb(bytes, spec, expected) {
   const ctx = makeJoints(rig);
 
   if (gltf.asset?.version !== '2.0') fail('asset.version is not 2.0');
-  if (typeof gltf.asset?.generator !== 'string' || !gltf.asset.generator.includes('hm-characters')) fail('asset.generator does not name the hm-characters generator');
+  if (typeof gltf.asset?.generator !== 'string' || (expected.generator ? gltf.asset.generator !== expected.generator : !gltf.asset.generator.includes('hm-characters'))) fail('asset.generator does not name the expected generator');
 
   // buffers / views / accessors stay inside the embedded BIN chunk and aligned.
   if ((gltf.buffers ?? []).length !== 1) fail('expected exactly one embedded buffer');
@@ -547,6 +574,9 @@ export function validateGlb(bytes, spec, expected) {
   const boundsMin = [Infinity, Infinity, Infinity];
   const boundsMax = [-Infinity, -Infinity, -Infinity];
   const jointUse = new Set();
+  const headJointIndex = JOINT_NAMES.indexOf('Head');
+  let headMinY = Infinity;
+  let headMaxY = -Infinity;
   for (const [p, prim] of primsOut.entries()) {
     const attrs = prim.attributes ?? {};
     for (const key of ['POSITION', 'NORMAL', 'JOINTS_0', 'WEIGHTS_0']) {
@@ -610,6 +640,11 @@ export function validateGlb(bytes, spec, expected) {
         break;
       }
       jointUse.add(joint);
+      if (joint === headJointIndex) {
+        const y = positions[v * 3 + 1];
+        if (y < headMinY) headMinY = y;
+        if (y > headMaxY) headMaxY = y;
+      }
     }
     const indices = readAccessor(gltf, bin, prim.indices);
     if (indices.length % 3 !== 0) fail(`primitive ${p} index count is not a multiple of 3`);
@@ -665,6 +700,22 @@ export function validateGlb(bytes, spec, expected) {
   if (!(size[2] >= limits.depth[0] && size[2] <= limits.depth[1])) fail(`depth ${size[2].toFixed(3)} m outside ${limits.depth.join('–')} m`);
   if (Math.abs(boundsMin[1]) > limits.groundTolerance) fail(`base is not at y = 0 (min y = ${boundsMin[1]} m)`);
   if (Math.abs(centre[0]) > limits.centreTolerance || Math.abs(centre[1]) > limits.centreTolerance) fail(`bounds are not centred on x/z (centre x = ${centre[0].toFixed(3)}, z = ${centre[1].toFixed(3)})`);
+  // Proportion checks used by style profiles (undefined for the HM default):
+  // Head-weighted geometry span / total height, and the bare head sphere's
+  // diameter / total height. These catch a cast that silently drifts back to
+  // chibi proportions even if its height budget still passes.
+  const headWeightedFraction = headMaxY > headMinY ? (headMaxY - headMinY) / size[1] : null;
+  const bareHeadFraction = (2 * rig.headRY) / size[1];
+  if (expected.headWeightedRange && headWeightedFraction !== null) {
+    if (!(headWeightedFraction >= expected.headWeightedRange[0] && headWeightedFraction <= expected.headWeightedRange[1])) {
+      fail(`Head-weighted geometry span is ${(headWeightedFraction * 100).toFixed(1)}% of total height, outside ${(expected.headWeightedRange[0] * 100).toFixed(0)}–${(expected.headWeightedRange[1] * 100).toFixed(0)}%`);
+    }
+  }
+  if (expected.bareHeadRange) {
+    if (!(bareHeadFraction >= expected.bareHeadRange[0] && bareHeadFraction <= expected.bareHeadRange[1])) {
+      fail(`bare head diameter is ${(bareHeadFraction * 100).toFixed(1)}% of total height, outside ${(expected.bareHeadRange[0] * 100).toFixed(0)}–${(expected.bareHeadRange[1] * 100).toFixed(0)}%`);
+    }
+  }
 
   // animations: names, times, values, endpoints and rest-pose rules.
   const gltfClips = gltf.animations ?? [];
@@ -865,6 +916,12 @@ export function validateGlb(bytes, spec, expected) {
       bounds: { min: boundsMin.map((v) => fmt(v)), max: boundsMax.map((v) => fmt(v)), size: size.map((v) => fmt(v)) },
       height: fmt(size[1]),
       centre: { x: fmt(centre[0]), z: fmt(centre[1]) },
+      style: expected.style ?? 'hm',
+      proportions: expected.proportions ?? null,
+      headWeightedFraction: headWeightedFraction === null ? null : fmt(headWeightedFraction, 4),
+      headWeightedRange: expected.headWeightedRange ?? null,
+      bareHeadFraction: fmt(bareHeadFraction, 4),
+      bareHeadRange: expected.bareHeadRange ?? null,
       poses: {
         idleLowestSoleY: fmt(idle.lowestSoleY),
         idleHighestSoleY: fmt(idle.highestSoleY),
@@ -896,7 +953,7 @@ export function validateGlb(bytes, spec, expected) {
 }
 
 // ------------------------------------------------------------------- CLI -----
-function printReport(report) {
+export function printReport(report) {
   const s = report.stats;
   if (!s || !s.bounds) {
     for (const error of report.errors) console.log('  ERROR: ' + error);

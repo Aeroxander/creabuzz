@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
-import { Check, ChevronRight, Copy, House, Sprout, UserPlus, Users, X } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { ArrowRight, Check, ChevronRight, Copy, Feather, House, Sprout, UserPlus, Users } from "lucide-react";
 import {
   TOWN,
   TOWN_PROJECTS,
@@ -11,111 +11,10 @@ import {
   type TownRoleId,
 } from "./town-data";
 import { ResidentAvatar, RoleGlyph, TOWN_SERIF, TownMark } from "./town-chrome";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON, Sheet } from "./TownSheet";
+import { TownFounding } from "./town-founding";
 
-export type TownPanelId = "town" | "people" | "roles" | "invite";
-
-const PRIMARY_BUTTON =
-  "flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#243a2d] px-5 text-sm font-medium text-[#fbf3e3] transition-colors hover:bg-[#30493a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#243a2d]";
-
-const SECONDARY_BUTTON =
-  "flex h-12 w-full items-center justify-center gap-2 rounded-full border border-[#cbbd9f] bg-transparent px-5 text-sm font-medium text-[#334334] transition-colors hover:border-[#9f9277] hover:bg-[#fff8ec] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#243a2d]";
-
-/** A small, focus-trapped cream sheet. On phones it rises from the bottom. */
-function Sheet({
-  eyebrow,
-  title,
-  description,
-  onClose,
-  children,
-}: {
-  eyebrow: string;
-  title: string;
-  description?: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const titleId = useId();
-  const sheetRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const previous = document.activeElement as unknown as { focus?: () => void } | null;
-    const sheet = sheetRef.current;
-    sheet?.focus({ preventScroll: true });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key !== "Tab" || !sheet) return;
-      const focusable = Array.from(
-        sheet.querySelectorAll(
-          'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
-        ),
-      ).filter((element) => element.getClientRects().length > 0) as unknown as Array<{ focus: () => void }>;
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
-      if (event.shiftKey && (active === first || active === sheet || !sheet.contains(active))) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      previous?.focus?.();
-    };
-  }, [onClose]);
-
-  return (
-    <div className="fixed inset-0 z-50">
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-[#07100b]/55 backdrop-blur-[3px]"
-        onClick={onClose}
-      />
-      <div
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className="absolute inset-x-0 bottom-0 flex max-h-[90dvh] flex-col overflow-hidden rounded-t-[28px] border border-[#fff8ec]/70 bg-[#f7eedc] text-[#243128] shadow-[0_32px_90px_rgba(0,0,0,0.4)] outline-none sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[432px] sm:rounded-[28px]"
-        ref={sheetRef}
-        role="dialog"
-        tabIndex={-1}
-      >
-        <button
-          aria-label="Close panel"
-          className="absolute top-3 right-3 z-10 flex h-11 w-11 items-center justify-center rounded-full text-[#737767] transition-colors hover:bg-[#243128]/8 hover:text-[#243128] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#243128]"
-          data-testid="town-close-panel"
-          onClick={onClose}
-          type="button"
-        >
-          <X aria-hidden="true" size={18} />
-        </button>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-6 sm:px-7 sm:pt-7 sm:pb-7">
-          <header className="pr-11">
-            <p className="text-[10px] font-medium tracking-[0.28em] text-[#76806b] uppercase">{eyebrow}</p>
-            <h2
-              className="mt-2 text-[34px] leading-[1.02] text-[#20372a] sm:text-[38px]"
-              id={titleId}
-              style={{ fontFamily: TOWN_SERIF }}
-            >
-              {title}
-            </h2>
-            {description ? (
-              <p className="mt-2.5 max-w-[32rem] text-[13px] leading-6 text-[#63705f]">{description}</p>
-            ) : null}
-          </header>
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-}
+export type TownPanelId = "town" | "people" | "roles" | "invite" | "founding";
 
 function Stats({
   items,
@@ -214,6 +113,23 @@ function TownInformation({
         <UserPlus aria-hidden="true" size={16} />
         Invite a neighbour
       </button>
+
+      <div className="mt-6 border-t border-[#d8c9af] pt-5">
+        <SectionLabel>Start a town</SectionLabel>
+        <p className="mt-2 text-[13px] leading-5 text-[#66705f]">
+          Every town begins with one person and a first invitation. Alderwick is one shape a town can
+          take; yours could begin differently.
+        </p>
+        <button
+          className={`${SECONDARY_BUTTON} mt-3`}
+          data-testid="town-founding-from-town"
+          onClick={() => onOpenPanel("founding")}
+          type="button"
+        >
+          <Feather aria-hidden="true" size={15} />
+          Preview founding a town
+        </button>
+      </div>
     </Sheet>
   );
 }
@@ -435,7 +351,7 @@ function Invite({
           </button>
         </div>
         <p className="mt-2 text-[10px] leading-4 text-[#8b8778]">
-          Preview code — this visual foundation is not connected to a live town yet.
+          Preview code — this build is not connected to a live town yet.
         </p>
       </div>
 
@@ -467,9 +383,11 @@ function Invite({
 export function TownArrival({
   onBecomeResident,
   onLookAround,
+  onFoundTown,
 }: {
   onBecomeResident: () => void;
   onLookAround: () => void;
+  onFoundTown: () => void;
 }) {
   const primaryRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -499,7 +417,7 @@ export function TownArrival({
             </div>
           </div>
           <span className="rounded-full border border-[#cfc1a5] px-2.5 py-1 text-[8px] font-medium tracking-[0.18em] text-[#8d8778] uppercase">
-            Visual foundation
+            Preview build
           </span>
         </div>
 
@@ -552,9 +470,26 @@ export function TownArrival({
           </button>
         </div>
 
+        <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-[#e5dac4] pt-3.5">
+          <span className="text-[11px] text-[#8b8778]">Have a ridge of your own in mind?</span>
+          <button
+            className="group flex h-11 items-center gap-1 text-[12px] font-medium text-[#334b38] underline decoration-[#d9b873] underline-offset-4 transition-colors hover:text-[#20372a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#243a2d]"
+            data-testid="town-found-town"
+            onClick={onFoundTown}
+            type="button"
+          >
+            Found a town of your own
+            <ArrowRight
+              aria-hidden="true"
+              className="transition-transform group-hover:translate-x-0.5"
+              size={13}
+            />
+          </button>
+        </div>
+
         <p className="mt-4 text-[10px] leading-4 text-[#8b8778]">
-          Drag to look around once you&apos;re in. This is a visual foundation: the town, invitations and
-          roles are previews while the multiplayer layer is being built.
+          Drag to look around once you&apos;re in. Preview build: the town, invitations and roles are
+          previews while the multiplayer layer is being built.
         </p>
       </div>
     </div>
@@ -588,6 +523,9 @@ export function TownPanel({
   }
   if (panel === "roles") {
     return <Roles activeRole={activeRole} onClose={onClose} onSelectRole={onSelectRole} />;
+  }
+  if (panel === "founding") {
+    return <TownFounding onClose={onClose} />;
   }
   return <Invite copied={copied} onClose={onClose} onCopyInvite={onCopyInvite} />;
 }

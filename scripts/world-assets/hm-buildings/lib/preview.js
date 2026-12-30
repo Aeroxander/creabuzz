@@ -49,14 +49,31 @@ export function definePreviewMaterials() {
   M('Prev_PumpkinDark', '#C5621F', { roughness: 0.78 });
 }
 
-// Warm late-morning stage shared by every building preview.
-export function dressStage({ horizon = '#F7E6C8', zenith = '#9DBBD9', strength = 0.93, groundHex = '#8A9A5A', groundSize = 220 } = {}) {
+// Warm late-morning stage shared by every building preview. The lighting
+// options are optional so the HM pack keeps its exact original call (no
+// arguments) while the Alderwick skin can request a golden-hour stage.
+export function dressStage({
+  horizon = '#F7E6C8',
+  zenith = '#9DBBD9',
+  strength = 0.93,
+  groundHex = '#8A9A5A',
+  groundSize = 220,
+  sunEnergy = 3.2,
+  sunHex = '#FFEBCB',
+  sunRotation = [0.95, 0, -0.7],
+  sunAngle = 0.11,
+  fillEnergy = 0.65,
+  fillHex = '#CFE0FF',
+  exposure = 0,
+  samples = 48,
+  look = 'None',
+} = {}) {
   sky({ horizon, zenith, strength });
-  sun({ energy: 3.2, hex: '#FFEBCB', rotation: [0.95, 0, -0.7], angle: 0.11, name: 'Prev_Sun' });
-  sun({ energy: 0.65, hex: '#CFE0FF', rotation: [1.0, 0, 1.15], angle: 0.3, shadow: false, name: 'Prev_Fill' });
+  sun({ energy: sunEnergy, hex: sunHex, rotation: sunRotation, angle: sunAngle, name: 'Prev_Sun' });
+  sun({ energy: fillEnergy, hex: fillHex, rotation: [1.0, 0, 1.15], angle: 0.3, shadow: false, name: 'Prev_Fill' });
   ground({ hex: groundHex, size: groundSize, roughness: 0.96 });
-  colorManagement({ viewTransform: 'Standard', look: 'None', exposure: 0 });
-  renderSettings({ width: 1024, height: 768, samples: 48 });
+  colorManagement({ viewTransform: 'Standard', look, exposure });
+  renderSettings({ width: 1024, height: 768, samples });
 }
 
 // Flat flagstone; y is Blender Y (negative = towards the camera/front).

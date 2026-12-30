@@ -61,6 +61,25 @@ geometry (head, hair, hats, braids, flowers) rose from 41–55% of total height
 before the pass to 51–67% after (farmer 42.1% → 51.7%, Wren 54.6% → 66.9%, Pip
 41.2% → 50.8%, Bram 53.8% → 66.8%, Tilly 53.5% → 65.5%).
 
+### Style-profile seam and the Alderwick recut (2026-12-30)
+
+The proportion fold is now a **backwards-compatible style seam**: `chibiRig(rig,
+proportions)` accepts a profile, and `buildCharacter(id, { profile })` in
+`hm-characters.mjs` accepts a profile with its own proportions, per-character
+budgets/wave clearance, generator string and proportion-range checks. With no
+profile it uses `HM_PROFILE` exactly as before — every HM GLB, preview framing
+and default clip remains untouched. `lib/clips.mjs` has an opt-in
+`exactGrounding` solve for profiles whose longer legs expose the Jump Root
+scale/rotation assumption, and `preview.js` accepts an optional `heroView`
+camera for taller casts.
+
+Alderwick's own recut lives in `scripts/world-assets/alderwick-characters/`
+(`bodyScale 1.26`, `headScale 1.03`; heights 1.52–1.62 m; same five original
+designs, palettes, 15-joint rig and five clips). It writes only to
+`gameweb/public/world-assets/alderwick/`; the HM pack, manifest and previews here
+are not modified. Add a new style by passing another profile from a separate
+pack module rather than editing `CHIBI_PROPORTIONS`.
+
 ## Quick start
 
 Prerequisites: macOS Apple Silicon (Baku also supports Linux x86_64 and Windows

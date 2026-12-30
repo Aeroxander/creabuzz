@@ -1,5 +1,5 @@
 /**
- * Copy and demo data for the Alderwick social-town visual foundation.
+ * Copy and demo data for the Alderwick social-town visual direction.
  *
  * These residents, plots and projects are illustrative. Nothing here reads a
  * host, a save or a real town. The point is to give the visual/UI direction a
@@ -137,6 +137,116 @@ export const TOWN: TownProfile = {
   openPlots: 2,
 };
 
+/* ------------------------------------------------------------ founding ---- */
+
+export type TownCrestId = "honey" | "willow" | "dusk";
+
+export interface TownCrest {
+  id: TownCrestId;
+  name: string;
+  /** The crest disc colour. */
+  color: string;
+  /** A wash for selected surfaces. */
+  soft: string;
+  note: string;
+}
+
+export const TOWN_CRESTS: readonly TownCrest[] = [
+  {
+    id: "honey",
+    name: "Honey & oak",
+    color: "#e7c989",
+    soft: "#f6ead0",
+    note: "Warm, open, always a kettle on.",
+  },
+  {
+    id: "willow",
+    name: "Willow & moss",
+    color: "#b8cda3",
+    soft: "#e5ecd9",
+    note: "Quiet lanes and a long view of the hills.",
+  },
+  {
+    id: "dusk",
+    name: "Dusk & slate",
+    color: "#b8c8d6",
+    soft: "#e3e9ee",
+    note: "Cool evenings, lamplit windows, good neighbours.",
+  },
+];
+
+export const DEFAULT_TOWN_CREST: TownCrestId = "honey";
+export const TOWN_NAME_MAX = 24;
+
+export function normalizeTownName(value: string): string {
+  return value.trim().replace(/\s+/g, " ");
+}
+
+/** Human copy for the founding name field, or null when the name is usable. */
+export function validateTownName(value: string): string | null {
+  const name = normalizeTownName(value);
+  if (!name) return "Give your town a name to begin.";
+  if (name.length < 3) return "A town name needs at least three characters.";
+  if (name.length > TOWN_NAME_MAX) return `Keep the name to ${TOWN_NAME_MAX} characters.`;
+  if (!/\p{L}/u.test(name)) return "Add at least one letter to the name.";
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} '’.-]*$/u.test(name)) {
+    return "Use letters, numbers, spaces, apostrophes, hyphens or full stops.";
+  }
+  return null;
+}
+
+function townHash(value: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * A stable preview invitation code for a proposed town. This is deliberately
+ * not a credential: a real invite will be issued and signed by the town/host
+ * core, never generated in the browser.
+ */
+export function inviteCodeForTown(name: string, crestId: TownCrestId): string {
+  const clean = normalizeTownName(name);
+  const slug = clean.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "TOWN";
+  let state = townHash(`${clean.toLowerCase()}|${crestId}`) || 0x9e3779b9;
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let index = 0; index < 4; index += 1) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    code += alphabet[state % alphabet.length];
+  }
+  return `${slug}-${code}`;
+}
+
+export interface TownFoundingDraft {
+  name: string;
+  crest: TownCrest;
+  role: TownRole;
+  inviteCode: string;
+}
+
+/** Everything the founding preview shows, derived from the resident's choices. */
+export function townFoundingDraft(
+  name: string,
+  crestId: TownCrestId,
+  roleId: TownRoleId,
+): TownFoundingDraft {
+  const crest = TOWN_CRESTS.find((candidate) => candidate.id === crestId) ?? TOWN_CRESTS[0]!;
+  return {
+    name: normalizeTownName(name),
+    crest,
+    role: TOWN_ROLES[roleId],
+    inviteCode: inviteCodeForTown(name, crest.id),
+  };
+}
+
 export interface TownProject {
   id: string;
   title: string;
@@ -146,6 +256,13 @@ export interface TownProject {
 }
 
 export const TOWN_PROJECTS: readonly TownProject[] = [
+  {
+    id: "meeting-house",
+    title: "The meeting house",
+    text: "The bell is hung and the doors are open. Suppers, notices and town decisions now have a common room at the head of the green.",
+    tag: "Open to all",
+    tone: "warm",
+  },
   {
     id: "east-lane",
     title: "The east lane",
