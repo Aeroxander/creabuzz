@@ -21,7 +21,9 @@ export function AppNav() {
     path === '/lab/vale' ||
     path.startsWith('/lab/vale/') ||
     path === '/lab/blender' ||
-    path.startsWith('/lab/blender/')
+    path.startsWith('/lab/blender/') ||
+    path === '/lab/town' ||
+    path.startsWith('/lab/town/')
   ) {
     return null
   }

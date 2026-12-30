@@ -26,6 +26,7 @@ screens of the old app are intentionally left out.
 | `/lab/play` | One Game gameplay lab (Sprout Hollow): reusable controller/collision, real Idle/Walk/Run/Jump/Use clips, farm loop, proximity interactions and an NPC walking A* paths |
 | `/lab/vale` | Windworn Vale: a separate open-air light study — new ridge/waystone geometry, wind-blown grass, four light presets and a minimal overlay; no host, save or gameplay connection |
 | `/lab/blender` | Blender Lab: headless Blender 5.3 in a WebAssembly worker plus an OpenAI-compatible agent. BYOK settings stay in the browser; Python steps export a GLB, `.blend` and Cycles preview; no host or account integration |
+| `/lab/town` | Alderwick: social-town visual + UI foundation — a golden-hour home and common with a calm resident HUD and cream Town/People/Roles/Invite sheets. Town data and invitations are local/illustrative; no host or multiplayer yet |
 | `/lab/moderation` | Operator moderation lab: loads open player reports and host bans/mutes with an admin token; resolve reports (dismiss/mute/ban), unban, unmute/kick |
 
 ## Stack
@@ -64,14 +65,14 @@ cd gameweb
 bun install
 one check
 one test
-node scripts/test-unit.mjs   # portable 164-test run without the One binary (Node 24 + installed tsx)
+node scripts/test-unit.mjs   # portable 167-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
 
 The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
 `pnpm test:unit`) runs the same 22 pure helper files without One, using `test-support/` shims for `one/test` and the
-Node 24 test runner. It needs no `one` binary on PATH, and covers all 164 unit tests; keep using `one test` for
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 167 unit tests; keep using `one test` for
 One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
@@ -1104,7 +1105,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (164 total, including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper, 4 meadow helper, 3 open-air-look helper and 8 Blender Lab LLM/agent helper tests), the portable `node scripts/test-unit.mjs` (same 164 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (167 total, including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper, 4 meadow helper, 3 open-air-look helper, 8 Blender Lab LLM/agent helper and 3 Alderwick town-foundation helper tests), the portable `node scripts/test-unit.mjs` (same 167 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -1275,7 +1276,7 @@ and honest limits.
   tap toggles the interface. The global app tab bar is suppressed here, as on `/lab/world`.
 - **Measured:** Chromium/WebGPU at 1600×1000 and 390×844: 60 fps, 125 draws, 16 trees, 8 props, 1 traveller, 605
   grass clumps, 0 asset warnings; no lab page errors. `one check` 0/0, `one test` and `node scripts/test-unit.mjs`
-  **164/164**, `one build` clean. The world and gallery browser audits still pass with TypeGPU enabled.
+  **167/167**, `one build` clean. The world and gallery browser audits still pass with TypeGPU enabled.
 - **Config:** `one.config.ts` sets `typegpu: true` because this lab authors shader hooks with `GPU.fn`. That transform
   is now part of the client build and was regression-checked against the existing labs.
 - **Not claimed:** this is still the HM chibi traveller and pastel low-poly flora; it tests light, composition and a
@@ -1308,11 +1309,40 @@ all limits.
 - **Measured:** Chromium E2E with a scripted OpenAI-compatible stub (one deliberately failing Blender step
   followed by a fix) produced a 512 preview, an 8.8 KB GLB, a 92 KB `.blend`, 44 px controls and no overflow
   at 1440×900 / 390×844; the test key went only to the stub. `one check` 0/0; `one test` and
-  `node scripts/test-unit.mjs` **164/164**; `one build` clean.
+  `node scripts/test-unit.mjs` **167/167**; `one build` clean.
 - **Not claimed:** no full Blender UI in this lab (the upstream project ships one separately), no real LLM
   was available for the verification, no asset library/publishing/host wiring, and no security review.
   `@knervous/blender-web` is GPL-3.0-or-later from an open contributor PR; distribution needs a licence
   decision and source/notice compliance before production.
+
+## Alderwick social-town visual foundation (`/lab/town`)
+
+`/lab/town` — **Alderwick** — is chunk 1 of the new direction: *Second Life / VRChat social
+possibility + Harvest Moon / Animal Crossing warmth, in a multiplayer town people build and
+invite each other into*. It is a visual and UI foundation, not a town backend. See
+[SOCIAL_TOWN_FOUNDATION.md](../docs/game-framework/SOCIAL_TOWN_FOUNDATION.md) for the direction,
+chunk plan and what is deliberately still fake.
+
+- **Scene:** a golden-hour home on a ridge, a flagstone lane and a lived-in common with a well,
+  notice board, store, barn, windmill, 5 animated residents, 8 trees, 6 flower groups and 175
+  foreground grass clumps. The path, plaza ring and notice board are new local geometry; the
+  buildings and cast are the existing original chibi/HM pack used as placeholders.
+- **UI:** one town plate, a one-tap active-role chip, a "who is here" cluster and one four-action
+  dock. Everything else is a cream paper sheet: the first-visit invitation, Town, People, Roles
+  and Invite. "Become a resident" opens role choice; drag/wheel move the camera; the invite code
+  copies; sheets trap focus, close on Escape and restore focus.
+- **What is real:** the 3D scene, animation, camera, all sheet interactions, local role selection
+  and copy. **What is illustrative:** the 5 residents, open plots, projects, online states, role
+  descriptions and invite code. No host, save, invite link, account, chat, voice, multiplayer,
+  town founding, persistence or new art pass. The sheets say so.
+- **Measured:** 60 fps at 1440×900 (headless Chromium/WebGPU), 1026 draws / 408 instances, 0
+  asset warnings; 44 px controls; no horizontal overflow at 1440×900 or 390×844; sheet keyboard
+  cycle and focus restoration pass. Draw count is high from multi-material GLBs and is a known
+  optimisation item. `one check` 0/0; `one test` and `node scripts/test-unit.mjs` **167/167**;
+  `one build` clean.
+- **Recommended next:** a new original cast/home/town art pass (chunk 1b) before town mechanics,
+  or start the social core (founding, real residents/invites, roles, presence, persistence)
+  against this UI. Hubs/Vircadia still are not the path for this game's client/backend.
 
 ## Verified on the One web build
 
