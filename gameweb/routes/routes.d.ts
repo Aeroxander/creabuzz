@@ -10,6 +10,7 @@ declare module 'one' {
         | `/`
         | `/hosting`
         | `/lab/assets`
+        | `/lab/blender`
         | `/lab/engine`
         | `/lab/gallery`
         | `/lab/moderation`

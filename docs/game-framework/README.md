@@ -55,6 +55,7 @@ implemented and verified.
 | One Game capability spike | [`gameweb` `/lab/engine`](../../gameweb/src/features/lab/OneGameEngineLab.tsx) + [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md) | Proven in Chromium: skinned GLB clips + crossfade, custom character controller with circle/AABB collision and wall sliding, pointer ray-picking, proximity/`E` interaction, Web Audio. Gaps: no built-in character controller, animation state machine/IK, nav/terrain, streaming music; Jolt ships in the One runtime but `one/game/physics` does not resolve in the web build (One 3.27.1 bundler defect); WebGPU only. Verdict: viable web client with a custom gameplay layer. **One Game is the single planned client; Godot is only a decision-trigger fallback, not a parallel client** |
 | One Game gameplay layer | [`packages/game-play`](../../packages/game-play) (`@creaton/game-play`, shared by host + web) + [`/lab/play`](../../gameweb/src/features/lab/OneGamePlayLab.tsx) + [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md) | Pure, tested modules: XZ collision with wall sliding, character controller (walk/run/jump/gravity/grounding/events), five-state animation machine with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower, and a local till→plant→water→grow→harvest farm loop. Host imports it for the `walk` CharacterController simulation (collision, jump/gravity, `y` broadcast), authoritative `interact` and proximity checks, NPC A* routes and the shared 2.5 m talk-range helper; `/lab/world` imports it for prediction, avatars, animation, E plot/NPC focus prompts and interpolated remotes, replaying `Use` from host `player:action`/Garden events; `/lab/play` is the full solo Sprout Hollow lab (Baku tree/café/crops, A* NPC, farm loop, audio). Browser-verified across both labs; legacy `move` is disabled by default (`allowLegacyMove` opt-in), and manifest-carried collision/interaction data is verified by the browser |
 | Open-air light study | [`gameweb` `/lab/vale`](../../gameweb/src/features/lab/openair/OpenAirLab.tsx) + [OPEN_AIR_STUDY.md](OPEN_AIR_STUDY.md) | **Separate visual study, not a host world.** New procedural ridge, waystone, valley and far-ridge geometry; 605 tall-grass clumps with a wind vertex hook; banded direct light via a custom `Scene.LightInput` hook; four light presets (Dawn/Day/Dusk/Rain) over sky, fog, grade and bloom; minimal overlay with clean `?ui=0` photo state. Uses only existing original/CC0 art plus new lab geometry. Measured 60 fps / 125 draws at 1600×1000 and 390×844; 0 asset warnings; no host, save, traversal or gameplay. The farm and gallery remain unchanged; screenshots and human-review limits are in the brief. |
+| In-browser Blender asset agent | [`gameweb` `/lab/blender`](../../gameweb/src/features/lab/blender/BlenderLab.tsx) + [BLENDER_LAB.md](BLENDER_LAB.md) | First working slice of the browser AI-asset request: headless **Blender 5.3 WebAssembly** (bpy/Python, numpy, glTF, CPU Cycles) in a worker plus a provider-agnostic agent loop driven by an OpenAI-compatible model. BYOK URL/key/model stay in browser localStorage and go directly to the chosen endpoint; scripts run locally in the WASM worker. Auto-exported GLB + `.blend` + 512 JPEG preview; six-step cap, timeouts, Stop and New asset. Runtime served by an API route with COOP/COEP/CORP; `bun run blender:runtime` installs it. Browser E2E passes with a scripted stub (deliberate failure → corrected step → downloads); 8 helper tests. No hosted model, full Blender UI, asset publishing or real-LLM quality check yet; `@knervous/blender-web` is GPL-3.0-or-later from an open contributor PR. |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
 
 ## What is intentionally not done yet
@@ -177,7 +178,7 @@ pnpm --filter @creaton/world-rooms test
 cd gameweb
 one check
 one test
-node scripts/test-unit.mjs   # portable 156-test run without the One binary (Node 24 + installed tsx shims)
+node scripts/test-unit.mjs   # portable 164-test run without the One binary (Node 24 + installed tsx shims)
 one build
 ```
 
@@ -397,9 +398,9 @@ What the tests cover, mapped to the acceptance list:
   390×844 (touch D-pad move/release, tap Jump, tap E claim/plant, accessible controls visible; hidden on desktop 1400)
   and the cross-host portal flow with the target host join. The browser suite was rerun under both `walk` and signed
   gameplay;
-  gameweb has 156 tests including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper,
+  gameweb has 164 tests including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper,
   5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking, 3
-  crop-visual, 4 meadow helper and 3 open-air-look helper unit tests, and a tampered-`gameplay` browser run was rejected (`manifest_bad_signature`, no
+  crop-visual, 4 meadow helper, 3 open-air-look helper and 8 Blender Lab LLM/agent helper unit tests, and a tampered-`gameplay` browser run was rejected (`manifest_bad_signature`, no
   worlds/join) while valid hosts verified.
 - **Account UX:** passkey/local/recovery-key and NIP-07 browser-extension sign-in tests cover precedence, explicit
   extension choice, reload restore, missing-extension blocking, sign-out and recovery-key switching (13 tests).
@@ -429,7 +430,7 @@ same event order and state hash. The 9 simulation tests cover determinism/replay
 auto-save retry, fail-closed joins, corrupt-snapshot rejection/recovery, scripted restart equivalence and concurrent
   duplicate delivery. Gates at that point: SDK 19/19, genre 112/112, host 507/507, client 125/125 (later passes:
   host 518/518, genre 112/112 and client 150/150; Framework v1 current gates: world SDK 19/19, browser SDK 23/23,
-  genre 112/112, gallery 30/30, host 524/524 and client 156/156; see [FRAMEWORK_V1.md](FRAMEWORK_V1.md)). See
+  genre 112/112, gallery 30/30, host 524/524 and client 164/164; see [FRAMEWORK_V1.md](FRAMEWORK_V1.md)). See
 [`services/world-rooms/README.md`](../../services/world-rooms/README.md#deterministic-simulation-dst) and
 [HOSTING.md](HOSTING.md#deterministic-simulation-and-replay).
 
@@ -522,6 +523,9 @@ The art now mixes original procedural packs (spike + homestead + villager) with 
 - [OPEN_AIR_STUDY.md](OPEN_AIR_STUDY.md) — the separate 2026-12-30 open-air light study (`/lab/vale`): layered
   ridges, wind-hooked grass, four light presets, a quiet HUD, screenshots and honest limits. A lab, not the farm's
   direction.
+- [BLENDER_LAB.md](BLENDER_LAB.md) — the in-browser Blender + AI agent lab (`/lab/blender`): headless Blender
+  5.3 WASM, BYOK OpenAI-compatible model connection, Python feedback loop, GLB/`.blend`/preview output, serving
+  headers, GPL notes, measurements and what is intentionally not done.
 - [HM_DIRECTION.md](HM_DIRECTION.md) — Harvest Moon / Story of Seasons reference study, shipped Pocket/Journal/friendship
   pass, original 3D farm-animal pass, and the mechanics roadmap (livestock care next).
 - [BTN_REFERENCE.md](BTN_REFERENCE.md) — reference-only findings from the Back to Nature decomp and the user-supplied

@@ -11,6 +11,7 @@
         "@creaton/game-play": "file:../packages/game-play",
         "@fontsource-variable/geist": "^6.0.1",
         "@fontsource-variable/geist-mono": "^6.0.1",
+        "@knervous/blender-web": "0.0.5",
         "@noble/curves": "^2.4.0",
         "@noble/hashes": "^2.2.0",
         "@noble/post-quantum": "0.7.1",
@@ -115,6 +116,8 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
+
+    "@knervous/blender-web": ["@knervous/blender-web@0.0.5", "", { "peerDependencies": { "@babylonjs/core": ">=8", "@babylonjs/lite": ">=1.33.0", "three": ">=0.160", "vite": ">=5" }, "optionalPeers": ["@babylonjs/core", "@babylonjs/lite", "three", "vite"], "bin": { "blender-web": "bin/blender-web.js" } }, "sha512-2zvq0fCeoqEe7usry4k7hwgD7xc7gWHvzNq29vnk0VXL6PEaa+CoSiA95by1Z5P7BHwJUYtyXGHaY/j+4rv+rg=="],
 
     "@msgpackr-extract/msgpackr-extract-darwin-arm64": ["@msgpackr-extract/msgpackr-extract-darwin-arm64@3.0.7", "", { "os": "darwin", "cpu": "arm64" }, "sha512-2zPHLn+MuGJ6GP/5jDrwa9Jy0CI+D3Ibpvopf5SFfmc1G9gdofR4uB7YrJAAp4vodn/7iDOciyv8bgkRPLw7cA=="],
 

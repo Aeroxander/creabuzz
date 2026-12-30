@@ -2,6 +2,7 @@
   "name": "@creaton/gameweb",
   "private": true,
   "scripts": {
+    "blender:runtime": "node scripts/install-blender-runtime.mjs",
     "dev": "one dev",
     "check": "one check",
     "build": "one build",
@@ -16,6 +17,7 @@
     "@creaton/game-play": "file:../packages/game-play",
     "@fontsource-variable/geist": "^6.0.1",
     "@fontsource-variable/geist-mono": "^6.0.1",
+    "@knervous/blender-web": "0.0.5",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.2.0",
     "@noble/post-quantum": "0.7.1",

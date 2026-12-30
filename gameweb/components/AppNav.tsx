@@ -19,7 +19,9 @@ export function AppNav() {
     path === '/lab/world' ||
     path.startsWith('/lab/world/') ||
     path === '/lab/vale' ||
-    path.startsWith('/lab/vale/')
+    path.startsWith('/lab/vale/') ||
+    path === '/lab/blender' ||
+    path.startsWith('/lab/blender/')
   ) {
     return null
   }

@@ -25,6 +25,7 @@ screens of the old app are intentionally left out.
 | `/lab/engine` | One Game capability lab: skinned GLB animation, custom character controller/collision, pointer picking, interaction and Web Audio |
 | `/lab/play` | One Game gameplay lab (Sprout Hollow): reusable controller/collision, real Idle/Walk/Run/Jump/Use clips, farm loop, proximity interactions and an NPC walking A* paths |
 | `/lab/vale` | Windworn Vale: a separate open-air light study — new ridge/waystone geometry, wind-blown grass, four light presets and a minimal overlay; no host, save or gameplay connection |
+| `/lab/blender` | Blender Lab: headless Blender 5.3 in a WebAssembly worker plus an OpenAI-compatible agent. BYOK settings stay in the browser; Python steps export a GLB, `.blend` and Cycles preview; no host or account integration |
 | `/lab/moderation` | Operator moderation lab: loads open player reports and host bans/mutes with an admin token; resolve reports (dismiss/mute/ban), unban, unmute/kick |
 
 ## Stack
@@ -63,14 +64,14 @@ cd gameweb
 bun install
 one check
 one test
-node scripts/test-unit.mjs   # portable 156-test run without the One binary (Node 24 + installed tsx)
+node scripts/test-unit.mjs   # portable 164-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
 
 The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
 `pnpm test:unit`) runs the same 22 pure helper files without One, using `test-support/` shims for `one/test` and the
-Node 24 test runner. It needs no `one` binary on PATH, and covers all 156 unit tests; keep using `one test` for
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 164 unit tests; keep using `one test` for
 One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
@@ -1103,7 +1104,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (156 total, including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper, 4 meadow helper and 3 open-air-look helper tests), the portable `node scripts/test-unit.mjs` (same 156 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (164 total, including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper, 4 meadow helper, 3 open-air-look helper and 8 Blender Lab LLM/agent helper tests), the portable `node scripts/test-unit.mjs` (same 164 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -1274,12 +1275,44 @@ and honest limits.
   tap toggles the interface. The global app tab bar is suppressed here, as on `/lab/world`.
 - **Measured:** Chromium/WebGPU at 1600×1000 and 390×844: 60 fps, 125 draws, 16 trees, 8 props, 1 traveller, 605
   grass clumps, 0 asset warnings; no lab page errors. `one check` 0/0, `one test` and `node scripts/test-unit.mjs`
-  **156/156**, `one build` clean. The world and gallery browser audits still pass with TypeGPU enabled.
+  **164/164**, `one build` clean. The world and gallery browser audits still pass with TypeGPU enabled.
 - **Config:** `one.config.ts` sets `typegpu: true` because this lab authors shader hooks with `GPU.fn`. That transform
   is now part of the client build and was regression-checked against the existing labs.
 - **Not claimed:** this is still the HM chibi traveller and pastel low-poly flora; it tests light, composition and a
   quiet HUD, not a finished BOTW-like asset pass, open-world traversal, an opening sequence or gameplay. The
   screenshots need human visual review.
+
+## In-browser Blender asset lab (`/lab/blender`)
+
+`/lab/blender` — **Blender Lab** — is the first working slice of the browser AI-asset request. A user connects
+an OpenAI-compatible model (or a local one), describes an asset, and real **headless Blender 5.3** runs the
+model's Python in a WebAssembly worker in the tab. It is separate from the host, save, farming, the asset
+pipeline and the account system; it does not publish assets anywhere. See
+[BLENDER_LAB.md](../docs/game-framework/BLENDER_LAB.md) for the architecture, provider setup, GPL notes and
+all limits.
+
+- **Blender runtime:** the browser build of `@knervous/blender-web` 0.0.5 (CPython 3.13, numpy, bpy, glTF,
+  CPU Cycles) boots in ~4 s and stays warm in a worker. The first load transfers about 34 MB. Install it with
+  `bun run blender:runtime` into the gitignored `gameweb/blender-runtime/` before opening the lab.
+- **Agent loop:** the model acts by writing one fenced `python` block at a time. The lab executes it, returns
+  only the script's stdout/traceback and the scene summary, auto-exports a **GLB + `.blend`** and renders a
+  **512×512 JPEG preview** (the packaged runtime's PNG writer is broken), then lets the model fix errors or
+  finish. Six steps, a 180 s model timeout, 150 s Blender timeouts, Stop and New asset are bounded.
+- **BYOK privacy:** the model URL, model name and optional key are kept in this browser's `localStorage`
+  (when Remember is on); requests go straight from the page to that URL. No prompt, key or asset goes to a
+  Creaton server. A Creaton-provided model is not wired yet; the relay's authenticated, metered
+  `/llm/chat/completions` gateway is the intended seam. Provider CORS is required.
+- **Serving the runtime:** One's static files do not send worker isolation headers, so the runtime is served
+  by `routes/blender-runtime/[...path]+api.ts` with COOP/COEP and CORP. A deployment needs that API route (or
+  equivalent host/CDN headers); a static-only export cannot start the worker.
+- **Measured:** Chromium E2E with a scripted OpenAI-compatible stub (one deliberately failing Blender step
+  followed by a fix) produced a 512 preview, an 8.8 KB GLB, a 92 KB `.blend`, 44 px controls and no overflow
+  at 1440×900 / 390×844; the test key went only to the stub. `one check` 0/0; `one test` and
+  `node scripts/test-unit.mjs` **164/164**; `one build` clean.
+- **Not claimed:** no full Blender UI in this lab (the upstream project ships one separately), no real LLM
+  was available for the verification, no asset library/publishing/host wiring, and no security review.
+  `@knervous/blender-web` is GPL-3.0-or-later from an open contributor PR; distribution needs a licence
+  decision and source/notice compliance before production.
 
 ## Verified on the One web build
 
