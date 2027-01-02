@@ -4,6 +4,7 @@ import {
   DEFAULT_PROP_COLOR,
   normalizeYaw,
   type HubBounds,
+  type HubPlan,
   type HubPlayerView,
   type HubPortal,
   type HubProp,
@@ -164,6 +165,91 @@ function standardMaterial(
       ? {}
       : { emissiveIntensity: options.emissiveIntensity }),
   });
+}
+
+type GhostStyle = "added" | "changed" | "removed";
+
+const GHOST_TINT: Record<GhostStyle, string> = {
+  added: "#ffd166",
+  changed: "#67e8f9",
+  removed: "#ef4444",
+};
+
+/** Translucent preview prop for the planner's plan card: never part of the authoritative world. */
+function buildGhostProp(
+  kind: PropKind,
+  rawColor: string,
+  style: GhostStyle,
+): THREE.Group {
+  const source = buildPropMesh(kind, rawColor);
+  const tint = GHOST_TINT[style];
+  const fill = new THREE.MeshBasicMaterial({
+    color: tint,
+    transparent: true,
+    opacity: style === "added" ? 0.5 : style === "changed" ? 0.4 : 0.22,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const wire =
+    style === "removed"
+      ? new THREE.MeshBasicMaterial({
+          color: tint,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+          toneMapped: false,
+          wireframe: true,
+        })
+      : null;
+  const outlines: Array<{ parent: THREE.Object3D; outline: THREE.Mesh }> = [];
+  source.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    const original = mesh.material as
+      | THREE.Material
+      | THREE.Material[]
+      | undefined;
+    if (Array.isArray(original)) {
+      for (const entry of original) disposeMaterial(entry);
+    } else if (original) {
+      disposeMaterial(original);
+    }
+    mesh.material = fill;
+    if (wire && mesh.parent) {
+      const outline = new THREE.Mesh(mesh.geometry, wire);
+      outline.position.copy(mesh.position);
+      outline.rotation.copy(mesh.rotation);
+      outline.scale.copy(mesh.scale);
+      outlines.push({ parent: mesh.parent, outline });
+    }
+  });
+  for (const { parent, outline } of outlines) parent.add(outline);
+  return source;
+}
+
+function makeGhostRing(
+  tint: string,
+  radius: number,
+  opacity: number,
+  x: number,
+  z: number,
+): THREE.Mesh {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(Math.max(0.2, radius - 0.07), radius + 0.07, 40),
+    new THREE.MeshBasicMaterial({
+      color: tint,
+      transparent: true,
+      opacity,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(x, 0.06, z);
+  return ring;
 }
 
 /** Build one primitive prop mesh scaled to a 1×1×1 footprint sitting on y=0. */
@@ -616,9 +702,12 @@ export class HubScene {
   private readonly propGroup = new THREE.Group();
   private readonly portalGroup = new THREE.Group();
   private readonly playerGroup = new THREE.Group();
+  private readonly ghostGroup = new THREE.Group();
   private dust: THREE.Points | null = null;
 
   private readonly propViews = new Map<string, PropView>();
+  private readonly currentProps = new Map<string, HubProp>();
+  private planPreviewCounts = { added: 0, removed: 0, changed: 0 };
   private readonly portalViews = new Map<string, PortalView>();
   private readonly remoteViews = new Map<string, PlayerView>();
   private readonly localView: PlayerView;
@@ -694,6 +783,7 @@ export class HubScene {
       this.propGroup,
       this.portalGroup,
       this.playerGroup,
+      this.ghostGroup,
     );
 
     const local = this.createPlayerView(
@@ -899,6 +989,8 @@ export class HubScene {
   }
 
   setProps(props: HubProp[]): void {
+    this.currentProps.clear();
+    for (const prop of props) this.currentProps.set(prop.id, { ...prop });
     const nextIds = new Set(props.map((prop) => prop.id));
     for (const [id, view] of [...this.propViews]) {
       if (!nextIds.has(id)) {
@@ -926,6 +1018,86 @@ export class HubScene {
       view.group.rotation.y = THREE.MathUtils.degToRad(prop.yaw);
       view.group.scale.setScalar(prop.scale);
     }
+  }
+
+  /**
+   * Render a plan's ghost preview: added props as translucent accent meshes at
+   * their planned transform, changed props as a lifted cyan ghost at the
+   * after-transform, removed props as a red wireframe marker at the old spot.
+   * Ghosts live in their own group and never enter the authoritative prop list.
+   */
+  setPlanPreview(plan: HubPlan | null): void {
+    this.clearPlanPreview();
+    if (plan?.status !== "ready" || plan.stale === true) return;
+    const { diff } = plan;
+    for (const item of diff.added) {
+      const ghost = buildGhostProp(item.kind, item.color, "added");
+      ghost.position.set(item.x, 0, item.z);
+      ghost.rotation.y = THREE.MathUtils.degToRad(item.yaw);
+      ghost.scale.setScalar(item.scale);
+      this.ghostGroup.add(ghost);
+      this.ghostGroup.add(
+        makeGhostRing(GHOST_TINT.added, 0.6 * item.scale, 0.8, item.x, item.z),
+      );
+    }
+    for (const item of diff.changed) {
+      const ghost = buildGhostProp(item.kind, item.after.color, "changed");
+      ghost.position.set(item.after.x, 0.22, item.after.z);
+      ghost.rotation.y = THREE.MathUtils.degToRad(item.after.yaw);
+      ghost.scale.setScalar(item.after.scale);
+      this.ghostGroup.add(ghost);
+      this.ghostGroup.add(
+        makeGhostRing(
+          GHOST_TINT.changed,
+          0.62 * item.after.scale,
+          0.8,
+          item.after.x,
+          item.after.z,
+        ),
+      );
+    }
+    for (const item of diff.removed) {
+      const current = this.currentProps.get(item.id);
+      const ghost = buildGhostProp(
+        item.kind,
+        current?.color ?? DEFAULT_PROP_COLOR,
+        "removed",
+      );
+      ghost.position.set(item.x, 0, item.z);
+      ghost.rotation.y = THREE.MathUtils.degToRad(current?.yaw ?? 0);
+      ghost.scale.setScalar(current?.scale ?? 1);
+      this.ghostGroup.add(ghost);
+      this.ghostGroup.add(
+        makeGhostRing(
+          GHOST_TINT.removed,
+          0.62 * (current?.scale ?? 1),
+          0.85,
+          item.x,
+          item.z,
+        ),
+      );
+    }
+    this.planPreviewCounts = {
+      added: diff.added.length,
+      removed: diff.removed.length,
+      changed: diff.changed.length,
+    };
+  }
+
+  clearPlanPreview(): void {
+    for (const child of [...this.ghostGroup.children]) {
+      this.ghostGroup.remove(child);
+      disposeObject(child);
+    }
+    this.planPreviewCounts = { added: 0, removed: 0, changed: 0 };
+  }
+
+  getPlanPreviewSnapshot(): {
+    added: number;
+    removed: number;
+    changed: number;
+  } {
+    return { ...this.planPreviewCounts };
   }
 
   setPortals(portals: HubPortal[]): void {

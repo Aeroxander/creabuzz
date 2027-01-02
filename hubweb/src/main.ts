@@ -12,6 +12,14 @@ import { ForgePanel } from "./forgePanel";
 import { Hud, type ConnectionState } from "./hud";
 import { resolveIdentity, type DevIdentity } from "./identity";
 import {
+  PLAN_STALE_NOTICE,
+  derivePlanPhase,
+  describePlanError,
+  planIsStale,
+  planNeedsClear,
+  type PlanUiState,
+} from "./plan";
+import {
   canRetryReconnect,
   heartbeatExpired,
   reconnectDelayMs,
@@ -24,16 +32,22 @@ import {
   hubWorldInfoFromEntry,
   isRecord,
   normalizeYaw,
+  parseApplyPlanOutcome,
+  parseCancelPlanOutcome,
   parseCommandResult,
   parseInterest,
+  parsePlanPromptOutcome,
   parseWorldEvent,
   portalOutcome,
   promptOutcome,
   rollbackOutcome,
   type HubChatMessage,
   type HubCommandResult,
+  type HubEvent,
   type HubHistoryEntry,
   type HubInterest,
+  type HubPlan,
+  type HubPlanProvenance,
   type HubPlayerView,
   type HubPortal,
   type HubPortalSummary,
@@ -56,6 +70,8 @@ const PORTAL_RADIUS = 3.4;
 const COMMAND_TIMEOUT_MS = 10_000;
 const DISCOVERY_TIMEOUT_MS = 5000;
 const JOIN_TIMEOUT_MS = 8000;
+const PLAN_CLIENT_TIMEOUT_MS = 12_000;
+const PLAN_MIN_INTERVAL_MS = 550;
 const MOVEMENT_CODES = new Set([
   "KeyW",
   "KeyA",
@@ -108,6 +124,27 @@ interface LastPortal {
   message?: string;
 }
 
+interface PlanPending {
+  prompt: string;
+  planId: string | null;
+  timer: number | null;
+  cancelled: boolean;
+}
+
+interface LastPlanApplied {
+  planId: string;
+  prompt: string;
+  revision?: number;
+  summary?: string;
+  plan?: HubPlanProvenance;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
 const params = new URLSearchParams(window.location.search);
 
 function normalizeHost(raw: string | null): string {
@@ -153,6 +190,14 @@ const state = {
   nearbyPortalId: null as string | null,
   lastPrompt: null as LastPrompt | null,
   lastPortal: null as LastPortal | null,
+  plan: null as HubPlan | null,
+  planPending: null as PlanPending | null,
+  planError: null as string | null,
+  planNotice: null as string | null,
+  planConfirming: false,
+  planBusy: null as "apply" | "cancel" | null,
+  lastPlanPrompt: "",
+  lastPlanApplied: null as LastPlanApplied | null,
 };
 
 let connection: WorldConnection | null = null;
@@ -169,6 +214,7 @@ let moveWasActive = false;
 let ownChatPending: { text: string; timer: number } | null = null;
 let lastOwnEchoText = "";
 let lastOwnEchoAt = 0;
+let lastPlanPromptSentAt = 0;
 const pending = new Map<string, PendingCommand>();
 
 function isHubWorld(world: HubWorld): boolean {
@@ -201,6 +247,37 @@ function manifestServerId(world: HubWorld): string | null {
 const hud = new Hud(hudRoot, {
   onSubmitPrompt: (text) => {
     void handleSubmitPrompt(text);
+  },
+  onPreviewPrompt: (text) => {
+    void handlePlanPrompt(text);
+  },
+  onApplyPlan: () => {
+    void handleApplyPlan();
+  },
+  onConfirmApply: () => {
+    void handleConfirmApply();
+  },
+  onDismissConfirm: () => {
+    state.planConfirming = false;
+    renderPlanUi();
+  },
+  onCancelPlan: () => {
+    void handleCancelPlan();
+  },
+  onEditPlanPrompt: () => {
+    const prompt = state.plan?.prompt ?? state.lastPlanPrompt;
+    if (prompt.length > 0) hud.fillPromptInput(prompt);
+  },
+  onAskAgain: () => {
+    const prompt = state.plan?.prompt ?? state.lastPlanPrompt;
+    if (prompt.trim().length > 0) void handlePlanPrompt(prompt);
+  },
+  onSuggestionChip: (text) => {
+    hud.setPromptValue(text);
+    void handlePlanPrompt(text);
+  },
+  onDismissPlan: () => {
+    clearPlanState();
   },
   onChat: (text) => {
     void handleChat(text);
@@ -392,6 +469,318 @@ function settleOwnChatEcho(chat: HubChatMessage): void {
   }
 }
 
+function currentPlanUi(): PlanUiState {
+  const plan = state.plan;
+  const stale = plan !== null && planIsStale(plan, state.revision);
+  const thinking = state.planPending !== null;
+  const phase = derivePlanPhase({
+    plan,
+    thinking,
+    stale,
+    error: state.planError,
+    notice: state.planNotice,
+  });
+  const prompt =
+    plan?.prompt ??
+    state.planPending?.prompt ??
+    (state.planError !== null || state.planNotice !== null
+      ? state.lastPlanPrompt
+      : "");
+  return {
+    phase,
+    prompt,
+    plan,
+    error: state.planError,
+    notice: state.planNotice,
+    confirming: state.planConfirming,
+    busy: state.planBusy,
+    canAskAgain: state.lastPlanPrompt.trim().length > 0,
+  };
+}
+
+function renderPlanUi(): void {
+  hud.setPlan(currentPlanUi());
+  hud.setPreviewBusy(state.planPending !== null);
+}
+
+function cancelPendingTimer(pendingPlan: PlanPending | null): void {
+  if (!pendingPlan) return;
+  if (pendingPlan.timer !== null) window.clearTimeout(pendingPlan.timer);
+  pendingPlan.timer = null;
+}
+
+/** Clear the shown plan, any pending preview, the ghost preview and inline plan messages. */
+function clearPlanState(
+  options: { error?: string | null; notice?: string | null } = {},
+): void {
+  const pendingPlan = state.planPending;
+  if (pendingPlan) {
+    pendingPlan.cancelled = true;
+    cancelPendingTimer(pendingPlan);
+  }
+  state.planPending = null;
+  state.plan = null;
+  state.planConfirming = false;
+  state.planBusy = null;
+  state.planError = options.error ?? null;
+  state.planNotice = options.notice ?? null;
+  scene.setPlanPreview(null);
+  renderPlanUi();
+}
+
+function acceptPlan(plan: HubPlan): void {
+  state.plan = plan;
+  state.planError = null;
+  state.planConfirming = false;
+  state.planBusy = null;
+  const stale = planIsStale(plan, state.revision);
+  state.planNotice = stale ? PLAN_STALE_NOTICE : null;
+  if (plan.prompt.trim().length > 0) state.lastPlanPrompt = plan.prompt;
+  scene.setPlanPreview(stale ? null : plan);
+  renderPlanUi();
+}
+
+/** Advance the client revision and clear a plan the new revision invalidated. */
+function handleRevisionAdvance(nextRevision: number): void {
+  const previous = state.revision;
+  if (nextRevision <= previous) return;
+  const plan = state.plan;
+  state.revision = nextRevision;
+  hud.setStats(state.revision, state.players.length + 1);
+  if (plan === null || !planNeedsClear(plan, previous, nextRevision)) return;
+  state.plan = null;
+  state.planConfirming = false;
+  scene.setPlanPreview(null);
+  if (state.planBusy === "apply") {
+    renderPlanUi();
+    return;
+  }
+  state.planError = null;
+  state.planNotice = PLAN_STALE_NOTICE;
+  renderPlanUi();
+}
+
+function handlePlanEvent(event: Extract<HubEvent, { type: "hub:plan" }>): void {
+  const pendingPlan = state.planPending;
+  if (!pendingPlan || pendingPlan.planId !== event.planId) return;
+  cancelPendingTimer(pendingPlan);
+  if (pendingPlan.cancelled) return;
+  state.planPending = null;
+  if (event.status === "ready") {
+    acceptPlan(event.plan);
+    hud.clearPromptInput();
+    hud.blurPromptInput();
+    return;
+  }
+  state.planError = describePlanError(event.code, event.error);
+  renderPlanUi();
+}
+
+async function handlePlanPrompt(rawText: string): Promise<void> {
+  const text = rawText.trim();
+  if (text.length === 0) {
+    clearPlanState({ error: describePlanError("prompt_empty") });
+    return;
+  }
+  if (state.connection !== "connected") {
+    clearPlanState({ error: describePlanError("not_connected") });
+    return;
+  }
+  if (state.planPending) return;
+  const pendingPlan: PlanPending = {
+    prompt: text,
+    planId: null,
+    timer: null,
+    cancelled: false,
+  };
+  state.plan = null;
+  state.planError = null;
+  state.planNotice = null;
+  state.planConfirming = false;
+  state.planBusy = null;
+  state.planPending = pendingPlan;
+  state.lastPlanPrompt = text;
+  scene.setPlanPreview(null);
+  hud.setPromptResult("idle", "");
+  renderPlanUi();
+  const wait = PLAN_MIN_INTERVAL_MS - (Date.now() - lastPlanPromptSentAt);
+  if (wait > 0) await sleep(wait);
+  if (state.planPending !== pendingPlan || pendingPlan.cancelled) return;
+  lastPlanPromptSentAt = Date.now();
+  const result = await sendCommand("planPrompt", { text });
+  if (state.planPending !== pendingPlan) {
+    if (pendingPlan.cancelled) {
+      const outcome = parsePlanPromptOutcome(result);
+      if (outcome.ok) {
+        const planId =
+          outcome.status === "pending" ? outcome.planId : outcome.plan.planId;
+        if (state.connection === "connected") {
+          void sendCommand("cancelPlan", { planId });
+        }
+      }
+    }
+    return;
+  }
+  const outcome = parsePlanPromptOutcome(result);
+  if (!outcome.ok) {
+    state.planPending = null;
+    state.planError = describePlanError(outcome.reason, outcome.message);
+    renderPlanUi();
+    return;
+  }
+  if (outcome.status === "ready") {
+    state.planPending = null;
+    acceptPlan(outcome.plan);
+    hud.clearPromptInput();
+    hud.blurPromptInput();
+    return;
+  }
+  pendingPlan.planId = outcome.planId;
+  pendingPlan.timer = window.setTimeout(() => {
+    pendingPlan.timer = null;
+    void handlePlanClientTimeout(pendingPlan, outcome.planId);
+  }, PLAN_CLIENT_TIMEOUT_MS);
+  renderPlanUi();
+}
+
+async function handlePlanClientTimeout(
+  pendingPlan: PlanPending,
+  planId: string,
+): Promise<void> {
+  if (state.planPending !== pendingPlan) return;
+  state.planPending = null;
+  state.planError = describePlanError("planner_timeout");
+  renderPlanUi();
+  if (state.connection === "connected") {
+    void sendCommand("cancelPlan", { planId });
+  }
+}
+
+async function handleCancelPlan(): Promise<void> {
+  const pendingPlan = state.planPending;
+  if (pendingPlan) {
+    pendingPlan.cancelled = true;
+    cancelPendingTimer(pendingPlan);
+    state.planPending = null;
+    state.planError = null;
+    state.planNotice = null;
+    renderPlanUi();
+    const planId = pendingPlan.planId;
+    if (planId !== null && state.connection === "connected") {
+      await sendCommand("cancelPlan", { planId });
+    }
+    return;
+  }
+  const plan = state.plan;
+  if (!plan) {
+    clearPlanState();
+    return;
+  }
+  state.planBusy = "cancel";
+  renderPlanUi();
+  let result: HubCommandResult;
+  try {
+    result = await sendCommand("cancelPlan", { planId: plan.planId });
+  } finally {
+    state.planBusy = null;
+  }
+  const outcome = parseCancelPlanOutcome(result);
+  state.plan = null;
+  state.planConfirming = false;
+  state.planError = null;
+  state.planNotice = null;
+  scene.setPlanPreview(null);
+  renderPlanUi();
+  if (!outcome.ok && outcome.reason !== "plan_not_found") {
+    hud.toast(describePlanError(outcome.reason, outcome.message), "warn");
+  }
+}
+
+async function handleApplyPlan(): Promise<void> {
+  const plan = state.plan;
+  if (plan?.status !== "ready" || state.planBusy !== null) return;
+  if (planIsStale(plan, state.revision)) {
+    state.planNotice = PLAN_STALE_NOTICE;
+    scene.setPlanPreview(null);
+    renderPlanUi();
+    return;
+  }
+  if (plan.requiresConfirm && !state.planConfirming) {
+    state.planConfirming = true;
+    renderPlanUi();
+    return;
+  }
+  await applyCurrentPlan(plan);
+}
+
+async function handleConfirmApply(): Promise<void> {
+  const plan = state.plan;
+  if (plan?.status !== "ready" || state.planBusy !== null) return;
+  state.planConfirming = true;
+  await applyCurrentPlan(plan);
+}
+
+async function applyCurrentPlan(plan: HubPlan): Promise<void> {
+  if (state.connection !== "connected") {
+    state.planError = describePlanError("not_connected");
+    renderPlanUi();
+    return;
+  }
+  state.planBusy = "apply";
+  state.planError = null;
+  renderPlanUi();
+  const result = await sendCommand("applyPlan", { planId: plan.planId });
+  const outcome = parseApplyPlanOutcome(result);
+  state.planBusy = null;
+  if (outcome.ok) {
+    const revision = outcome.revision ?? state.revision + 1;
+    state.planPending = null;
+    state.plan = null;
+    state.planConfirming = false;
+    state.planError = null;
+    state.planNotice = null;
+    scene.setPlanPreview(null);
+    const applied: LastPlanApplied = {
+      planId: plan.planId,
+      prompt: plan.prompt,
+    };
+    if (outcome.revision !== undefined) applied.revision = outcome.revision;
+    if (outcome.summary !== undefined) applied.summary = outcome.summary;
+    if (outcome.plan !== undefined) applied.plan = outcome.plan;
+    state.lastPlanApplied = applied;
+    hud.clearPromptInput();
+    hud.blurPromptInput();
+    hud.setPromptResult("ok", `Revision r${revision} · plan applied`);
+    hud.toast(`Applied plan · revision r${revision}`, "good");
+    renderPlanUi();
+    return;
+  }
+  const reason = outcome.reason ?? "";
+  const terminal =
+    reason === "plan_stale" ||
+    reason === "plan_expired" ||
+    reason === "plan_consumed" ||
+    reason === "plan_cancelled" ||
+    reason === "plan_not_found" ||
+    reason === "plan_not_owner";
+  if (terminal) {
+    state.plan = null;
+    state.planConfirming = false;
+    scene.setPlanPreview(null);
+    if (reason === "plan_stale") {
+      state.planError = null;
+      state.planNotice = PLAN_STALE_NOTICE;
+    } else {
+      state.planError = describePlanError(outcome.reason, outcome.message);
+      state.planNotice = null;
+    }
+    renderPlanUi();
+    return;
+  }
+  state.planError = describePlanError(outcome.reason, outcome.message);
+  renderPlanUi();
+}
+
 function handleEvent(raw: unknown): void {
   const event = parseWorldEvent(raw);
   if (!event) return;
@@ -401,11 +790,14 @@ function handleEvent(raw: unknown): void {
     hud.appendChat(event.chat, own);
     return;
   }
+  if (event.type === "hub:plan") {
+    handlePlanEvent(event);
+    return;
+  }
   if (event.type === "hub:revision") {
     const revision = event.revision;
     if (revision.revision > state.revision) {
-      state.revision = revision.revision;
-      hud.setStats(state.revision, state.players.length + 1);
+      handleRevisionAdvance(revision.revision);
     }
     const detail = revision.prompt
       ? `“${revision.prompt}”`
@@ -427,7 +819,11 @@ function handleInterest(raw: unknown): void {
   lastInterestAt = Date.now();
   const first = state.interest === null;
   state.interest = interest;
-  state.revision = interest.revision;
+  if (interest.revision > state.revision) {
+    handleRevisionAdvance(interest.revision);
+  } else {
+    state.revision = interest.revision;
+  }
   state.props = interest.props;
   state.players = interest.players;
   state.portals =
@@ -488,6 +884,7 @@ function handleInterest(raw: unknown): void {
 
 function handleLeave(code: number, reason?: string): void {
   resolvePendingAll("Connection lost.");
+  clearPlanState();
   connection = null;
   currentRawRoom = null;
   pendingRawRoom = null;
@@ -503,6 +900,7 @@ function handleLeave(code: number, reason?: string): void {
 
 function cleanupConnection(): void {
   resolvePendingAll("Connection reset.");
+  clearPlanState();
   const current = connection;
   connection = null;
   if (current) void current.leave().catch(() => undefined);
@@ -520,6 +918,7 @@ function enterReconnecting(): void {
   state.reconnecting = true;
   reconnectAttempts = 0;
   keys.clear();
+  clearPlanState();
   nearbyPortalId = null;
   state.nearbyPortalId = null;
   hud.showPortalPrompt(null);
@@ -573,6 +972,7 @@ function forceConnectionLoss(detail: string): void {
   }
   if (current) void current.leave().catch(() => undefined);
   resolvePendingAll("Connection lost.");
+  clearPlanState();
   state.error = `Connection lost (${detail}).`;
   enterReconnecting();
 }
@@ -599,6 +999,9 @@ async function openConnection(
     state.revision = 0;
     state.lastPrompt = null;
     state.lastPortal = null;
+    state.lastPlanPrompt = "";
+    state.lastPlanApplied = null;
+    clearPlanState();
     nearbyPortalId = null;
     state.nearbyPortalId = null;
     hud.setBanner(null);
@@ -1060,6 +1463,12 @@ function snapshot(): Record<string, unknown> {
     promptResult: hud.getPromptResultSnapshot(),
     lastPrompt: state.lastPrompt,
     lastPortal: state.lastPortal,
+    plan: {
+      ...currentPlanUi(),
+      pendingPlanId: state.planPending?.planId ?? null,
+      ghosts: scene.getPlanPreviewSnapshot(),
+      lastApplied: state.lastPlanApplied,
+    },
     overlay: hud.getOverlaySnapshot(),
     forge: forgePanel?.getSnapshot() ?? null,
     tick: state.interest?.tick ?? 0,

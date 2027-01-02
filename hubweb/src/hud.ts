@@ -1,9 +1,18 @@
 import {
+  PLAN_STALE_NOTICE,
+  describeRevisionPlan,
+  planCardModel,
+  revisionPlanTitle,
+  type PlanCardModel,
+  type PlanUiState,
+} from "./plan";
+import {
   describeRevision,
   formatRevisionTime,
   shortPubkey,
   type HubChatMessage,
   type HubHistoryEntry,
+  type HubPlan,
   type HubPortal,
   type HubPortalSummary,
 } from "./protocol";
@@ -16,6 +25,15 @@ export type ConnectionState =
 
 export interface HudCallbacks {
   onSubmitPrompt(text: string): void;
+  onPreviewPrompt(text: string): void;
+  onApplyPlan(): void;
+  onConfirmApply(): void;
+  onDismissConfirm(): void;
+  onCancelPlan(): void;
+  onEditPlanPrompt(): void;
+  onAskAgain(): void;
+  onSuggestionChip(text: string): void;
+  onDismissPlan(): void;
   onChat(text: string): void;
   onRollback(revision: number): void;
   onEnterPortal(portalId: string, source: "panel" | "key"): void;
@@ -76,6 +94,16 @@ const TEMPLATE = `
   </aside>
 
   <aside class="right-stack">
+    <section class="panel plan-panel" data-el="planPanel" data-phase="idle" aria-label="Plan preview" hidden>
+      <div class="panel-head">
+        <div>
+          <h2>Plan preview</h2>
+          <p class="plan-prompt" data-el="planPromptText"></p>
+        </div>
+        <span class="plan-badge" data-el="planBadge" hidden></span>
+      </div>
+      <div class="plan-body" data-el="planBody" aria-live="polite"></div>
+    </section>
     <section class="panel portals-panel" aria-label="Play portals">
       <div class="panel-head">
         <div>
@@ -104,11 +132,12 @@ const TEMPLATE = `
   <form class="prompt-bar" data-el="promptForm">
     <div class="prompt-row">
       <span class="prompt-icon" aria-hidden="true">✦</span>
-      <input data-el="promptInput" type="text" maxlength="280" placeholder="Describe an edit: place bench at 4 -3" autocomplete="off" spellcheck="false" />
-      <button type="submit" data-el="promptSubmit">Apply edit</button>
+      <input data-el="promptInput" type="text" maxlength="280" placeholder="Describe a change: make the benches blue" autocomplete="off" spellcheck="false" />
+      <button type="submit" data-el="promptPreview" class="prompt-primary">Preview</button>
+      <button type="button" data-el="promptSubmit" class="prompt-secondary">Apply directly</button>
     </div>
     <div class="prompt-foot">
-      <span class="prompt-hint">place bench at 4 -3 · move &lt;id&gt; to &lt;x&gt; &lt;z&gt; · remove &lt;id&gt; · rollback to &lt;n&gt; · undo</span>
+      <span class="prompt-hint">Preview: “make the benches blue” · “remove all the trees” — Apply directly: place bench at 4 -3 · move &lt;id&gt; to &lt;x&gt; &lt;z&gt; · remove &lt;id&gt; · undo</span>
       <span class="prompt-result" data-el="promptResult"></span>
     </div>
   </form>
@@ -191,6 +220,8 @@ export class Hud {
   private historyErrorText: string | null = null;
   private bannerAction: "retry" | "reconnect" | null = null;
   private bannerMessage: string | null = null;
+  private promptBusy = false;
+  private previewBusy = false;
 
   private readonly worldName: HTMLElement;
   private readonly connectionChip: HTMLElement;
@@ -208,8 +239,13 @@ export class Hud {
   private readonly chatInput: HTMLInputElement;
   private readonly promptForm: HTMLFormElement;
   private readonly promptInput: HTMLInputElement;
+  private readonly promptPreview: HTMLButtonElement;
   private readonly promptSubmit: HTMLButtonElement;
   private readonly promptResultEl: HTMLElement;
+  private readonly planPanel: HTMLElement;
+  private readonly planPromptText: HTMLElement;
+  private readonly planBadge: HTMLElement;
+  private readonly planBody: HTMLElement;
   private readonly portalPrompt: HTMLElement;
   private readonly toastStack: HTMLElement;
   private readonly banner: HTMLElement;
@@ -256,8 +292,13 @@ export class Hud {
     this.chatInput = find<HTMLInputElement>("chatInput");
     this.promptForm = find<HTMLFormElement>("promptForm");
     this.promptInput = find<HTMLInputElement>("promptInput");
+    this.promptPreview = find<HTMLButtonElement>("promptPreview");
     this.promptSubmit = find<HTMLButtonElement>("promptSubmit");
     this.promptResultEl = find("promptResult");
+    this.planPanel = find("planPanel");
+    this.planPromptText = find("planPromptText");
+    this.planBadge = find("planBadge");
+    this.planBody = find("planBody");
     this.portalPrompt = find("portalPrompt");
     this.toastStack = find("toasts");
     this.banner = find("banner");
@@ -281,6 +322,9 @@ export class Hud {
 
     this.promptForm.addEventListener("submit", (event) => {
       event.preventDefault();
+      this.callbacks.onPreviewPrompt(this.promptInput.value);
+    });
+    this.promptSubmit.addEventListener("click", () => {
       this.callbacks.onSubmitPrompt(this.promptInput.value);
     });
     this.chatForm.addEventListener("submit", (event) => {
@@ -414,7 +458,7 @@ export class Hud {
     const signature = `${currentRevision}|${selfPubkey}|${history
       .map(
         (entry) =>
-          `${entry.revision}|${entry.at}|${entry.authorPubkey}|${entry.authorName}|${entry.prompt ?? ""}|${entry.rollbackOf ?? ""}|${entry.opCount}`,
+          `${entry.revision}|${entry.at}|${entry.authorPubkey}|${entry.authorName}|${entry.prompt ?? ""}|${entry.rollbackOf ?? ""}|${entry.opCount}|${entry.plan?.planId ?? ""}|${entry.plan?.provider ?? ""}|${entry.plan?.model ?? ""}|${entry.plan?.confidence ?? ""}`,
       )
       .join(";")}`;
     if (
@@ -458,6 +502,14 @@ export class Hud {
       const formatted = formatRevisionTime(entry.at);
       if (formatted) time.textContent = formatted;
       meta.append(author);
+      if (entry.plan) {
+        const planBadge = document.createElement("span");
+        planBadge.className = "rev-plan";
+        planBadge.dataset.provider = entry.plan.provider;
+        planBadge.textContent = describeRevisionPlan(entry.plan);
+        planBadge.title = revisionPlanTitle(entry.plan);
+        meta.append(planBadge);
+      }
       if (formatted) meta.append(time);
       const description = document.createElement("div");
       description.className = "rev-desc";
@@ -561,8 +613,26 @@ export class Hud {
   }
 
   setPromptBusy(busy: boolean): void {
-    this.promptSubmit.disabled = busy;
-    this.promptSubmit.textContent = busy ? "Applying…" : "Apply edit";
+    this.promptBusy = busy;
+    this.promptSubmit.disabled = busy || this.previewBusy;
+    this.promptSubmit.textContent = busy ? "Applying…" : "Apply directly";
+    this.promptPreview.disabled = busy || this.previewBusy;
+  }
+
+  setPreviewBusy(busy: boolean): void {
+    this.previewBusy = busy;
+    this.promptPreview.disabled = busy || this.promptBusy;
+    this.promptPreview.textContent = busy ? "Thinking…" : "Preview";
+  }
+
+  setPromptValue(text: string): void {
+    this.promptInput.value = text;
+  }
+
+  fillPromptInput(text: string): void {
+    this.promptInput.value = text;
+    this.promptInput.focus();
+    this.promptInput.select();
   }
 
   clearPromptInput(): void {
@@ -571,6 +641,397 @@ export class Hud {
 
   blurPromptInput(): void {
     this.promptInput.blur();
+  }
+
+  private planNode(
+    tag: "p" | "div" | "span" | "li" | "ul",
+    className: string,
+    text?: string,
+  ): HTMLElement {
+    const node = document.createElement(tag);
+    node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  private planButton(
+    label: string,
+    action: string,
+    variant: "primary" | "secondary" | "danger",
+    onClick: () => void,
+    disabled = false,
+  ): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `plan-btn plan-btn-${variant}`;
+    button.dataset.planAction = action;
+    button.textContent = label;
+    button.disabled = disabled;
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  private renderPlanNotes(notes: string[]): HTMLElement {
+    const wrap = this.planNode("div", "plan-notes");
+    wrap.append(this.planNode("div", "plan-section-title", "How I read it"));
+    const list = this.planNode("ul", "plan-note-list");
+    for (const note of notes)
+      list.append(this.planNode("li", "plan-note", note));
+    wrap.append(list);
+    return wrap;
+  }
+
+  private renderPlanBadge(
+    plan: HubPlan | null,
+    model: PlanCardModel | null,
+  ): void {
+    if (!plan || !model) {
+      this.planBadge.hidden = true;
+      this.planBadge.textContent = "";
+      this.planBadge.removeAttribute("data-provider");
+      return;
+    }
+    this.planBadge.hidden = false;
+    this.planBadge.textContent = model.badge;
+    this.planBadge.dataset.provider = plan.provider;
+    this.planBadge.title = plan.model
+      ? `${model.badge} · ${plan.model}`
+      : model.badge;
+  }
+
+  /** Render the plan card: thinking, notice, error, clarification, ready or stale. */
+  setPlan(state: PlanUiState | null): void {
+    const phase = state?.phase ?? "idle";
+    this.planPanel.dataset.phase = phase;
+    if (state === null || phase === "idle") {
+      this.planPanel.hidden = true;
+      this.planPromptText.textContent = "";
+      this.planBadge.hidden = true;
+      this.planBadge.textContent = "";
+      this.planBody.replaceChildren();
+      return;
+    }
+    this.planPanel.hidden = false;
+    this.planPromptText.textContent = state.prompt ? `“${state.prompt}”` : "";
+    this.planBody.replaceChildren();
+    const plan = state.plan;
+    const model = plan ? planCardModel(plan, this.currentRevision) : null;
+    this.renderPlanBadge(plan, model);
+    if (phase === "thinking") {
+      this.renderPlanThinking(state);
+      return;
+    }
+    if (phase === "notice") {
+      this.renderPlanNoticeOnly(state);
+      return;
+    }
+    if (phase === "error") {
+      this.renderPlanErrorOnly(state);
+      return;
+    }
+    if (!plan || !model) return;
+    if (model.isClarify) {
+      this.renderPlanClarify(model, state);
+      return;
+    }
+    this.renderPlanReady(model, state);
+  }
+
+  private renderPlanThinking(state: PlanUiState): void {
+    const status = this.planNode("div", "plan-thinking");
+    status.setAttribute("role", "status");
+    const spinner = this.planNode("span", "plan-spinner");
+    spinner.setAttribute("aria-hidden", "true");
+    status.append(
+      spinner,
+      this.planNode("span", "plan-thinking-text", "Thinking…"),
+    );
+    this.planBody.append(status);
+    this.planBody.append(
+      this.planNode(
+        "p",
+        "plan-sub",
+        state.prompt
+          ? `Working out a plan for “${state.prompt}”.`
+          : "Working out a plan.",
+      ),
+    );
+    const actions = this.planNode("div", "plan-actions");
+    actions.append(
+      this.planButton("Cancel", "cancel", "secondary", () =>
+        this.callbacks.onCancelPlan(),
+      ),
+    );
+    this.planBody.append(actions);
+  }
+
+  private renderPlanNoticeOnly(state: PlanUiState): void {
+    const notice = this.planNode(
+      "p",
+      "plan-notice",
+      state.notice ?? PLAN_STALE_NOTICE,
+    );
+    notice.setAttribute("role", "status");
+    this.planBody.append(notice);
+    const actions = this.planNode("div", "plan-actions");
+    if (state.canAskAgain) {
+      actions.append(
+        this.planButton("Ask again", "ask-again", "primary", () =>
+          this.callbacks.onAskAgain(),
+        ),
+      );
+    }
+    actions.append(
+      this.planButton("Dismiss", "dismiss", "secondary", () =>
+        this.callbacks.onDismissPlan(),
+      ),
+    );
+    this.planBody.append(actions);
+  }
+
+  private renderPlanErrorOnly(state: PlanUiState): void {
+    const error = this.planNode(
+      "p",
+      "plan-error",
+      state.error ?? "The plan failed. Try again.",
+    );
+    error.setAttribute("role", "alert");
+    this.planBody.append(error);
+    const actions = this.planNode("div", "plan-actions");
+    if (state.canAskAgain) {
+      actions.append(
+        this.planButton("Ask again", "ask-again", "primary", () =>
+          this.callbacks.onAskAgain(),
+        ),
+      );
+    }
+    actions.append(
+      this.planButton("Dismiss", "dismiss", "secondary", () =>
+        this.callbacks.onDismissPlan(),
+      ),
+    );
+    this.planBody.append(actions);
+  }
+
+  private renderPlanClarify(model: PlanCardModel, state: PlanUiState): void {
+    if (state.notice) {
+      const notice = this.planNode("p", "plan-notice", state.notice);
+      notice.setAttribute("role", "status");
+      this.planBody.append(notice);
+    }
+    if (state.error) {
+      const error = this.planNode("p", "plan-error", state.error);
+      error.setAttribute("role", "alert");
+      this.planBody.append(error);
+    }
+    const question =
+      model.question ??
+      (model.summary.length > 0
+        ? model.summary
+        : "Can you describe the change more specifically?");
+    const questionEl = this.planNode("p", "plan-question", question);
+    questionEl.setAttribute("role", "status");
+    this.planBody.append(questionEl);
+    if (model.summary.length > 0 && model.summary !== question) {
+      this.planBody.append(this.planNode("p", "plan-sub", model.summary));
+    }
+    if (model.notes.length > 0) {
+      this.planBody.append(this.renderPlanNotes(model.notes));
+    }
+    if (model.suggestions.length > 0) {
+      const chips = this.planNode("div", "plan-chips");
+      chips.setAttribute("role", "group");
+      chips.setAttribute("aria-label", "Suggested prompts");
+      for (const suggestion of model.suggestions) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "plan-chip";
+        chip.dataset.planAction = "suggestion";
+        chip.textContent = suggestion;
+        chip.addEventListener("click", () =>
+          this.callbacks.onSuggestionChip(suggestion),
+        );
+        chips.append(chip);
+      }
+      this.planBody.append(chips);
+    }
+    const busy = state.busy !== null;
+    const actions = this.planNode("div", "plan-actions");
+    actions.append(
+      this.planButton(
+        "Edit prompt",
+        "edit-prompt",
+        "secondary",
+        () => this.callbacks.onEditPlanPrompt(),
+        busy,
+      ),
+      this.planButton(
+        state.busy === "cancel" ? "Cancelling…" : "Cancel",
+        "cancel",
+        "secondary",
+        () => this.callbacks.onCancelPlan(),
+        busy,
+      ),
+    );
+    this.planBody.append(actions);
+  }
+
+  private renderPlanReady(model: PlanCardModel, state: PlanUiState): void {
+    const stale = state.phase === "stale" || model.stale;
+    if (stale || state.notice) {
+      const notice = this.planNode(
+        "p",
+        "plan-notice",
+        state.notice ?? PLAN_STALE_NOTICE,
+      );
+      notice.setAttribute("role", "status");
+      this.planBody.append(notice);
+    }
+    if (state.error) {
+      const error = this.planNode("p", "plan-error", state.error);
+      error.setAttribute("role", "alert");
+      this.planBody.append(error);
+    }
+    if (model.summary.length > 0) {
+      this.planBody.append(this.planNode("p", "plan-summary", model.summary));
+    }
+    const meta = this.planNode("div", "plan-meta");
+    meta.append(this.planNode("span", "plan-count", model.countLine));
+    this.planBody.append(meta);
+    if (model.notes.length > 0) {
+      this.planBody.append(this.renderPlanNotes(model.notes));
+    }
+    if (model.diffLines.length > 0) {
+      const list = this.planNode("ul", "plan-diff");
+      list.setAttribute("aria-label", "Planned changes");
+      for (const line of model.diffLines) {
+        list.append(
+          this.planNode("li", `plan-diff-line is-${line.kind}`, line.text),
+        );
+      }
+      this.planBody.append(list);
+    }
+    if (model.warnings.length > 0) {
+      const list = this.planNode("ul", "plan-warnings");
+      list.setAttribute("aria-label", "Warnings");
+      for (const warning of model.warnings) {
+        list.append(this.planNode("li", "plan-warning", warning));
+      }
+      this.planBody.append(list);
+    }
+    const busy = state.busy;
+    const blocked = busy !== null;
+    if (stale) {
+      const actions = this.planNode("div", "plan-actions");
+      actions.append(
+        this.planButton(
+          "Ask again",
+          "ask-again",
+          "primary",
+          () => this.callbacks.onAskAgain(),
+          blocked,
+        ),
+        this.planButton(
+          "Edit prompt",
+          "edit-prompt",
+          "secondary",
+          () => this.callbacks.onEditPlanPrompt(),
+          blocked,
+        ),
+        this.planButton(
+          busy === "cancel" ? "Cancelling…" : "Cancel",
+          "cancel",
+          "secondary",
+          () => this.callbacks.onCancelPlan(),
+          blocked,
+        ),
+      );
+      this.planBody.append(actions);
+      return;
+    }
+    if (model.requiresConfirm && state.confirming && model.confirmText) {
+      const confirm = this.planNode("div", "plan-confirm");
+      confirm.setAttribute("role", "alert");
+      confirm.append(
+        this.planNode("p", "plan-confirm-text", model.confirmText),
+      );
+      const confirmActions = this.planNode("div", "plan-actions");
+      confirmActions.append(
+        this.planButton(
+          busy === "apply" ? "Applying…" : "Apply anyway",
+          "confirm-apply",
+          "danger",
+          () => this.callbacks.onConfirmApply(),
+          blocked,
+        ),
+        this.planButton(
+          "Back",
+          "back",
+          "secondary",
+          () => this.callbacks.onDismissConfirm(),
+          blocked,
+        ),
+      );
+      confirm.append(confirmActions);
+      this.planBody.append(confirm);
+      const extra = this.planNode("div", "plan-actions");
+      extra.append(
+        this.planButton(
+          "Edit prompt",
+          "edit-prompt",
+          "secondary",
+          () => this.callbacks.onEditPlanPrompt(),
+          blocked,
+        ),
+        this.planButton(
+          busy === "cancel" ? "Cancelling…" : "Cancel plan",
+          "cancel",
+          "secondary",
+          () => this.callbacks.onCancelPlan(),
+          blocked,
+        ),
+      );
+      this.planBody.append(extra);
+      return;
+    }
+    if (model.requiresConfirm) {
+      this.planBody.append(
+        this.planNode(
+          "p",
+          "plan-confirm-hint",
+          "This plan removes props — you'll confirm before it applies.",
+        ),
+      );
+    }
+    const actions = this.planNode("div", "plan-actions");
+    actions.append(
+      this.planButton(
+        busy === "apply"
+          ? "Applying…"
+          : model.requiresConfirm
+            ? "Apply…"
+            : "Apply",
+        "apply",
+        model.requiresConfirm ? "danger" : "primary",
+        () => this.callbacks.onApplyPlan(),
+        blocked,
+      ),
+      this.planButton(
+        "Edit prompt",
+        "edit-prompt",
+        "secondary",
+        () => this.callbacks.onEditPlanPrompt(),
+        blocked,
+      ),
+      this.planButton(
+        busy === "cancel" ? "Cancelling…" : "Cancel",
+        "cancel",
+        "secondary",
+        () => this.callbacks.onCancelPlan(),
+        blocked,
+      ),
+    );
+    this.planBody.append(actions);
   }
 
   showPortalPrompt(label: string | null): void {

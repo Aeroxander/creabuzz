@@ -1,12 +1,14 @@
 # @creaton/hubweb
 
 Three.js browser client for the Creaton creation hub (`specs/hub-slice-v0.md`): walk a small persistent
-world, see other players, edit props by typing a prompt, restore earlier revisions and step through Play
+world, see other players, preview and apply prompt edits, restore earlier revisions and step through Play
 portals. The host (`@creaton/game-hub` on `services/world-rooms`) is authoritative for every position,
-prop, revision and portal; this client discovers it through verified signed manifests, joins with a
-kind-27000 session proof and renders the host's interest snapshots. A right-side **Game forge** drawer turns a
-prompt into an editable game spec, builds it through the local forge service and plays it in the hub's iframe
-overlay.
+prop, revision, plan and portal; this client discovers it through verified signed manifests, joins with a
+kind-27000 session proof and renders the host's interest snapshots. The prompt bar's **Preview** action asks
+the host's prompt planner for a validated plan, shows its summary, notes, diff lines and ghost props in the
+world, and applies it as one revision or cancels it; **Apply directly** keeps the deterministic v0 grammar.
+A right-side **Game forge** drawer turns a prompt into an editable game spec, builds it through the local forge
+service and plays it in the hub's iframe overlay.
 
 ## Run it locally
 
@@ -41,7 +43,11 @@ Example: `http://localhost:3200/?host=http://127.0.0.1:4200&name=Alice`.
 | --- | --- |
 | `W` `A` `S` `D` / arrow keys | Move the local avatar. Sends `move { x, z, yaw }` at 10 Hz while moving and one final `move` on stop; the avatar is clamped to the world bounds from `/worlds`. |
 | `Enter` (when nothing is focused) | Focus the chat input. `Enter` sends `chat { text }`; `Escape` leaves the input. |
-| Prompt bar (`Apply edit` or `Enter` in the field) | Sends `submitPrompt { text }` and shows the new revision or the host's parser error. |
+| Prompt bar `Preview` (or `Enter` in the field) | Sends `planPrompt { text }`. A deterministic plan arrives immediately; an LLM plan shows `Thinking…` with `Cancel` until the private `hub:plan` event arrives (12 s client timeout, then `cancelPlan` and a readable message). |
+| Prompt bar `Apply directly` | Sends `submitPrompt { text }` (v0 grammar) and shows the new revision or the host's parser error. |
+| Plan card `Apply` / `Cancel` / `Edit prompt` | `applyPlan { planId }` commits the whole plan as one revision, `cancelPlan { planId }` discards it, `Edit prompt` puts the plan's prompt back in the input. A plan that removes ≥ 2 props, a seed prop, or has confidence < 0.8 enters a red confirm state (`Apply anyway` / `Back`) before applying. |
+| Plan card `Ask again` / suggestion chips | Re-run `planPrompt` with the previous prompt or the chosen suggestion. Stale plans (the world changed) clear with `The world changed — ask again.` and ghosts are removed. |
+| `Dismiss` in the plan card | Clears an inline plan error or stale notice. |
 | `Restore` in World history | Sends `rollback { toRevision }` for that entry. The host appends a new revision whose props equal the restored one. |
 | `E` near a portal ring | Shows `Press E to enter <label>` within 3.4 units, then calls `enterPortal { portalId }` and opens the returned Play target in the in-page iframe overlay. |
 | Portal list buttons | Same `enterPortal` flow from the HUD without walking. |
@@ -69,8 +75,16 @@ The prompt grammar v0 the host parses: `place <kind> at <x> <z>` (optional `yaw 
   remote players (with smooth interpolation toward the latest authoritative transform), history, stats
   and the local avatar. Malformed rows are dropped rather than crashing the page; the local avatar snaps
   to `self` on the first packet and again if it drifts more than 4 units from the host's position.
-- **Events:** handles `hub:chat` and `hub:revision` from `world:event`. Both `{ type, data }` envelopes
-  (the gallery/world-rooms convention) and flat `{ type, ...fields }` events are accepted.
+- **Events:** handles `hub:chat`, `hub:revision` and the private `hub:plan` event from `world:event`. Both
+  `{ type, data }` envelopes (the gallery/world-rooms convention) and flat `{ type, ...fields }` events are
+  accepted. `hub:revision` and history entries carry optional `plan: { planId, provider, model?, confidence }`
+  provenance, shown as an `AI plan` / `Template plan` badge in World history.
+- **Plans:** `parsePlan`, `parsePlanDiff`, `parsePlanPromptOutcome`, `parseApplyPlanOutcome` and
+  `parseCancelPlanOutcome` validate every host plan shape defensively (malformed rows are dropped, never
+  thrown). The plan is stored in `state.plan`, its diff drives the ghost preview, and it is cleared on apply,
+  cancel, disconnect or any revision change from another player (`planNeedsClear` fences it to `baseRevision`).
+  One active preview at a time; a new preview replaces the previous one, and a 550 ms client-side throttle
+  keeps quick re-plans (suggestion chips, `Ask again`) clear of the host's deterministic plan interval.
 - **Command results:** every command is correlated by `commandId` and resolved with a 10 s timeout.
   `promptOutcome`, `rollbackOutcome` and `portalOutcome` accept the host's nested
   `{ ok: true, result: { ... } }` success shape and its `{ ok: false, error, code }` failure shape.
@@ -98,18 +112,26 @@ The prompt grammar v0 the host parses: `place <kind> at <x> <z>` (optional `yaw 
 - players as coloured capsules with a visor (facing = `yaw`) and a canvas name label; remote positions
   and yaw interpolate exponentially; the local player has a gold ring and a follow camera that lerps
   behind them;
+- plan ghosts live in their own Three.js group and never enter the authoritative prop list: added props are
+  translucent accent meshes at the planned transform, changed props are a lifted cyan ghost at the
+  after-transform, removed props are a red wireframe marker at the old position, each with a ground ring;
+  ghosts are cleared on apply, cancel, disconnect or revision change;
 - all textures are generated in code; there are no external assets or fonts.
 
 ## HUD
 
 `src/hud.ts` renders plain DOM (no framework) with glass panels: top bar (world name, connection chip,
-revision, player count, dev identity), left World history (newest first, author, local time, prompt or
-rollback description, `Restore` per non-current entry), right Play portals and Chat, bottom prompt bar
-with the grammar hint and result line, portal proximity prompt, toasts, error banner, boot overlay and
-the portal iframe overlay (`Open in new tab ↗` + `Close`), plus the Forge button, the right-side Game forge
-drawer (prompt → spec card → built card → My games), and the overlay's forge bar. The drawer traps Tab focus,
-labels every control, uses real buttons, and announces planning/building/errors through `aria-live`/`alert`
-regions.
+revision, player count, dev identity), left World history (newest first, author, plan provenance badge, local
+time, prompt or rollback description, `Restore` per non-current entry), right plan card (`Plan preview`:
+summary, notes under "How I read it", prop count `Props 8 → 8`, diff lines for added/removed/changed with
+kind and coordinates, warnings, provider/confidence badge, inline errors, confirmation state, clarification
+question + suggestion chips, `Thinking…` + `Cancel`), Play portals and Chat, bottom prompt bar (`Preview` +
+`Apply directly`) with the grammar hint and result line, portal proximity prompt, toasts, error banner, boot
+overlay and the portal iframe overlay (`Open in new tab ↗` + `Close`), plus the Forge button, the right-side
+Game forge drawer (prompt → spec card → built card → My games), and the overlay's forge bar. Plan card text
+uses rem-based sizes only, real buttons with labels, `aria-live` for status and `role="alert"` for errors and
+the confirm state. The drawer traps Tab focus, labels every control, uses real buttons, and announces
+planning/building/errors through `aria-live`/`alert` regions.
 
 History is only re-rendered when its content or current revision changes, so the 10 Hz interest stream
 does not thrash the DOM under the pointer.
@@ -121,7 +143,7 @@ pnpm --filter @creaton/hubweb dev      # Vite dev server on 127.0.0.1:3200 (stri
 pnpm --filter @creaton/hubweb build    # production bundle in hubweb/dist
 pnpm --filter @creaton/hubweb preview  # serve the production bundle on 127.0.0.1:3200
 pnpm --filter @creaton/hubweb check    # tsc --noEmit
-pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol parsers)
+pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol parsers + plan logic + forge)
 ```
 
 ## Debug hook
@@ -129,8 +151,11 @@ pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol par
 `window.__hubweb.snapshot()` returns the client's current view for scripts and manual debugging:
 `hostUrl`, `worldId`, `worldName`, `serverId`, `connection`, `reconnecting`, `error`, `banner`,
 `historyError`, `playerPubkey`, `playerName`, `revision`, `props`, `portals`, `players`, `history`,
-`local`, `nearbyPortalId`, `chat`, `promptResult`, `lastPrompt`, `lastPortal`, `overlay`, `forge`, `tick`.
-`forge` is the Forge drawer snapshot: `open`, `forgeUrl`, `health` (`unknown` | `checking` | `ok` | `down`),
+`local`, `nearbyPortalId`, `chat`, `promptResult`, `lastPrompt`, `lastPortal`, `plan`, `overlay`, `forge`,
+`tick`. `plan` is the plan-card snapshot: `phase` (`idle` | `thinking` | `ready` | `clarify` | `stale` |
+`notice` | `error`), `prompt`, `plan` (parsed `HubPlan` or null), `error`, `notice`, `confirming`, `busy`,
+`canAskAgain`, `pendingPlanId`, `ghosts` (`{ added, removed, changed }` counts from the scene's ghost group)
+and `lastApplied` (`{ planId, prompt, revision?, summary?, plan? }`). `forge` is the Forge drawer snapshot: `open`, `forgeUrl`, `health` (`unknown` | `checking` | `ok` | `down`),
 `step` (`prompt` | `spec` | `built`), `prompt`, `planning`, `building`, `planner`, `notes`, `spec`, `issues`,
 `packageId`, `playUrl`, `built`, `error`, `promptError`, `buildError`, `kept`, `recent`, `banner`,
 `planElapsedSeconds`, `planSlow`, `copyState`.
@@ -145,6 +170,17 @@ pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol par
 - `test/reconnect.test.ts` covers the backoff schedule and attempt cap, and that the heartbeat only
   declares loss after the window on a visible tab. Negative control: flipping the hidden-tab guard made
   the heartbeat test fail; restoring it passed all 11 tests.
+- `test/protocol.test.ts` also covers the plan parsers: `parsePlanDiff` (malformed rows dropped, missing
+  `fields` derived), `parsePlan` (ready/clarification/stale, derived `requiresConfirm`, malformed plans
+  rejected), `parsePlanPromptOutcome` (ready, pending, flat, failure), `parseApplyPlanOutcome`,
+  `parseCancelPlanOutcome`, `hub:plan` ready/failed events and revision plan provenance in interest history.
+- `test/plan.test.ts` covers the pure plan-card layer: diff line wording, prop count line, provider/confidence
+  badge, confirm copy (2 seeds, mixed seeds, 1 seed, 1 prop, low confidence), readable error mapping,
+  `planIsStale`/`planNeedsClear` fencing, `derivePlanPhase`, `planCardModel` and history provenance labels.
+  Negative controls (log: `~/.capy/artifacts/captain-capytain/logs/negative-control-crea-28.txt`): making
+  `planNeedsClear` always return `false` failed `planIsStale and planNeedsClear fence plans to their base
+  revision` (`41 pass, 1 fail`); making `parsePlan` accept a missing diff failed `parsePlan accepts ready and
+  clarification plans and rejects malformed ones` (`41 pass, 1 fail`); restoring each returned 42/42.
 - `test/forge.test.ts` covers the Forge panel's pure layer: spec cap validation mirroring
   `services/game-forge/src/spec.ts`, forge error normalisation (`{ok:false,error:<code>,message,issues?}` →
   `{ok:false,code,message,issues?}`), `ForgeClient` health/plan/build against fake fetch (including server
@@ -153,6 +189,22 @@ pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol par
   recent prompts (last 5) and sessionStorage round-trip. Negative control: changing the mirrored
   `arenaSize` cap from 48 to 100 made `validateForgeSpec enforces every spec cap` fail (`29 pass, 1 fail`);
   restoring 48 returned 30/30.
+- Plan-preview browser verification (Playwright Chromium, two clients Alice + Bob against the real
+  `@creaton/game-hub` host at `3ee27ff8e` and the built hubweb bundle; LLM path against a fake
+  OpenAI-compatible server on `HUB_PLANNER_MODE=llm`; transcript + screenshots in
+  `~/.capy/artifacts/captain-capytain/renders/CREA-28/`): 109 checks, 0 failed. Covered: `make the benches
+  blue` preview shows 2 changed diff lines, 2 changed ghosts and leaves revision 0 unchanged on Bob; Cancel
+  clears plan + ghosts with no revision; Apply bumps both clients to r1 with blue benches and a `Template plan`
+  history badge; `remove all the trees` shows the red confirm state `This removes 2 props, including 2
+  original seeds. Apply anyway?` and Back/Cancel never commit; `undo` and `remove` show readable inline
+  errors; `make it nicer` shows the question + 4 suggestion chips that re-run `planPrompt`; `Edit prompt`
+  restores the prompt; Bob's direct apply clears Alice's plan to `The world changed — ask again.` with
+  ghosts removed and `Ask again` re-plans at the new revision; `add three crates near the statue` renders 3
+  added ghosts. LLM host: `Thinking…` with Cancel, private `hub:plan` ready with `AI plan · 86 %` badge,
+  notes, added ghost, apply with `AI plan` history provenance; cancel while thinking never shows a plan;
+  HTTP 500 shows `The planner service returned an error (HTTP 500). Try again.`; a slow reply hits the 12 s
+  client timeout, cancels the host plan and shows `The planner took too long. Try again or rephrase.`; LLM
+  clarification shows the question and chips.
 - Browser verification (Playwright Chromium, `~/.capy/artifacts/captain-capytain/renders/CREA-27/`):
   - fake forge on 127.0.0.1:3140 + scratch mock hub: `F` opens the drawer, chip → `/plan` → populated spec
     card, arena edit + live validation (100 disables Build with an inline error), `/build` → built card,
@@ -178,9 +230,10 @@ pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol par
 
 ## Scope and non-goals
 
-Dev keys only (no NIP-07/passkeys), parser-only prompts (no LLM planner/preview/approval), primitives
-only (no GLB assets), Play games open in an in-page iframe overlay with an external-tab link, and no
-mobile layout polish. `src/protocol.ts` is DOM/Three-free so the shapes can be reused or unit-tested.
+Dev keys only (no NIP-07/passkeys), host-side plans only (the client never invents or edits plan ops; the LLM
+path depends on the host's configured provider), primitives only (no GLB assets), Play games open in an
+in-page iframe overlay with an external-tab link, and no mobile layout polish. `src/protocol.ts` and
+`src/plan.ts` are DOM/Three-free so the shapes and plan-card logic can be reused or unit-tested.
 
 ## File map
 
@@ -191,12 +244,14 @@ hubweb/
   src/
     main.ts           URL params, discovery/join, command correlation, movement loop, debug hook
     identity.ts       dev Nostr key (localStorage / ?nsec=) and NostrSigner
-    protocol.ts       hub slice v0 types and defensive parsers/outcome readers
+    protocol.ts       hub slice v0 types and defensive parsers/outcome readers (incl. plan shapes and hub:plan)
+    plan.ts           pure plan-card model, diff lines, confirm/error copy, stale/revision fences
     forge.ts          pure ForgeClient, error normaliser, spec cap mirror, My games/session storage helpers
     forgePanel.ts     Forge drawer DOM: prompt, editable spec card, built card, My games
-    scene.ts          Three.js renderer, props, portals, avatars, camera
-    hud.ts            DOM HUD, history, chat, prompt bar, portal overlay, Forge button/drawer host
-    styles.css        HUD, overlay and Forge drawer styles
+    scene.ts          Three.js renderer, props, portals, avatars, plan ghosts, camera
+    hud.ts            DOM HUD, history, plan card, chat, prompt bar, portal overlay, Forge button/drawer host
+    styles.css        HUD, plan card, overlay and Forge drawer styles
   test/protocol.test.ts
+  test/plan.test.ts
   test/forge.test.ts
 ```
