@@ -470,7 +470,7 @@ Negative controls run on 2027-01-02 (full log:
 | pre-ack `await this.flush()` removed from `commitRevisionDurable` in `src/runtime.ts` (D3 control) | 2 failures (`an acknowledged edit, prompt and rollback are already on disk …` — disk revision 0 vs expected 1; `a failed flush keeps the world dirty …`), 42 pass; restored → 44 pass |
 
 Planner negative controls run on 2027-01-02 (full log:
-`~/.capy/artifacts/captain-capytain/logs/negative-control-crea-23.txt`):
+`~/.capy/artifacts/captain-capytain/logs/negative-control-crea-26.txt`):
 
 | Mutation | Result |
 | --- | --- |
