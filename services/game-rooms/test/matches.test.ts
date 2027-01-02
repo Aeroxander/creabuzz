@@ -347,8 +347,10 @@ test("a disposed room is recreated on the next match request, freeing capacity",
 
 test("Matchmaker spreads lobbies across hosts that serve the package", async () => {
   const calls: string[] = [];
+  let now = 30_000;
   const matchmaker = new Matchmaker({
     hostAllowlist: ["*"],
+    now: () => now,
     fetchImpl: (async (url: string) => {
       calls.push(url);
       return Response.json({
