@@ -7,7 +7,7 @@
  * message. It has no DOM or Three.js dependency so it can be unit-tested.
  */
 
-export const PROP_KINDS = [
+const PROP_KINDS = [
   "cube",
   "sphere",
   "cylinder",
@@ -27,7 +27,7 @@ export interface HubBounds {
   maxZ: number;
 }
 
-export interface HubSpawn {
+interface HubSpawn {
   x: number;
   z: number;
   yaw: number;
@@ -43,7 +43,7 @@ export interface HubProp {
   color: string;
 }
 
-export interface HubPortalTarget {
+interface HubPortalTarget {
   kind: string;
   gameName: string;
   url: string;
@@ -73,7 +73,7 @@ export interface HubPlayerView {
   yaw: number;
 }
 
-export interface HubSelfView {
+interface HubSelfView {
   pubkey: string;
   name: string;
   x: number;
@@ -112,7 +112,7 @@ export interface HubChatMessage {
   at: number;
 }
 
-export interface HubRevisionEvent {
+interface HubRevisionEvent {
   revision: number;
   authorPubkey: string;
   authorName: string;
@@ -153,9 +153,9 @@ export const DEFAULT_BOUNDS: HubBounds = {
   minZ: -24,
   maxZ: 24,
 };
-export const DEFAULT_SPAWN: HubSpawn = { x: 0, z: 0, yaw: 0 };
+const DEFAULT_SPAWN: HubSpawn = { x: 0, z: 0, yaw: 0 };
 export const DEFAULT_PROP_COLOR = "#a8b3c7";
-export const SUPPORTED_PROMPT_FORMS =
+const SUPPORTED_PROMPT_FORMS =
   "place <kind> at <x> <z> · move <id> to <x> <z> · remove <id> · rollback to <revision> · undo";
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -183,7 +183,7 @@ export function normalizeYaw(yaw: number): number {
   return wrapped === -180 ? 180 : wrapped;
 }
 
-export function parseBounds(raw: unknown): HubBounds {
+function parseBounds(raw: unknown): HubBounds {
   if (!isRecord(raw)) return { ...DEFAULT_BOUNDS };
   const minX = finiteNumber(raw.minX);
   const maxX = finiteNumber(raw.maxX);
@@ -202,7 +202,7 @@ export function parseBounds(raw: unknown): HubBounds {
   return { minX, maxX, minZ, maxZ };
 }
 
-export function parseSpawn(raw: unknown): HubSpawn {
+function parseSpawn(raw: unknown): HubSpawn {
   if (!isRecord(raw)) return { ...DEFAULT_SPAWN };
   const x = finiteNumber(raw.x) ?? 0;
   const z = finiteNumber(raw.z) ?? 0;
@@ -230,7 +230,7 @@ export function parseProp(raw: unknown): HubProp | null {
   return { id, kind, x, z, yaw, scale, color };
 }
 
-export function parsePortalTarget(raw: unknown): HubPortalTarget | null {
+function parsePortalTarget(raw: unknown): HubPortalTarget | null {
   if (!isRecord(raw)) return null;
   const gameName = nonEmptyString(raw.gameName);
   const url = nonEmptyString(raw.url);
@@ -239,7 +239,7 @@ export function parsePortalTarget(raw: unknown): HubPortalTarget | null {
   return { kind, gameName, url };
 }
 
-export function parsePortalSummary(raw: unknown): HubPortalSummary | null {
+function parsePortalSummary(raw: unknown): HubPortalSummary | null {
   if (!isRecord(raw)) return null;
   const id = nonEmptyString(raw.id);
   const label = nonEmptyString(raw.label);
@@ -248,7 +248,7 @@ export function parsePortalSummary(raw: unknown): HubPortalSummary | null {
   return { id, label, target };
 }
 
-export function parsePortal(raw: unknown): HubPortal | null {
+function parsePortal(raw: unknown): HubPortal | null {
   if (!isRecord(raw)) return null;
   const summary = parsePortalSummary(raw);
   if (summary === null) return null;
@@ -259,7 +259,7 @@ export function parsePortal(raw: unknown): HubPortal | null {
   return { ...summary, x, z, yaw };
 }
 
-export function parseHistoryEntry(raw: unknown): HubHistoryEntry | null {
+function parseHistoryEntry(raw: unknown): HubHistoryEntry | null {
   if (!isRecord(raw)) return null;
   const revision = finiteNumber(raw.revision);
   if (revision === null) return null;
@@ -282,7 +282,7 @@ export function parseHistoryEntry(raw: unknown): HubHistoryEntry | null {
   return entry;
 }
 
-export function parsePlayerView(raw: unknown): HubPlayerView | null {
+function parsePlayerView(raw: unknown): HubPlayerView | null {
   if (!isRecord(raw)) return null;
   const pubkey = nonEmptyString(raw.pubkey);
   if (pubkey === null) return null;
@@ -296,7 +296,7 @@ export function parsePlayerView(raw: unknown): HubPlayerView | null {
   };
 }
 
-export function parseSelfView(raw: unknown): HubSelfView | null {
+function parseSelfView(raw: unknown): HubSelfView | null {
   const player = parsePlayerView(raw);
   return player;
 }

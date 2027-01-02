@@ -38,6 +38,11 @@
         "tests/**/*.ts"
       ]
     },
+    // The Three.js creation-hub client: Vite's index.html is its page entry and tests are entries too.
+    "hubweb": {
+      "entry": ["test/**/*.test.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
     // Core publishes every file (`exports: "./*"`). Unused files are still reported. Unused exports are not, for now:
     // some of them were used only by the removed desktop client (web and the app use the rest). List them with
     // "includeEntryExports": true.

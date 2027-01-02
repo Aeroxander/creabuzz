@@ -8,7 +8,7 @@
  * the schedule and timeout rules are unit-testable.
  */
 
-export const RECONNECT_DELAYS_MS = [500, 1000, 2000, 3000, 5000] as const;
+const RECONNECT_DELAYS_MS = [500, 1000, 2000, 3000, 5000] as const;
 export const MAX_RECONNECT_ATTEMPTS = 24;
 export const HEARTBEAT_TIMEOUT_MS = 6000;
 
