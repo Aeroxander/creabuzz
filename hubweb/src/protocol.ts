@@ -190,6 +190,64 @@ export interface HubChatMessage {
   at: number;
 }
 
+/** Emotes accepted by the `emote` command (must match `@creaton/game-hub`). */
+export const HUB_EMOTES = ["wave", "dance", "cheer", "sit", "point"] as const;
+export type HubEmote = (typeof HUB_EMOTES)[number];
+const HUB_EMOTE_SET: ReadonlySet<string> = new Set(HUB_EMOTES);
+
+/** Reactions accepted by the `react` command; the heart string includes U+FE0F. */
+export const HUB_REACTIONS = ["👍", "🔥", "❤️", "😂", "👋"] as const;
+export type HubReaction = (typeof HUB_REACTIONS)[number];
+const HUB_REACTION_SET: ReadonlySet<string> = new Set(HUB_REACTIONS);
+
+export function isHubEmote(value: unknown): value is HubEmote {
+  return typeof value === "string" && HUB_EMOTE_SET.has(value);
+}
+
+export function isHubReaction(value: unknown): value is HubReaction {
+  return typeof value === "string" && HUB_REACTION_SET.has(value);
+}
+
+interface HubEmoteEventData {
+  pubkey: string;
+  name: string;
+  emote: HubEmote;
+  seq: number;
+  at: number;
+  expiresAt: number;
+}
+
+interface HubReactEventData {
+  pubkey: string;
+  name: string;
+  emoji: HubReaction;
+  seq: number;
+  at: number;
+  expiresAt: number;
+}
+
+export type HubPresenceEventData =
+  | {
+      action: "joined";
+      pubkey: string;
+      name: string;
+      at: number;
+      welcome?: true;
+      viaInvite?: string;
+      inviterPubkey?: string;
+    }
+  | { action: "left"; pubkey: string; name: string; at: number };
+
+/** Public view of a freshly created invite returned by `createInvite`. */
+interface HubInviteView {
+  token: string;
+  issuedAt: number;
+  expiresAt: number;
+  worldId: string;
+  shardId: string;
+  inviter: string;
+}
+
 interface HubRevisionEvent {
   revision: number;
   authorPubkey: string;
@@ -214,6 +272,9 @@ type HubPlanEvent =
 export type HubEvent =
   | { type: "hub:chat"; chat: HubChatMessage }
   | { type: "hub:revision"; revision: HubRevisionEvent }
+  | { type: "hub:emote"; emote: HubEmoteEventData }
+  | { type: "hub:react"; react: HubReactEventData }
+  | { type: "hub:presence"; presence: HubPresenceEventData }
   | HubPlanEvent
   | { type: "unknown"; typeName: string };
 
@@ -497,6 +558,64 @@ export function parseWorldEvent(raw: unknown): HubEvent | null {
       };
     }
     return null;
+  }
+  if (typeName === "hub:emote") {
+    const pubkey = nonEmptyString(fields.pubkey);
+    if (pubkey === null || !isHubEmote(fields.emote)) return null;
+    const at = finiteNumber(fields.at) ?? Math.floor(Date.now() / 1000);
+    return {
+      type: "hub:emote",
+      emote: {
+        pubkey,
+        name: nonEmptyString(fields.name) ?? `Traveler ${pubkey.slice(0, 4)}`,
+        emote: fields.emote,
+        seq: finiteNumber(fields.seq) ?? 0,
+        at,
+        expiresAt: finiteNumber(fields.expiresAt) ?? at + 2,
+      },
+    };
+  }
+  if (typeName === "hub:react") {
+    const pubkey = nonEmptyString(fields.pubkey);
+    if (pubkey === null || !isHubReaction(fields.emoji)) return null;
+    const at = finiteNumber(fields.at) ?? Math.floor(Date.now() / 1000);
+    return {
+      type: "hub:react",
+      react: {
+        pubkey,
+        name: nonEmptyString(fields.name) ?? `Traveler ${pubkey.slice(0, 4)}`,
+        emoji: fields.emoji,
+        seq: finiteNumber(fields.seq) ?? 0,
+        at,
+        expiresAt: finiteNumber(fields.expiresAt) ?? at + 2,
+      },
+    };
+  }
+  if (typeName === "hub:presence") {
+    if (fields.action !== "joined" && fields.action !== "left") return null;
+    const pubkey = nonEmptyString(fields.pubkey);
+    if (pubkey === null) return null;
+    const name =
+      nonEmptyString(fields.name) ?? `Traveler ${pubkey.slice(0, 4)}`;
+    const at = finiteNumber(fields.at) ?? Math.floor(Date.now() / 1000);
+    if (fields.action === "left") {
+      return {
+        type: "hub:presence",
+        presence: { action: "left", pubkey, name, at },
+      };
+    }
+    const presence: HubPresenceEventData = {
+      action: "joined",
+      pubkey,
+      name,
+      at,
+    };
+    if (fields.welcome === true) presence.welcome = true;
+    const viaInvite = nonEmptyString(fields.viaInvite);
+    if (viaInvite !== null) presence.viaInvite = viaInvite;
+    const inviterPubkey = nonEmptyString(fields.inviterPubkey);
+    if (inviterPubkey !== null) presence.inviterPubkey = inviterPubkey;
+    return { type: "hub:presence", presence };
   }
   return { type: "unknown", typeName };
 }
@@ -935,6 +1054,53 @@ export function portalOutcome(result: HubCommandResult): PortalOutcome {
     };
   }
   return { ok: true, portal };
+}
+
+function parseInviteView(raw: unknown): HubInviteView | null {
+  if (!isRecord(raw)) return null;
+  const token = nonEmptyString(raw.token);
+  if (token === null) return null;
+  return {
+    token,
+    issuedAt: finiteNumber(raw.issuedAt) ?? 0,
+    expiresAt: finiteNumber(raw.expiresAt) ?? 0,
+    worldId: typeof raw.worldId === "string" ? raw.worldId : "",
+    shardId: typeof raw.shardId === "string" ? raw.shardId : "",
+    inviter: typeof raw.inviter === "string" ? raw.inviter : "",
+  };
+}
+
+export interface InviteOutcome {
+  ok: boolean;
+  invite?: HubInviteView;
+  reason?: string;
+  message?: string;
+}
+
+/** Read a `createInvite` result: the host invite view or a readable failure code. */
+export function inviteOutcome(result: HubCommandResult): InviteOutcome {
+  const nested = nestedPayload(result);
+  if (!result.ok) {
+    return { ok: false, ...failureFromResult(result, "invite_failed") };
+  }
+  if (nested && nested.ok === false) {
+    return { ok: false, ...readFailure(nested, "invite_failed") };
+  }
+  const flat = flatRecord(result);
+  const rawInvite = isRecord(nested?.invite)
+    ? nested.invite
+    : isRecord(flat?.invite)
+      ? flat.invite
+      : null;
+  const invite = parseInviteView(rawInvite);
+  if (invite === null) {
+    return {
+      ok: false,
+      reason: "invalid_invite_response",
+      message: "The host did not return an invite.",
+    };
+  }
+  return { ok: true, invite };
 }
 
 export type PlanPromptOutcome =

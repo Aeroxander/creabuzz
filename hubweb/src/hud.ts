@@ -7,15 +7,20 @@ import {
   type PlanUiState,
 } from "./plan";
 import {
+  HUB_EMOTES,
+  HUB_REACTIONS,
   describeRevision,
   formatRevisionTime,
   shortPubkey,
   type HubChatMessage,
+  type HubEmote,
   type HubHistoryEntry,
   type HubPlan,
   type HubPortal,
   type HubPortalSummary,
+  type HubReaction,
 } from "./protocol";
+import { emoteLabel, reactionLabel } from "./social";
 
 export type ConnectionState =
   | "connecting"
@@ -40,6 +45,10 @@ export interface HudCallbacks {
   onCloseOverlay(): void;
   onRetry(): void;
   onReconnect(): void;
+  onJoinWithoutInvite(): void;
+  onCreateInvite(): void;
+  onEmote(emote: HubEmote): void;
+  onReact(emoji: HubReaction): void;
   onOpenForge(): void;
   onForgeKeep(): void;
   onForgeEdit(): void;
@@ -110,9 +119,23 @@ const TEMPLATE = `
           <h2>Play portals</h2>
           <p>Step through to a Play game.</p>
         </div>
-        <button type="button" class="forge-open-btn" data-el="forgeButton" aria-label="Open the game forge" title="Open the game forge (F)">Forge <kbd>F</kbd></button>
+        <div class="panel-actions">
+          <button type="button" class="invite-open-btn" data-el="inviteButton" aria-label="Create an invite link" title="Invite a friend with a link">Invite</button>
+          <button type="button" class="forge-open-btn" data-el="forgeButton" aria-label="Open the game forge" title="Open the game forge (F)">Forge <kbd>F</kbd></button>
+        </div>
       </div>
       <div class="portal-list" data-el="portals"></div>
+      <div class="invite-card" data-el="inviteCard" hidden>
+        <div class="invite-head">
+          <span class="invite-title">Invite a friend</span>
+          <button type="button" class="invite-close" data-el="inviteClose" aria-label="Close invite link">×</button>
+        </div>
+        <div class="invite-status" data-el="inviteStatus" role="status"></div>
+        <div class="invite-link-row" data-el="inviteLinkRow" hidden>
+          <input data-el="inviteLink" type="text" readonly aria-label="Invite link" />
+          <button type="button" class="invite-copy" data-el="inviteCopy">Copy</button>
+        </div>
+      </div>
     </section>
     <section class="panel chat-panel" aria-label="Chat">
       <div class="panel-head">
@@ -141,6 +164,12 @@ const TEMPLATE = `
       <span class="prompt-result" data-el="promptResult"></span>
     </div>
   </form>
+
+  <div class="social-bar" data-el="socialBar" role="toolbar" aria-label="Emotes and reactions">
+    <div class="social-group" data-el="emoteButtons" role="group" aria-label="Emotes"></div>
+    <span class="social-sep" aria-hidden="true"></span>
+    <div class="social-group" data-el="reactButtons" role="group" aria-label="Reactions"></div>
+  </div>
 
   <div class="portal-prompt" data-el="portalPrompt" hidden></div>
   <div class="toast-stack" data-el="toasts" aria-live="polite"></div>
@@ -218,10 +247,11 @@ export class Hud {
   private historyBusy = false;
   private historySignature = "";
   private historyErrorText: string | null = null;
-  private bannerAction: "retry" | "reconnect" | null = null;
+  private bannerAction: "retry" | "reconnect" | "no-invite" | null = null;
   private bannerMessage: string | null = null;
   private promptBusy = false;
   private previewBusy = false;
+  private readonly activity: Array<{ text: string; at: number }> = [];
 
   private readonly worldName: HTMLElement;
   private readonly connectionChip: HTMLElement;
@@ -266,6 +296,12 @@ export class Hud {
   private readonly overlayForgeAgain: HTMLButtonElement;
   private readonly forgeButton: HTMLButtonElement;
   private readonly forgeDrawer: HTMLElement;
+  private readonly inviteButton: HTMLButtonElement;
+  private readonly inviteCard: HTMLElement;
+  private readonly inviteStatus: HTMLElement;
+  private readonly inviteLink: HTMLInputElement;
+  private readonly inviteLinkRow: HTMLElement;
+  private readonly inviteCopy: HTMLButtonElement;
 
   constructor(root: HTMLElement, callbacks: HudCallbacks) {
     this.root = root;
@@ -319,6 +355,12 @@ export class Hud {
     this.overlayForgeAgain = find<HTMLButtonElement>("overlayForgeAgain");
     this.forgeButton = find<HTMLButtonElement>("forgeButton");
     this.forgeDrawer = find("forgeDrawer");
+    this.inviteButton = find<HTMLButtonElement>("inviteButton");
+    this.inviteCard = find("inviteCard");
+    this.inviteStatus = find("inviteStatus");
+    this.inviteLink = find<HTMLInputElement>("inviteLink");
+    this.inviteLinkRow = find("inviteLinkRow");
+    this.inviteCopy = find<HTMLButtonElement>("inviteCopy");
 
     this.promptForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -334,6 +376,8 @@ export class Hud {
     this.bannerActionEl.addEventListener("click", () => {
       if (this.bannerAction === "retry") this.callbacks.onRetry();
       if (this.bannerAction === "reconnect") this.callbacks.onReconnect();
+      if (this.bannerAction === "no-invite")
+        this.callbacks.onJoinWithoutInvite();
     });
     find("overlayClose").addEventListener("click", () =>
       this.callbacks.onCloseOverlay(),
@@ -341,6 +385,16 @@ export class Hud {
     this.forgeButton.addEventListener("click", () =>
       this.callbacks.onOpenForge(),
     );
+    this.inviteButton.addEventListener("click", () =>
+      this.callbacks.onCreateInvite(),
+    );
+    this.inviteCopy.addEventListener("click", () => {
+      void this.copyInviteLink();
+    });
+    find("inviteClose").addEventListener("click", () => {
+      this.inviteCard.hidden = true;
+    });
+    this.buildSocialBar(find("emoteButtons"), find("reactButtons"));
     this.overlayForgeKeep.addEventListener("click", () =>
       this.callbacks.onForgeKeep(),
     );
@@ -604,6 +658,145 @@ export class Hud {
     this.chatMessages.length = 0;
     this.seenChat.clear();
     this.chatList.replaceChildren();
+  }
+
+  /** Add a join/leave line to the chat/activity feed. */
+  appendPresence(text: string, at?: number): void {
+    const entryAt = at ?? Math.floor(Date.now() / 1000);
+    this.activity.push({ text, at: entryAt });
+    if (this.activity.length > 80) this.activity.shift();
+    const row = document.createElement("div");
+    row.className = "chat-presence";
+    const label = document.createElement("span");
+    label.textContent = text;
+    const time = document.createElement("time");
+    time.className = "chat-time";
+    const formatted = formatRevisionTime(entryAt);
+    if (formatted) time.textContent = formatted;
+    row.append(label, time);
+    this.chatList.append(row);
+    while (this.chatList.childElementCount > 80)
+      this.chatList.firstElementChild?.remove();
+    this.chatList.scrollTop = this.chatList.scrollHeight;
+  }
+
+  getActivitySnapshot(): Array<{ text: string; at: number }> {
+    return this.activity.map((entry) => ({ ...entry }));
+  }
+
+  private buildSocialBar(emotes: HTMLElement, reacts: HTMLElement): void {
+    for (const emote of HUB_EMOTES) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "social-btn emote-btn";
+      button.dataset.emote = emote;
+      button.textContent = emoteLabel(emote);
+      button.setAttribute("aria-label", `Emote: ${emoteLabel(emote)}`);
+      button.addEventListener("click", () => {
+        this.callbacks.onEmote(emote);
+        button.blur();
+      });
+      emotes.append(button);
+    }
+    for (const emoji of HUB_REACTIONS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "social-btn react-btn";
+      button.dataset.emoji = emoji;
+      button.textContent = emoji;
+      button.setAttribute("aria-label", reactionLabel(emoji));
+      button.title = reactionLabel(emoji);
+      button.addEventListener("click", () => {
+        this.callbacks.onReact(emoji);
+        button.blur();
+      });
+      reacts.append(button);
+    }
+  }
+
+  setInviteBusy(busy: boolean): void {
+    this.inviteButton.disabled = busy;
+    this.inviteButton.textContent = busy ? "Inviting…" : "Invite";
+  }
+
+  async showInviteLink(link: string): Promise<boolean> {
+    this.inviteCard.hidden = false;
+    this.inviteLinkRow.hidden = false;
+    this.inviteLink.value = link;
+    this.inviteStatus.dataset.kind = "pending";
+    this.inviteStatus.textContent = "Creating invite link…";
+    let copied = false;
+    try {
+      if (typeof navigator.clipboard?.writeText === "function") {
+        await navigator.clipboard.writeText(link);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        this.inviteLink.focus();
+        this.inviteLink.select();
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      }
+    }
+    this.inviteStatus.dataset.kind = copied ? "ok" : "warn";
+    this.inviteStatus.textContent = copied
+      ? "Invite link copied — share it with a friend."
+      : "Copy failed — select and copy this link.";
+    return copied;
+  }
+
+  async copyInviteLink(): Promise<boolean> {
+    const link = this.inviteLink.value;
+    if (link.length === 0) return false;
+    let copied = false;
+    try {
+      if (typeof navigator.clipboard?.writeText === "function") {
+        await navigator.clipboard.writeText(link);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        this.inviteLink.focus();
+        this.inviteLink.select();
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      }
+    }
+    this.inviteStatus.dataset.kind = copied ? "ok" : "warn";
+    this.inviteStatus.textContent = copied
+      ? "Invite link copied — share it with a friend."
+      : "Copy failed — select and copy this link.";
+    return copied;
+  }
+
+  setInviteError(text: string): void {
+    this.inviteCard.hidden = false;
+    if (this.inviteLink.value.length === 0) this.inviteLinkRow.hidden = true;
+    this.inviteStatus.dataset.kind = "error";
+    this.inviteStatus.textContent = text;
+  }
+
+  getInviteSnapshot(): {
+    visible: boolean;
+    link: string;
+    status: string;
+    statusKind: string;
+  } {
+    return {
+      visible: !this.inviteCard.hidden,
+      link: this.inviteLink.value,
+      status: this.inviteStatus.textContent ?? "",
+      statusKind: this.inviteStatus.dataset.kind ?? "",
+    };
   }
 
   setPromptResult(kind: PromptResultSnapshot["kind"], text: string): void {
@@ -1147,7 +1340,7 @@ export class Hud {
 
   setBanner(
     text: string | null,
-    action?: { label: string; kind: "retry" | "reconnect" },
+    action?: { label: string; kind: "retry" | "reconnect" | "no-invite" },
   ): void {
     this.bannerMessage = text;
     if (text === null) {

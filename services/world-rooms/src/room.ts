@@ -1,6 +1,9 @@
 import { type Client, Room } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
-import type { HostedWorldDescriptor, HostedWorldRuntime } from "@creaton/game-world-sdk";
+import type {
+  HostedWorldDescriptor,
+  HostedWorldRuntime,
+} from "@creaton/game-world-sdk";
 
 /** Minimal synced room metadata. Entities are never put in schema; interest messages carry them. */
 export const WorldRoomState = schema(
@@ -27,9 +30,10 @@ export type WorldRoomClass = new () => Room<{ state: WorldRoomState }>;
  * entities are sent through `world:interest`. Clients must include a signed
  * player session proof (`auth` in join options) for the claimed player key.
  */
-export function createWorldRoomClass<W extends HostedWorldDescriptor, R extends HostedWorldRuntime<W>>(
-  runtime: R,
-): WorldRoomClass {
+export function createWorldRoomClass<
+  W extends HostedWorldDescriptor,
+  R extends HostedWorldRuntime<W>,
+>(runtime: R): WorldRoomClass {
   return class ConfiguredWorldRoom extends Room<{ state: WorldRoomState }> {
     override state = new WorldRoomState();
 
@@ -45,25 +49,36 @@ export function createWorldRoomClass<W extends HostedWorldDescriptor, R extends 
       this.state.worldTimeSeconds = runtime.clock.elapsedSeconds;
       this.state.playerCount = runtime.playerCount;
 
-      this.onMessage("world:command", async (client: Client, payload: unknown) => {
-        let bytes: number;
-        try {
-          bytes = Buffer.byteLength(JSON.stringify(payload) ?? "", "utf8");
-        } catch {
-          client.send("world:command-result", { ok: false, error: "Command is not JSON.", code: "bad_command" });
-          return;
-        }
-        if (bytes > MAX_COMMAND_BYTES) {
-          client.send("world:command-result", { ok: false, error: "Command is too large.", code: "command_too_large" });
-          return;
-        }
-        const result = await runtime.handleCommand(client.sessionId, payload);
-        try {
-          client.send("world:command-result", result);
-        } catch {
-          // The client left while its command was running; state is already persisted by the runtime.
-        }
-      });
+      this.onMessage(
+        "world:command",
+        async (client: Client, payload: unknown) => {
+          let bytes: number;
+          try {
+            bytes = Buffer.byteLength(JSON.stringify(payload) ?? "", "utf8");
+          } catch {
+            client.send("world:command-result", {
+              ok: false,
+              error: "Command is not JSON.",
+              code: "bad_command",
+            });
+            return;
+          }
+          if (bytes > MAX_COMMAND_BYTES) {
+            client.send("world:command-result", {
+              ok: false,
+              error: "Command is too large.",
+              code: "command_too_large",
+            });
+            return;
+          }
+          const result = await runtime.handleCommand(client.sessionId, payload);
+          try {
+            client.send("world:command-result", result);
+          } catch {
+            // The client left while its command was running; state is already persisted by the runtime.
+          }
+        },
+      );
 
       // Fixed simulation step: the world clock advances by exactly one tick per
       // callback, never by the event loop's measured delta. Wall jitter and
@@ -81,12 +96,32 @@ export function createWorldRoomClass<W extends HostedWorldDescriptor, R extends 
 
     override async onJoin(
       client: Client,
-      options: { playerPubkey?: unknown; name?: unknown; auth?: unknown } | undefined,
+      options:
+        | {
+            playerPubkey?: unknown;
+            name?: unknown;
+            auth?: unknown;
+            invite?: unknown;
+          }
+        | undefined,
     ): Promise<void> {
-      const optionsRecord = options !== null && typeof options === "object" ? options : {};
-      const pubkey = typeof optionsRecord.playerPubkey === "string" ? optionsRecord.playerPubkey : "";
-      const name = typeof optionsRecord.name === "string" ? optionsRecord.name : "";
+      const optionsRecord =
+        options !== null && typeof options === "object" ? options : {};
+      const pubkey =
+        typeof optionsRecord.playerPubkey === "string"
+          ? optionsRecord.playerPubkey
+          : "";
+      const name =
+        typeof optionsRecord.name === "string" ? optionsRecord.name : "";
       const auth = optionsRecord.auth;
+      const joinOptions: {
+        pubkey: string;
+        name: string;
+        auth: unknown;
+        invite?: unknown;
+      } = { pubkey, name, auth };
+      if (optionsRecord.invite !== undefined)
+        joinOptions.invite = optionsRecord.invite;
       const result = await runtime.joinSession(
         client.sessionId,
         {
@@ -99,7 +134,7 @@ export function createWorldRoomClass<W extends HostedWorldDescriptor, R extends 
             client.leave(code, reason);
           },
         },
-        { pubkey, name, auth },
+        joinOptions,
       );
       if (!result.ok) throw new Error(result.reason);
       this.state.playerCount = runtime.playerCount;

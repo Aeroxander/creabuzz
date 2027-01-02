@@ -41,8 +41,10 @@ import {
   portalOutcome,
   promptOutcome,
   rollbackOutcome,
+  inviteOutcome,
   type HubChatMessage,
   type HubCommandResult,
+  type HubEmote,
   type HubEvent,
   type HubHistoryEntry,
   type HubInterest,
@@ -52,9 +54,20 @@ import {
   type HubPortal,
   type HubPortalSummary,
   type HubProp,
+  type HubReaction,
   type HubWorldInfo,
 } from "./protocol";
 import { HubScene } from "./scene";
+import {
+  buildInviteLink,
+  createClickThrottle,
+  describeInviteError,
+  describeInviteJoinError,
+  describePresence,
+  describeSocialError,
+  eventDurationMs,
+  matchInviteJoinError,
+} from "./social";
 import "./styles.css";
 
 /**
@@ -156,6 +169,7 @@ function normalizeHost(raw: string | null): string {
 const hostUrl = normalizeHost(params.get("host"));
 const requestedWorldId = params.get("world")?.trim() || null;
 const forgeUrl = normalizeForgeBaseUrl(params.get("forge"));
+let joinInvite: string | null = params.get("invite")?.trim() || null;
 
 const canvas = document.getElementById("scene");
 const hudRoot = document.getElementById("hud");
@@ -198,6 +212,9 @@ const state = {
   planBusy: null as "apply" | "cancel" | null,
   lastPlanPrompt: "",
   lastPlanApplied: null as LastPlanApplied | null,
+  inviteError: null as string | null,
+  lastInviteLink: null as string | null,
+  lastSocialError: null as string | null,
 };
 
 let connection: WorldConnection | null = null;
@@ -215,6 +232,9 @@ let ownChatPending: { text: string; timer: number } | null = null;
 let lastOwnEchoText = "";
 let lastOwnEchoAt = 0;
 let lastPlanPromptSentAt = 0;
+let inviteBusy = false;
+const emoteThrottle = createClickThrottle(600);
+const reactThrottle = createClickThrottle(600);
 const pending = new Map<string, PendingCommand>();
 
 function isHubWorld(world: HubWorld): boolean {
@@ -323,6 +343,18 @@ const hud = new Hud(hudRoot, {
       return;
     }
     void openConnection(state.reconnecting ? "auto" : "manual");
+  },
+  onJoinWithoutInvite: () => {
+    joinWithoutInvite();
+  },
+  onCreateInvite: () => {
+    void handleCreateInvite();
+  },
+  onEmote: (emote) => {
+    void handleEmote(emote);
+  },
+  onReact: (emoji) => {
+    void handleReact(emoji);
   },
 });
 
@@ -790,6 +822,23 @@ function handleEvent(raw: unknown): void {
     hud.appendChat(event.chat, own);
     return;
   }
+  if (event.type === "hub:emote") {
+    scene.applyEmote(
+      event.emote.pubkey,
+      event.emote.emote,
+      eventDurationMs(event.emote.at, event.emote.expiresAt, 2000),
+    );
+    return;
+  }
+  if (event.type === "hub:react") {
+    scene.spawnReaction(event.react.pubkey, event.react.emoji);
+    return;
+  }
+  if (event.type === "hub:presence") {
+    const text = describePresence(event.presence, state.identity?.pubkey ?? "");
+    hud.appendPresence(text, event.presence.at);
+    return;
+  }
   if (event.type === "hub:plan") {
     handlePlanEvent(event);
     return;
@@ -1001,6 +1050,7 @@ async function openConnection(
     state.lastPortal = null;
     state.lastPlanPrompt = "";
     state.lastPlanApplied = null;
+    state.inviteError = null;
     clearPlanState();
     nearbyPortalId = null;
     state.nearbyPortalId = null;
@@ -1076,6 +1126,7 @@ async function openConnection(
       roomType: world.roomType,
       playerPubkey: identity.pubkey,
       playerName: identity.name,
+      ...(joinInvite !== null ? { invite: joinInvite } : {}),
       signer: identity.signer,
       createRoom,
     });
@@ -1098,6 +1149,7 @@ async function openConnection(
       "The host did not answer the join request.",
     );
     if (generation !== connectGeneration || connection !== next) return;
+    joinInvite = null;
     currentRawRoom = pendingRawRoom;
     pendingRawRoom = null;
     state.connection = "connected";
@@ -1115,6 +1167,21 @@ async function openConnection(
     const message =
       error instanceof Error ? error.message : "Could not reach the host.";
     cleanupConnection();
+    const inviteFailure =
+      joinInvite !== null ? matchInviteJoinError(error) : null;
+    if (inviteFailure !== null) {
+      state.reconnecting = false;
+      state.connection = "error";
+      state.error = message;
+      state.inviteError = inviteFailure;
+      hud.setConnection("error");
+      hud.setBanner(describeInviteJoinError(inviteFailure), {
+        label: "Join without the invite",
+        kind: "no-invite",
+      });
+      hud.hideBoot();
+      return;
+    }
     if (mode === "auto" && state.reconnecting) {
       state.connection = "connecting";
       state.error = message;
@@ -1136,6 +1203,113 @@ async function openConnection(
       hud.hideBoot();
     }
   }
+}
+
+function clearInviteParamFromUrl(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("invite")) return;
+  url.searchParams.delete("invite");
+  window.history.replaceState(
+    null,
+    "",
+    `${url.pathname}${url.search}${url.hash}`,
+  );
+}
+
+function joinWithoutInvite(): void {
+  joinInvite = null;
+  state.inviteError = null;
+  clearInviteParamFromUrl();
+  if (!state.identity) {
+    window.location.reload();
+    return;
+  }
+  void openConnection("manual");
+}
+
+async function handleCreateInvite(): Promise<void> {
+  if (inviteBusy) return;
+  if (state.connection !== "connected") {
+    const message = describeInviteError("not_joined");
+    state.inviteError = "not_joined";
+    hud.setInviteError(message);
+    hud.toast(message, "warn");
+    return;
+  }
+  inviteBusy = true;
+  state.inviteError = null;
+  hud.setInviteBusy(true);
+  let result: HubCommandResult;
+  try {
+    result = await sendCommand("createInvite", {});
+  } finally {
+    inviteBusy = false;
+    hud.setInviteBusy(false);
+  }
+  const outcome = inviteOutcome(result);
+  if (!outcome.ok || !outcome.invite) {
+    const reason = outcome.reason ?? result.code ?? result.reason;
+    const message = describeInviteError(
+      reason,
+      outcome.message ?? result.error,
+    );
+    state.inviteError = reason ?? "invite_failed";
+    hud.setInviteError(message);
+    hud.toast(message, "warn");
+    return;
+  }
+  const worldId =
+    outcome.invite.worldId.length > 0 ? outcome.invite.worldId : state.worldId;
+  const link = buildInviteLink(`${window.location.origin}/`, {
+    hostUrl,
+    worldId,
+    token: outcome.invite.token,
+  });
+  state.lastInviteLink = link;
+  state.inviteError = null;
+  await hud.showInviteLink(link);
+}
+
+async function handleEmote(emote: HubEmote): Promise<void> {
+  if (state.connection !== "connected") {
+    const message = describeSocialError("not_joined");
+    state.lastSocialError = message;
+    hud.toast(message, "warn");
+    return;
+  }
+  if (!emoteThrottle.tryAcquire()) return;
+  const result = await sendCommand("emote", { emote });
+  if (result.ok) {
+    state.lastSocialError = null;
+    return;
+  }
+  const message = describeSocialError(
+    result.code ?? result.reason,
+    result.error,
+  );
+  state.lastSocialError = message;
+  hud.toast(message, "warn");
+}
+
+async function handleReact(emoji: HubReaction): Promise<void> {
+  if (state.connection !== "connected") {
+    const message = describeSocialError("not_joined");
+    state.lastSocialError = message;
+    hud.toast(message, "warn");
+    return;
+  }
+  if (!reactThrottle.tryAcquire()) return;
+  const result = await sendCommand("react", { emoji });
+  if (result.ok) {
+    state.lastSocialError = null;
+    return;
+  }
+  const message = describeSocialError(
+    result.code ?? result.reason,
+    result.error,
+  );
+  state.lastSocialError = message;
+  hud.toast(message, "warn");
 }
 
 async function handleSubmitPrompt(rawText: string): Promise<void> {
@@ -1469,6 +1643,15 @@ function snapshot(): Record<string, unknown> {
       ghosts: scene.getPlanPreviewSnapshot(),
       lastApplied: state.lastPlanApplied,
     },
+    invite: {
+      ...hud.getInviteSnapshot(),
+      error: state.inviteError,
+      active: joinInvite !== null,
+      lastLink: state.lastInviteLink,
+    },
+    activity: hud.getActivitySnapshot(),
+    social: scene.getRitualSnapshot(),
+    lastSocialError: state.lastSocialError,
     overlay: hud.getOverlaySnapshot(),
     forge: forgePanel?.getSnapshot() ?? null,
     tick: state.interest?.tick ?? 0,
@@ -1488,7 +1671,7 @@ try {
   const identity = resolveIdentity(params);
   state.identity = identity;
   hud.setIdentity(identity.name, identity.pubkey);
-  scene.setLocalName(identity.name);
+  scene.setLocalName(identity.name, identity.pubkey);
   window.requestAnimationFrame(movementLoop);
   void openConnection("initial");
 } catch (error) {

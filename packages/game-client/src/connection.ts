@@ -11,6 +11,8 @@ export interface WorldJoinPayload {
   playerPubkey: string;
   name: string;
   auth: NostrEvent;
+  /** Host-issued invite token; sent only when the caller supplied one. */
+  invite?: string;
 }
 
 /**
@@ -47,6 +49,8 @@ export interface WorldConnectionOptions {
   playerPubkey: string;
   /** Display name sent with the join; empty when omitted. */
   playerName?: string;
+  /** Optional host-issued invite token included in the room join payload. */
+  invite?: string;
   signer: NostrSigner;
   /** Lifetime of the join proof in seconds. Defaults to 120. */
   joinProofTtlSeconds?: number;
@@ -180,10 +184,12 @@ export class WorldConnection {
       throw new Error("game-client: world connection was closed while building the join proof");
     }
     const createRoom = this.options.createRoom ?? colyseusRoomFactory;
+    const join: WorldJoinPayload = { playerPubkey: this.options.playerPubkey, name: this.options.playerName ?? "", auth };
+    if (this.options.invite !== undefined) join.invite = this.options.invite;
     const room = await createRoom({
       hostUrl: this.options.hostUrl,
       roomType: this.options.roomType,
-      join: { playerPubkey: this.options.playerPubkey, name: this.options.playerName ?? "", auth },
+      join,
     });
     if (generation !== this.generation || this.closed) {
       // `leave()` ran while the join was in flight: tear down the new room

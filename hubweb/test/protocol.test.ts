@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  HUB_EMOTES,
+  HUB_REACTIONS,
   clampToBounds,
   describePromptFailure,
   describeRevision,
   hubWorldInfoFromEntry,
+  inviteOutcome,
+  isHubEmote,
+  isHubReaction,
   parseApplyPlanOutcome,
   parseCancelPlanOutcome,
   parseCommandResult,
@@ -814,4 +819,235 @@ test("parseWorldEvent accepts hub:plan and revision plan provenance, ignoring ma
   assert.equal(parsedInterest.history.length, 4);
   assert.equal(parsedInterest.history[2]?.plan?.provider, "deterministic");
   assert.equal(parsedInterest.history[3]?.plan, undefined);
+});
+
+test("hub emote/react allowlists and event parsers match the host contract", () => {
+  assert.deepEqual([...HUB_EMOTES], ["wave", "dance", "cheer", "sit", "point"]);
+  assert.deepEqual([...HUB_REACTIONS], ["👍", "🔥", "❤️", "😂", "👋"]);
+  const heart = HUB_REACTIONS[2] ?? "";
+  assert.deepEqual(
+    [...heart].map((char) => char.codePointAt(0)?.toString(16)),
+    ["2764", "fe0f"],
+  );
+  assert.equal(isHubEmote("wave"), true);
+  assert.equal(isHubEmote("shrug"), false);
+  assert.equal(isHubReaction("❤️"), true);
+  assert.equal(isHubReaction("❤"), false);
+
+  const emote = parseWorldEvent({
+    type: "hub:emote",
+    data: {
+      pubkey: PUBKEY_A,
+      name: "Alice",
+      emote: "wave",
+      seq: 3,
+      at: 100,
+      expiresAt: 102,
+    },
+  });
+  assert.ok(emote && emote.type === "hub:emote");
+  assert.deepEqual(emote.emote, {
+    pubkey: PUBKEY_A,
+    name: "Alice",
+    emote: "wave",
+    seq: 3,
+    at: 100,
+    expiresAt: 102,
+  });
+
+  const flatEmote = parseWorldEvent({
+    type: "hub:emote",
+    pubkey: PUBKEY_B,
+    emote: "sit",
+    seq: 4,
+    at: 101,
+    expiresAt: 103,
+  });
+  assert.ok(flatEmote && flatEmote.type === "hub:emote");
+  assert.equal(flatEmote.emote.name, "Traveler bbbb");
+  assert.equal(flatEmote.emote.emote, "sit");
+
+  assert.equal(
+    parseWorldEvent({
+      type: "hub:emote",
+      data: { pubkey: PUBKEY_A, emote: "shrug", seq: 1, at: 1, expiresAt: 2 },
+    }),
+    null,
+  );
+  assert.equal(
+    parseWorldEvent({ type: "hub:emote", data: { emote: "wave" } }),
+    null,
+  );
+
+  const react = parseWorldEvent({
+    type: "hub:react",
+    data: {
+      pubkey: PUBKEY_A,
+      name: "Alice",
+      emoji: "❤️",
+      seq: 5,
+      at: 100,
+      expiresAt: 102,
+    },
+  });
+  assert.ok(react && react.type === "hub:react");
+  assert.equal(react.react.emoji, "❤️");
+  assert.equal(react.react.seq, 5);
+
+  const flatReact = parseWorldEvent({
+    type: "hub:react",
+    pubkey: PUBKEY_B,
+    emoji: "🔥",
+  });
+  assert.ok(flatReact && flatReact.type === "hub:react");
+  assert.equal(flatReact.react.name, "Traveler bbbb");
+  assert.equal(flatReact.react.expiresAt - flatReact.react.at, 2);
+
+  assert.equal(
+    parseWorldEvent({
+      type: "hub:react",
+      data: {
+        pubkey: PUBKEY_A,
+        emoji: "❤",
+        seq: 1,
+        at: 1,
+        expiresAt: 2,
+      },
+    }),
+    null,
+  );
+  assert.equal(
+    parseWorldEvent({
+      type: "hub:react",
+      data: { pubkey: PUBKEY_A, emoji: "🎉", seq: 1, at: 1, expiresAt: 2 },
+    }),
+    null,
+  );
+});
+
+test("hub:presence parses join/leave announcements with welcome and invite fields", () => {
+  const joined = parseWorldEvent({
+    type: "hub:presence",
+    data: {
+      action: "joined",
+      pubkey: PUBKEY_B,
+      name: "Bob",
+      at: 200,
+      welcome: true,
+      viaInvite: "Alice",
+      inviterPubkey: PUBKEY_A,
+    },
+  });
+  assert.ok(joined && joined.type === "hub:presence");
+  assert.deepEqual(joined.presence, {
+    action: "joined",
+    pubkey: PUBKEY_B,
+    name: "Bob",
+    at: 200,
+    welcome: true,
+    viaInvite: "Alice",
+    inviterPubkey: PUBKEY_A,
+  });
+
+  const plain = parseWorldEvent({
+    type: "hub:presence",
+    data: {
+      action: "joined",
+      pubkey: PUBKEY_B,
+      name: "Bob",
+      at: 201,
+      welcome: "yes",
+      viaInvite: "",
+      inviterPubkey: 42,
+    },
+  });
+  assert.ok(plain && plain.type === "hub:presence");
+  assert.deepEqual(plain.presence, {
+    action: "joined",
+    pubkey: PUBKEY_B,
+    name: "Bob",
+    at: 201,
+  });
+
+  const left = parseWorldEvent({
+    type: "hub:presence",
+    data: { action: "left", pubkey: PUBKEY_B, name: "Bob", at: 202 },
+  });
+  assert.ok(left && left.type === "hub:presence");
+  assert.deepEqual(left.presence, {
+    action: "left",
+    pubkey: PUBKEY_B,
+    name: "Bob",
+    at: 202,
+  });
+
+  assert.equal(
+    parseWorldEvent({
+      type: "hub:presence",
+      data: { action: "dance", pubkey: PUBKEY_B },
+    }),
+    null,
+  );
+  assert.equal(
+    parseWorldEvent({
+      type: "hub:presence",
+      data: { action: "left", name: "Bob" },
+    }),
+    null,
+  );
+});
+
+test("inviteOutcome reads nested and flat createInvite success and failure shapes", () => {
+  const invite = {
+    token: "abc.def",
+    issuedAt: 10,
+    expiresAt: 610,
+    worldId: "commons",
+    shardId: "main",
+    inviter: PUBKEY_A,
+  };
+  const nested = inviteOutcome(
+    parseCommandResult({
+      ok: true,
+      commandId: "cmd-1",
+      invite,
+      result: { ok: true, invite },
+    }),
+  );
+  assert.equal(nested.ok, true);
+  assert.deepEqual(nested.invite, invite);
+
+  const flat = inviteOutcome(parseCommandResult({ ok: true, invite }));
+  assert.equal(flat.ok, true);
+  assert.equal(flat.invite?.token, "abc.def");
+
+  const malformed = inviteOutcome(
+    parseCommandResult({
+      ok: true,
+      result: { ok: true, invite: { worldId: "commons" } },
+    }),
+  );
+  assert.equal(malformed.ok, false);
+  assert.equal(malformed.reason, "invalid_invite_response");
+
+  const limited = inviteOutcome(
+    parseCommandResult({
+      ok: false,
+      error: "Invites are limited to one every 5000 ms.",
+      code: "invite_rate_limited",
+      reason: "invite_rate_limited",
+    }),
+  );
+  assert.equal(limited.ok, false);
+  assert.equal(limited.reason, "invite_rate_limited");
+
+  const notJoined = inviteOutcome(
+    parseCommandResult({
+      ok: false,
+      error: "Join the world before creating an invite.",
+      code: "not_joined",
+    }),
+  );
+  assert.equal(notJoined.ok, false);
+  assert.equal(notJoined.reason, "not_joined");
 });
