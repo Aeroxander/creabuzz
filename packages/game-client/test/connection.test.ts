@@ -135,6 +135,20 @@ test("connect builds a fresh join proof and joins the advertised room type", asy
   );
 });
 
+test("connect forwards an invite token only when one is supplied", async () => {
+  const withInvite = setup({ invite: "payload.signature" });
+  await withInvite.connection.connect();
+  assert.equal(withInvite.joinRequests.length, 1);
+  assert.equal(withInvite.joinRequests[0]!.join.invite, "payload.signature");
+  await withInvite.connection.leave();
+
+  const withoutInvite = setup();
+  await withoutInvite.connection.connect();
+  assert.equal(withoutInvite.joinRequests.length, 1);
+  assert.equal("invite" in withoutInvite.joinRequests[0]!.join, false);
+  await withoutInvite.connection.leave();
+});
+
 test("interest, event, command-result and leave callbacks fire and can be removed", async () => {
   const { connection, rooms } = setup();
   const received: unknown[] = [];

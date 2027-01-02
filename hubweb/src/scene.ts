@@ -4,12 +4,14 @@ import {
   DEFAULT_PROP_COLOR,
   normalizeYaw,
   type HubBounds,
+  type HubEmote,
   type HubPlan,
   type HubPlayerView,
   type HubPortal,
   type HubProp,
   type PropKind,
 } from "./protocol";
+import { emoteLabel } from "./social";
 
 /**
  * The Three.js view of the hub world.
@@ -47,9 +49,50 @@ interface PortalView {
   phase: number;
 }
 
+interface AvatarPalette {
+  shirt: string;
+  accent: string;
+  skin: string;
+  hair: string;
+  pants: string;
+}
+
+interface AvatarMaterials {
+  shirt: THREE.MeshStandardMaterial;
+  accent: THREE.MeshStandardMaterial;
+  skin: THREE.MeshStandardMaterial;
+  hair: THREE.MeshStandardMaterial;
+  pants: THREE.MeshStandardMaterial;
+}
+
+interface AvatarRig {
+  root: THREE.Group;
+  torso: THREE.Mesh;
+  head: THREE.Mesh;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+  materials: AvatarMaterials;
+}
+
+interface ActiveEmote {
+  emote: HubEmote;
+  label: string;
+  bubble: THREE.Sprite;
+  startedAtMs: number;
+  expiresAtMs: number;
+}
+
+interface PendingEmote {
+  emote: HubEmote;
+  startedAtMs: number;
+  expiresAtMs: number;
+}
+
 interface PlayerView {
   group: THREE.Group;
-  body: THREE.Mesh<THREE.CapsuleGeometry, THREE.MeshStandardMaterial>;
+  rig: AvatarRig;
   label: THREE.Sprite;
   labelSignature: string;
   targetX: number;
@@ -57,6 +100,30 @@ interface PlayerView {
   targetYaw: number;
   currentYaw: number;
   phase: number;
+  walkPhase: number;
+  walkAmount: number;
+  lastX: number;
+  lastZ: number;
+  emote: ActiveEmote | null;
+}
+
+interface ReactionFx {
+  sprite: THREE.Sprite;
+  pubkey: string;
+  emoji: string;
+  startedAtMs: number;
+  durationMs: number;
+  baseY: number;
+}
+
+export interface HubRitualSnapshot {
+  emotes: Array<{
+    pubkey: string;
+    emote: HubEmote;
+    label: string;
+    remainingMs: number;
+  }>;
+  reactions: Array<{ pubkey: string; emoji: string; remainingMs: number }>;
 }
 
 export interface HubSceneInit {
@@ -78,13 +145,37 @@ function hashString(value: string): number {
   return hash >>> 0;
 }
 
-function colorFromPubkey(pubkey: string): string {
-  const color = new THREE.Color().setHSL(
-    (hashString(pubkey) % 360) / 360,
-    0.58,
-    0.64,
-  );
-  return `#${color.getHexString()}`;
+const SKIN_TONES = [
+  "#f2c7a5",
+  "#e0ac83",
+  "#c68a5e",
+  "#9a6644",
+  "#7a4b30",
+] as const;
+
+function paletteFromPubkey(pubkey: string): AvatarPalette {
+  const hash = hashString(pubkey);
+  const hue = (hash % 360) / 360;
+  const shirt = new THREE.Color().setHSL(hue, 0.62, 0.58);
+  const accent = new THREE.Color().setHSL((hue + 0.5) % 1, 0.58, 0.6);
+  const pants = new THREE.Color().setHSL((hue + 0.08) % 1, 0.32, 0.3);
+  const hair = new THREE.Color().setHSL((hue + 0.92) % 1, 0.4, 0.24);
+  const skin = SKIN_TONES[hash % SKIN_TONES.length] ?? SKIN_TONES[0];
+  return {
+    shirt: `#${shirt.getHexString()}`,
+    accent: `#${accent.getHexString()}`,
+    skin,
+    hair: `#${hair.getHexString()}`,
+    pants: `#${pants.getHexString()}`,
+  };
+}
+
+function applyPalette(rig: AvatarRig, palette: AvatarPalette): void {
+  rig.materials.shirt.color.set(palette.shirt);
+  rig.materials.accent.color.set(palette.accent);
+  rig.materials.skin.color.set(palette.skin);
+  rig.materials.hair.color.set(palette.hair);
+  rig.materials.pants.color.set(palette.pants);
 }
 
 function portalColor(id: string, portals: readonly HubPortal[]): string {
@@ -590,6 +681,261 @@ function makeNameSprite(name: string, accent?: string): THREE.Sprite {
   return sprite;
 }
 
+/** Stylized primitive avatar rig: head, torso, two arms and two legs. */
+function buildAvatar(pubkey: string): AvatarRig {
+  const palette = paletteFromPubkey(pubkey);
+  const materials: AvatarMaterials = {
+    shirt: standardMaterial(palette.shirt, { roughness: 0.6, metalness: 0.05 }),
+    accent: standardMaterial(palette.accent, {
+      roughness: 0.62,
+      metalness: 0.05,
+    }),
+    skin: standardMaterial(palette.skin, { roughness: 0.78, metalness: 0.02 }),
+    hair: standardMaterial(palette.hair, { roughness: 0.8, metalness: 0.02 }),
+    pants: standardMaterial(palette.pants, {
+      roughness: 0.72,
+      metalness: 0.04,
+    }),
+  };
+  const root = new THREE.Group();
+  const torso = addPart(
+    root,
+    new THREE.BoxGeometry(0.56, 0.62, 0.3),
+    materials.shirt,
+    0,
+    1.08,
+    0,
+  );
+  addPart(
+    root,
+    new THREE.BoxGeometry(0.58, 0.09, 0.32),
+    materials.accent,
+    0,
+    0.82,
+    0,
+  );
+  const head = addPart(
+    root,
+    new THREE.SphereGeometry(0.25, 20, 16),
+    materials.skin,
+    0,
+    1.64,
+    0,
+  );
+  head.scale.set(0.95, 1.04, 0.95);
+  const hair = addPart(
+    root,
+    new THREE.SphereGeometry(0.265, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    materials.hair,
+    0,
+    1.67,
+    0,
+  );
+  hair.rotation.x = -0.08;
+  addPart(
+    root,
+    new THREE.SphereGeometry(0.034, 8, 8),
+    materials.hair,
+    -0.09,
+    1.66,
+    -0.225,
+  );
+  addPart(
+    root,
+    new THREE.SphereGeometry(0.034, 8, 8),
+    materials.hair,
+    0.09,
+    1.66,
+    -0.225,
+  );
+
+  const armL = new THREE.Group();
+  armL.position.set(-0.37, 1.32, 0);
+  root.add(armL);
+  addPart(
+    armL,
+    new THREE.BoxGeometry(0.15, 0.52, 0.17),
+    materials.accent,
+    0,
+    -0.24,
+    0,
+  );
+  addPart(
+    armL,
+    new THREE.SphereGeometry(0.09, 10, 8),
+    materials.skin,
+    0,
+    -0.54,
+    0,
+  );
+
+  const armR = new THREE.Group();
+  armR.position.set(0.37, 1.32, 0);
+  root.add(armR);
+  addPart(
+    armR,
+    new THREE.BoxGeometry(0.15, 0.52, 0.17),
+    materials.accent,
+    0,
+    -0.24,
+    0,
+  );
+  addPart(
+    armR,
+    new THREE.SphereGeometry(0.09, 10, 8),
+    materials.skin,
+    0,
+    -0.54,
+    0,
+  );
+
+  const legL = new THREE.Group();
+  legL.position.set(-0.16, 0.78, 0);
+  root.add(legL);
+  addPart(
+    legL,
+    new THREE.BoxGeometry(0.19, 0.76, 0.22),
+    materials.pants,
+    0,
+    -0.38,
+    0,
+  );
+
+  const legR = new THREE.Group();
+  legR.position.set(0.16, 0.78, 0);
+  root.add(legR);
+  addPart(
+    legR,
+    new THREE.BoxGeometry(0.19, 0.76, 0.22),
+    materials.pants,
+    0,
+    -0.38,
+    0,
+  );
+
+  return { root, torso, head, armL, armR, legL, legR, materials };
+}
+
+function makeEmoteBubbleSprite(label: string): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = 384;
+  canvas.height = 160;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("hubweb: 2D canvas is unavailable");
+  ctx.beginPath();
+  ctx.moveTo(164, 130);
+  ctx.lineTo(220, 130);
+  ctx.lineTo(192, 158);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(10, 14, 26, 0.92)";
+  ctx.fill();
+  drawPill(
+    ctx,
+    384,
+    144,
+    "rgba(10, 14, 26, 0.92)",
+    "rgba(255, 209, 102, 0.75)",
+    44,
+    8,
+  );
+  ctx.font = `800 54px ${FONT_STACK}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffe6a6";
+  ctx.fillText(fitText(ctx, label, 300), 192, 74);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+    }),
+  );
+  sprite.scale.set(1.8, 0.75, 1);
+  sprite.renderOrder = 12;
+  return sprite;
+}
+
+function makeEmojiSprite(emoji: string): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("hubweb: 2D canvas is unavailable");
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.font =
+    '96px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(emoji, 64, 68);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      toneMapped: false,
+    }),
+  );
+  sprite.scale.set(1.05, 1.05, 1);
+  sprite.renderOrder = 13;
+  return sprite;
+}
+
+function applyEmotePose(rig: AvatarRig, emote: HubEmote, t: number): void {
+  switch (emote) {
+    case "wave": {
+      rig.armR.rotation.x = 0;
+      rig.armR.rotation.z = 2.25 + Math.sin(t * 11) * 0.38;
+      rig.root.rotation.z = Math.sin(t * 5.5) * 0.035;
+      break;
+    }
+    case "dance": {
+      const beat = Math.sin(t * 8);
+      rig.root.position.y += Math.abs(beat) * 0.14;
+      rig.root.rotation.y = Math.sin(t * 8) * 0.22;
+      rig.armL.rotation.z = -1.35 + beat * 0.5;
+      rig.armR.rotation.z = 1.35 - beat * 0.5;
+      rig.legL.rotation.z = -0.12;
+      rig.legR.rotation.z = 0.12;
+      break;
+    }
+    case "cheer": {
+      rig.root.position.y += Math.abs(Math.sin(t * 7)) * 0.3;
+      rig.armL.rotation.z = -2.5 - Math.sin(t * 14) * 0.18;
+      rig.armR.rotation.z = 2.5 + Math.sin(t * 14) * 0.18;
+      break;
+    }
+    case "sit": {
+      rig.root.position.y -= 0.32;
+      rig.root.rotation.x = -0.06;
+      rig.legL.rotation.x = 1.45;
+      rig.legR.rotation.x = 1.45;
+      rig.armL.rotation.x = 0.32;
+      rig.armR.rotation.x = 0.32;
+      rig.armL.rotation.z = -0.12;
+      rig.armR.rotation.z = 0.12;
+      break;
+    }
+    case "point": {
+      rig.armR.rotation.x = 1.5;
+      rig.armR.rotation.z = 0.08;
+      rig.root.rotation.x = 0.05;
+      rig.root.rotation.y = 0.1;
+      break;
+    }
+  }
+}
+
 function makePortalLabelSprite(
   label: string,
   gameName: string,
@@ -703,6 +1049,7 @@ export class HubScene {
   private readonly portalGroup = new THREE.Group();
   private readonly playerGroup = new THREE.Group();
   private readonly ghostGroup = new THREE.Group();
+  private readonly fxGroup = new THREE.Group();
   private dust: THREE.Points | null = null;
 
   private readonly propViews = new Map<string, PropView>();
@@ -711,6 +1058,9 @@ export class HubScene {
   private readonly portalViews = new Map<string, PortalView>();
   private readonly remoteViews = new Map<string, PlayerView>();
   private readonly localView: PlayerView;
+  private localPubkey = "";
+  private readonly pendingEmotes = new Map<string, PendingEmote>();
+  private readonly reactionFx: ReactionFx[] = [];
   private readonly localRing: THREE.Mesh<
     THREE.RingGeometry,
     THREE.MeshBasicMaterial
@@ -784,10 +1134,11 @@ export class HubScene {
       this.portalGroup,
       this.playerGroup,
       this.ghostGroup,
+      this.fxGroup,
     );
 
     const local = this.createPlayerView(
-      "#ffd166",
+      "local",
       "You",
       "rgba(255, 209, 102, 0.85)",
     );
@@ -817,43 +1168,31 @@ export class HubScene {
   }
 
   private createPlayerView(
-    bodyColor: string,
+    pubkey: string,
     name: string,
     accent?: string,
   ): PlayerView {
     const group = new THREE.Group();
-    const material = standardMaterial(bodyColor, {
-      roughness: 0.55,
-      metalness: 0.08,
-    });
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.36, 0.8, 8, 18),
-      material,
-    );
-    body.position.y = 0.78;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    group.add(body);
-    const visor = new THREE.Mesh(
-      new THREE.SphereGeometry(0.13, 16, 12),
-      new THREE.MeshBasicMaterial({ color: "#f8fbff" }),
-    );
-    visor.position.set(0, 1.12, -0.3);
-    visor.scale.set(1.35, 0.75, 0.7);
-    group.add(visor);
+    const rig = buildAvatar(pubkey);
+    group.add(rig.root);
     const label = makeNameSprite(name, accent);
-    label.position.set(0, 2.2, 0);
+    label.position.set(0, 2.35, 0);
     group.add(label);
     return {
       group,
-      body,
+      rig,
       label,
       labelSignature: name,
       targetX: 0,
       targetZ: 0,
       targetYaw: 0,
       currentYaw: 0,
-      phase: (hashString(name) % 1000) / 1000,
+      phase: (hashString(pubkey) % 1000) / 1000,
+      walkPhase: (hashString(pubkey) % 628) / 100,
+      walkAmount: 0,
+      lastX: 0,
+      lastZ: 0,
+      emote: null,
     };
   }
 
@@ -1203,11 +1542,10 @@ export class HubScene {
       seen.add(player.pubkey);
       let view = this.remoteViews.get(player.pubkey);
       if (!view) {
-        view = this.createPlayerView(
-          colorFromPubkey(player.pubkey),
-          player.name,
-        );
+        view = this.createPlayerView(player.pubkey, player.name);
         view.group.position.set(player.x, 0, player.z);
+        view.lastX = player.x;
+        view.lastZ = player.z;
         view.targetX = player.x;
         view.targetZ = player.z;
         view.targetYaw = player.yaw;
@@ -1215,12 +1553,24 @@ export class HubScene {
         view.group.rotation.y = THREE.MathUtils.degToRad(player.yaw);
         this.remoteViews.set(player.pubkey, view);
         this.playerGroup.add(view.group);
+        const pendingEmote = this.pendingEmotes.get(player.pubkey);
+        if (pendingEmote) {
+          this.pendingEmotes.delete(player.pubkey);
+          if (Date.now() < pendingEmote.expiresAtMs) {
+            this.setViewEmote(
+              view,
+              pendingEmote.emote,
+              pendingEmote.startedAtMs,
+              pendingEmote.expiresAtMs,
+            );
+          }
+        }
       }
       if (view.labelSignature !== player.name) {
         view.group.remove(view.label);
         disposeObject(view.label);
         view.label = makeNameSprite(player.name);
-        view.label.position.set(0, 2.2, 0);
+        view.label.position.set(0, 2.35, 0);
         view.group.add(view.label);
         view.labelSignature = player.name;
       }
@@ -1237,13 +1587,124 @@ export class HubScene {
     }
   }
 
-  setLocalName(name: string): void {
+  setLocalName(name: string, pubkey?: string): void {
+    if (pubkey && pubkey !== this.localPubkey) {
+      this.localPubkey = pubkey;
+      applyPalette(this.localView.rig, paletteFromPubkey(pubkey));
+      const pendingEmote = this.pendingEmotes.get(pubkey);
+      if (pendingEmote) {
+        this.pendingEmotes.delete(pubkey);
+        if (Date.now() < pendingEmote.expiresAtMs) {
+          this.setViewEmote(
+            this.localView,
+            pendingEmote.emote,
+            pendingEmote.startedAtMs,
+            pendingEmote.expiresAtMs,
+          );
+        }
+      }
+    }
     this.localView.group.remove(this.localView.label);
     disposeObject(this.localView.label);
     this.localView.label = makeNameSprite(name, "rgba(255, 209, 102, 0.85)");
-    this.localView.label.position.set(0, 2.2, 0);
+    this.localView.label.position.set(0, 2.35, 0);
     this.localView.group.add(this.localView.label);
     this.localView.labelSignature = name;
+  }
+
+  private viewForPubkey(pubkey: string): PlayerView | null {
+    if (this.localPubkey.length > 0 && pubkey === this.localPubkey) {
+      return this.localView;
+    }
+    return this.remoteViews.get(pubkey) ?? null;
+  }
+
+  private setViewEmote(
+    view: PlayerView,
+    emote: HubEmote,
+    startedAtMs: number,
+    expiresAtMs: number,
+  ): void {
+    if (view.emote) {
+      view.group.remove(view.emote.bubble);
+      disposeObject(view.emote.bubble);
+    }
+    const label = emoteLabel(emote);
+    const bubble = makeEmoteBubbleSprite(label);
+    bubble.position.set(0, 3.05, 0);
+    view.group.add(bubble);
+    view.emote = { emote, label, bubble, startedAtMs, expiresAtMs };
+  }
+
+  private clearViewEmote(view: PlayerView): void {
+    if (!view.emote) return;
+    view.group.remove(view.emote.bubble);
+    disposeObject(view.emote.bubble);
+    view.emote = null;
+  }
+
+  /** Play an emote on one player's avatar; lasts for the host event's duration. */
+  applyEmote(pubkey: string, emote: HubEmote, durationMs = 2000): void {
+    const nowMs = Date.now();
+    const startedAtMs = nowMs;
+    const expiresAtMs = nowMs + Math.max(250, durationMs);
+    const view = this.viewForPubkey(pubkey);
+    if (!view) {
+      this.pendingEmotes.set(pubkey, { emote, startedAtMs, expiresAtMs });
+      return;
+    }
+    this.setViewEmote(view, emote, startedAtMs, expiresAtMs);
+  }
+
+  /** Spawn a floating emoji reaction above a player's avatar. */
+  spawnReaction(pubkey: string, emoji: string): void {
+    const view = this.viewForPubkey(pubkey);
+    const x = view?.group.position.x ?? 0;
+    const z = view?.group.position.z ?? 0;
+    const sprite = makeEmojiSprite(emoji);
+    const baseY = 2.25;
+    sprite.position.set(x, baseY, z);
+    this.fxGroup.add(sprite);
+    this.reactionFx.push({
+      sprite,
+      pubkey,
+      emoji,
+      startedAtMs: Date.now(),
+      durationMs: 1700,
+      baseY,
+    });
+    while (this.reactionFx.length > 24) {
+      const dropped = this.reactionFx.shift();
+      if (dropped) {
+        this.fxGroup.remove(dropped.sprite);
+        disposeObject(dropped.sprite);
+      }
+    }
+  }
+
+  getRitualSnapshot(): HubRitualSnapshot {
+    const nowMs = Date.now();
+    const emotes: HubRitualSnapshot["emotes"] = [];
+    const pushEmote = (pubkey: string, view: PlayerView): void => {
+      if (!view.emote) return;
+      emotes.push({
+        pubkey,
+        emote: view.emote.emote,
+        label: view.emote.label,
+        remainingMs: Math.max(0, view.emote.expiresAtMs - nowMs),
+      });
+    };
+    if (this.localPubkey.length > 0)
+      pushEmote(this.localPubkey, this.localView);
+    for (const [pubkey, view] of this.remoteViews) pushEmote(pubkey, view);
+    return {
+      emotes,
+      reactions: this.reactionFx.map((fx) => ({
+        pubkey: fx.pubkey,
+        emoji: fx.emoji,
+        remainingMs: Math.max(0, fx.durationMs - (nowMs - fx.startedAtMs)),
+      })),
+    };
   }
 
   setLocalPosition(x: number, z: number, yaw: number, snap = false): void {
@@ -1254,6 +1715,8 @@ export class HubScene {
     this.localView.group.rotation.y = THREE.MathUtils.degToRad(this.localYaw);
     this.localRing.position.set(x, 0.04, z);
     if (snap) {
+      this.localView.lastX = x;
+      this.localView.lastZ = z;
       this.tmpLook.set(x, 1.15, z);
       this.cameraLook.copy(this.tmpLook);
       this.camera.position.set(
@@ -1284,15 +1747,80 @@ export class HubScene {
     this.lastFrame = now;
     this.elapsed += dt;
 
+    const nowMs = Date.now();
     const alpha = 1 - Math.exp(-12 * dt);
-    for (const view of this.remoteViews.values()) {
+    for (const [pubkey, pendingEmote] of [...this.pendingEmotes]) {
+      if (nowMs >= pendingEmote.expiresAtMs) this.pendingEmotes.delete(pubkey);
+    }
+    const views: PlayerView[] = [this.localView, ...this.remoteViews.values()];
+    for (const view of views) {
       const position = view.group.position;
-      position.x += (view.targetX - position.x) * alpha;
-      position.z += (view.targetZ - position.z) * alpha;
-      position.y = Math.sin(this.elapsed * 2.1 + view.phase * 6.28) * 0.025;
-      const delta = normalizeYaw(view.targetYaw - view.currentYaw);
-      view.currentYaw = normalizeYaw(view.currentYaw + delta * alpha);
-      view.group.rotation.y = THREE.MathUtils.degToRad(view.currentYaw);
+      if (view !== this.localView) {
+        position.x += (view.targetX - position.x) * alpha;
+        position.z += (view.targetZ - position.z) * alpha;
+        position.y = 0;
+        const delta = normalizeYaw(view.targetYaw - view.currentYaw);
+        view.currentYaw = normalizeYaw(view.currentYaw + delta * alpha);
+        view.group.rotation.y = THREE.MathUtils.degToRad(view.currentYaw);
+      }
+      const moved = Math.hypot(
+        position.x - view.lastX,
+        position.z - view.lastZ,
+      );
+      view.lastX = position.x;
+      view.lastZ = position.z;
+      const targetWalk = moved > 0.012 ? 1 : 0;
+      view.walkAmount += (targetWalk - view.walkAmount) * Math.min(1, dt * 12);
+      if (view.walkAmount > 0.01) view.walkPhase += dt * 9;
+
+      const rig = view.rig;
+      rig.root.position.set(0, 0, 0);
+      rig.root.rotation.set(0, 0, 0);
+      rig.armL.rotation.set(0, 0, 0);
+      rig.armR.rotation.set(0, 0, 0);
+      rig.legL.rotation.set(0, 0, 0);
+      rig.legR.rotation.set(0, 0, 0);
+      const idleBob = Math.sin(this.elapsed * 2.1 + view.phase * 6.28) * 0.025;
+      rig.root.position.y = idleBob;
+      if (view.walkAmount > 0.01) {
+        const swing = Math.sin(view.walkPhase) * view.walkAmount;
+        rig.legL.rotation.x = swing * 0.62;
+        rig.legR.rotation.x = -swing * 0.62;
+        rig.armL.rotation.x = -swing * 0.5;
+        rig.armR.rotation.x = swing * 0.5;
+        rig.root.position.y =
+          idleBob +
+          Math.abs(Math.sin(view.walkPhase)) * 0.035 * view.walkAmount;
+      }
+      if (view.emote) {
+        if (nowMs >= view.emote.expiresAtMs) {
+          this.clearViewEmote(view);
+        } else {
+          applyEmotePose(
+            rig,
+            view.emote.emote,
+            (nowMs - view.emote.startedAtMs) / 1000,
+          );
+        }
+      }
+    }
+
+    for (let i = this.reactionFx.length - 1; i >= 0; i -= 1) {
+      const fx = this.reactionFx[i];
+      if (!fx) continue;
+      const progress = (nowMs - fx.startedAtMs) / fx.durationMs;
+      if (progress >= 1) {
+        this.fxGroup.remove(fx.sprite);
+        disposeObject(fx.sprite);
+        this.reactionFx.splice(i, 1);
+        continue;
+      }
+      fx.sprite.position.y = fx.baseY + progress * 1.35;
+      const material = fx.sprite.material as THREE.SpriteMaterial;
+      material.opacity =
+        progress < 0.65 ? 1 : Math.max(0, 1 - (progress - 0.65) / 0.35);
+      const scale = 1 + progress * 0.25;
+      fx.sprite.scale.set(scale, scale, 1);
     }
 
     for (const view of this.portalViews.values()) {
@@ -1329,6 +1857,8 @@ export class HubScene {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     window.removeEventListener("resize", this.handleResize);
+    this.pendingEmotes.clear();
+    this.reactionFx.length = 0;
     disposeObject(this.scene);
     this.renderer.dispose();
     this.canvas.width = 0;

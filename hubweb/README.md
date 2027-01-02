@@ -34,8 +34,10 @@ private window for a second player.
 | `name` | generated `Traveler xxxx` | Display name sent with the join and shown on chat/edits. Persisted in `localStorage` when not in the URL. |
 | `nsec` | generated dev key | Nostr secret key for this page load only: `nsec1…` bech32 or 64 hex characters. Otherwise a key is generated once and stored in `localStorage` (`hubweb.dev.secret`). |
 | `forge` | `http://127.0.0.1:3140` | Game forge base URL used for the Forge panel (`/health`, `/plan`, `/build`). A scheme-less value gets `http://`. |
+| `invite` | none | Host-signed invite token forwarded in the join options. An invalid/expired/replaced invite shows a readable banner with `Join without the invite`, which clears the param and rejoins at normal spawn. |
 
-Example: `http://localhost:3200/?host=http://127.0.0.1:4200&name=Alice`.
+Example: `http://localhost:3200/?host=http://127.0.0.1:4200&name=Alice`. Invite links are built as
+`http://<current origin>/?host=<hostUrl>&world=<worldId>&invite=<token>` (`buildInviteLink` in `src/social.ts`).
 
 ## Controls
 
@@ -51,6 +53,10 @@ Example: `http://localhost:3200/?host=http://127.0.0.1:4200&name=Alice`.
 | `Restore` in World history | Sends `rollback { toRevision }` for that entry. The host appends a new revision whose props equal the restored one. |
 | `E` near a portal ring | Shows `Press E to enter <label>` within 3.4 units, then calls `enterPortal { portalId }` and opens the returned Play target in the in-page iframe overlay. |
 | Portal list buttons | Same `enterPortal` flow from the HUD without walking. |
+| `Invite` button (Play portals panel) | Sends `createInvite {}`, builds the shareable link, copies it to the clipboard (fallback: selectable field) and shows the link card; errors such as `invite_rate_limited` show `One moment — try again in a few seconds`. |
+| Emote buttons (`Wave`, `Dance`, `Cheer`, `Sit`, `Point`) | Send `emote { emote }`; the sender and nearby players animate that avatar with the matching pose and a speech-bubble label until `expiresAt`. Clicking is throttled to one emote per 600 ms. |
+| Reaction buttons (`👍`, `🔥`, `❤️`, `😂`, `👋`) | Send `react { emoji }` (exact allowlist strings, heart includes U+FE0F); nearby players see a floating emoji above the avatar for ~1.7 s. Clicking is throttled to one reaction per 600 ms. |
+| Banner `Join without the invite` | Appears when a join is rejected with `invite_invalid`, `invite_expired`, `invite_wrong_world`, `invite_wrong_server`, `invite_wrong_shard`, `invite_unknown` or `invite_superseded`; clears the invite and rejoins at the normal spawn. |
 | `Forge` button or `F` (when no input is focused) | Opens the Game forge drawer. The button is next to Play portals. |
 | Forge prompt step | Type a prompt (up to 1000 chars) or pick an example/recent chip, then `Plan game`. Shows "Designing your game…" with elapsed seconds, a slow hint after 3 s, `Cancel`, and a 12 s timeout. |
 | Forge spec step | Every `GameSpec` field is editable with live validation mirroring the forge caps; `Re-plan` re-runs `/plan`, `Edit prompt` returns to step 1, `Build game` is disabled while issues exist. `invalid_spec` issues map to their fields and focus the first one. |
@@ -75,10 +81,20 @@ The prompt grammar v0 the host parses: `place <kind> at <x> <z>` (optional `yaw 
   remote players (with smooth interpolation toward the latest authoritative transform), history, stats
   and the local avatar. Malformed rows are dropped rather than crashing the page; the local avatar snaps
   to `self` on the first packet and again if it drifts more than 4 units from the host's position.
-- **Events:** handles `hub:chat`, `hub:revision` and the private `hub:plan` event from `world:event`. Both
-  `{ type, data }` envelopes (the gallery/world-rooms convention) and flat `{ type, ...fields }` events are
-  accepted. `hub:revision` and history entries carry optional `plan: { planId, provider, model?, confidence }`
-  provenance, shown as an `AI plan` / `Template plan` badge in World history.
+- **Events:** handles `hub:chat`, `hub:revision`, `hub:emote`, `hub:react`, `hub:presence` and the private
+  `hub:plan` event from `world:event`. Both `{ type, data }` envelopes (the gallery/world-rooms convention)
+  and flat `{ type, ...fields }` events are accepted. `hub:emote` animates the named player's rig and shows
+  a bubble with the emote label until `expiresAt`; `hub:react` spawns a rising emoji above that player;
+  `hub:presence` appends `B joined`, `B left`, `Welcome, B` (first-ever join) or `B joined from your invite`
+  (when `inviterPubkey` is the local pubkey) to the chat/activity feed. `hub:revision` and history entries
+  carry optional `plan: { planId, provider, model?, confidence }` provenance, shown as an `AI plan` /
+  `Template plan` badge in World history.
+- **Invites and join plumbing:** `?invite=` is forwarded as the optional `invite` join option; the invite is
+  used only for the first join and cleared after success so reconnects use normal spawn. Invite creation
+  (`createInvite`), emote (`emote`) and reaction (`react`) results go through defensive parsers
+  (`inviteOutcome`) and readable error copy (`describeInviteError`, `describeSocialError`,
+  `describeInviteJoinError`). Join rejections matching an invite code show the invalid/expired banner and
+  `Join without the invite` instead of the generic retry banner.
 - **Plans:** `parsePlan`, `parsePlanDiff`, `parsePlanPromptOutcome`, `parseApplyPlanOutcome` and
   `parseCancelPlanOutcome` validate every host plan shape defensively (malformed rows are dropped, never
   thrown). The plan is stored in `state.plan`, its diff drives the ghost preview, and it is cleared on apply,
@@ -109,9 +125,12 @@ The prompt grammar v0 the host parses: `place <kind> at <x> <z>` (optional `yaw 
   signature so unchanged props are not rebuilt on every 10 Hz snapshot;
 - portals as glowing torus rings with additive discs, ground pads, point lights and floating canvas
   labels (`label` + `▶ gameName`), coloured deterministically by sorted portal id;
-- players as coloured capsules with a visor (facing = `yaw`) and a canvas name label; remote positions
-  and yaw interpolate exponentially; the local player has a gold ring and a follow camera that lerps
-  behind them;
+- players as stylized primitive avatars (head, torso, two arms with hands, two legs) with a deterministic
+  palette derived from the pubkey, a canvas name tag above the head, facing = `yaw`; a walk cycle swings
+  arms/legs and bobs while moving; remote positions and yaw interpolate exponentially; the local player has
+  a gold ring and a follow camera that lerps behind them; emote poses (`wave` arm, `dance` bounce, `cheer`
+  hop, `sit`, `point`) drive the same rig with a canvas speech-bubble label, and reactions spawn a rising
+  emoji sprite above the player's avatar;
 - plan ghosts live in their own Three.js group and never enter the authoritative prop list: added props are
   translucent accent meshes at the planned transform, changed props are a lifted cyan ghost at the
   after-transform, removed props are a red wireframe marker at the old position, each with a ground ring;
@@ -125,10 +144,13 @@ revision, player count, dev identity), left World history (newest first, author,
 time, prompt or rollback description, `Restore` per non-current entry), right plan card (`Plan preview`:
 summary, notes under "How I read it", prop count `Props 8 → 8`, diff lines for added/removed/changed with
 kind and coordinates, warnings, provider/confidence badge, inline errors, confirmation state, clarification
-question + suggestion chips, `Thinking…` + `Cancel`), Play portals and Chat, bottom prompt bar (`Preview` +
-`Apply directly`) with the grammar hint and result line, portal proximity prompt, toasts, error banner, boot
-overlay and the portal iframe overlay (`Open in new tab ↗` + `Close`), plus the Forge button, the right-side
-Game forge drawer (prompt → spec card → built card → My games), and the overlay's forge bar. Plan card text
+question + suggestion chips, `Thinking…` + `Cancel`), Play portals (with `Invite` + invite link card showing
+the copy status, selectable link field and errors) and Chat (with presence/activity lines), a floating
+social bar above the prompt bar with the five emote buttons and five reaction buttons, bottom prompt bar
+(`Preview` + `Apply directly`) with the grammar hint and result line, portal proximity prompt, toasts, error
+banner (including `Join without the invite`), boot overlay and the portal iframe overlay (`Open in new tab ↗`
++ `Close`), plus the Forge button, the right-side Game forge drawer (prompt → spec card → built card → My
+games), and the overlay's forge bar. Plan card text
 uses rem-based sizes only, real buttons with labels, `aria-live` for status and `role="alert"` for errors and
 the confirm state. The drawer traps Tab focus, labels every control, uses real buttons, and announces
 planning/building/errors through `aria-live`/`alert` regions.
@@ -151,8 +173,10 @@ pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol par
 `window.__hubweb.snapshot()` returns the client's current view for scripts and manual debugging:
 `hostUrl`, `worldId`, `worldName`, `serverId`, `connection`, `reconnecting`, `error`, `banner`,
 `historyError`, `playerPubkey`, `playerName`, `revision`, `props`, `portals`, `players`, `history`,
-`local`, `nearbyPortalId`, `chat`, `promptResult`, `lastPrompt`, `lastPortal`, `plan`, `overlay`, `forge`,
-`tick`. `plan` is the plan-card snapshot: `phase` (`idle` | `thinking` | `ready` | `clarify` | `stale` |
+`local`, `nearbyPortalId`, `chat`, `promptResult`, `lastPrompt`, `lastPortal`, `plan`, `invite` (`visible`,
+`link`, `status`, `statusKind`, `error`, `active`, `lastLink`), `activity` (presence feed entries),
+`social` (`emotes` and `reactions` currently active, with remaining ms), `lastSocialError`, `overlay`,
+`forge`, `tick`. `plan` is the plan-card snapshot: `phase` (`idle` | `thinking` | `ready` | `clarify` | `stale` |
 `notice` | `error`), `prompt`, `plan` (parsed `HubPlan` or null), `error`, `notice`, `confirming`, `busy`,
 `canAskAgain`, `pendingPlanId`, `ghosts` (`{ added, removed, changed }` counts from the scene's ghost group)
 and `lastApplied` (`{ planId, prompt, revision?, summary?, plan? }`). `forge` is the Forge drawer snapshot: `open`, `forgeUrl`, `health` (`unknown` | `checking` | `ok` | `down`),
@@ -181,6 +205,18 @@ and `lastApplied` (`{ planId, prompt, revision?, summary?, plan? }`). `forge` is
   `planNeedsClear` always return `false` failed `planIsStale and planNeedsClear fence plans to their base
   revision` (`41 pass, 1 fail`); making `parsePlan` accept a missing diff failed `parsePlan accepts ready and
   clarification plans and rejects malformed ones` (`41 pass, 1 fail`); restoring each returned 42/42.
+- `test/social.test.ts` covers the wave-4 social layer: `buildInviteLink` format, invite error copy,
+  invite join error matching (`matchInviteJoinError` across strings, `Error` and SDK error objects),
+  presence copy (joined/left/welcome/own-invite), emote/react error copy, emote and reaction labels,
+  `createClickThrottle` (600 ms leading edge) and `eventDurationMs`. `test/protocol.test.ts` adds
+  `hub:emote`/`hub:react`/`hub:presence` parsers (including the exact `❤️` U+FE0F allowlist and rejection
+  of `❤`) and `inviteOutcome` nested/flat/failure shapes. Negative controls: breaking the hubweb react
+  allowlist made `hub emote/react allowlists and event parsers match the host contract` fail (`52 pass,
+  1 fail`, then 53/53 restored); breaking `packages/game-client` invite forwarding made `connect forwards
+  an invite token only when one is supplied` fail (`23 pass, 1 fail`, then 24/24 restored); breaking
+  `services/world-rooms/src/room.ts` invite forwarding made `the world room forwards a join invite to the
+  runtime only when present` fail (then 1/1 restored). Log:
+  `~/.capy/artifacts/captain-capytain/logs/negative-control-crea-32.txt`.
 - `test/forge.test.ts` covers the Forge panel's pure layer: spec cap validation mirroring
   `services/game-forge/src/spec.ts`, forge error normalisation (`{ok:false,error:<code>,message,issues?}` →
   `{ok:false,code,message,issues?}`), `ForgeClient` health/plan/build against fake fetch (including server
@@ -189,6 +225,18 @@ and `lastApplied` (`{ planId, prompt, revision?, summary?, plan? }`). `forge` is
   recent prompts (last 5) and sessionStorage round-trip. Negative control: changing the mirrored
   `arenaSize` cap from 48 to 100 made `validateForgeSpec enforces every spec cap` fail (`29 pass, 1 fail`);
   restoring 48 returned 30/30.
+- Wave-4 browser verification (Playwright Chromium headless with Metal, scratch real `@creaton/game-hub`
+  host on port 4300 + Vite on 3300, transcript + screenshots in
+  `~/.capy/artifacts/captain-capytain/renders/CREA-31/`): 41 checks, 0 failed, 0 console/page errors.
+  Covered: Alice clicks `Invite` → link copied to clipboard and shown in the selectable field → second
+  click within the host interval shows `One moment — try again in a few seconds` while keeping the first
+  link; Bob opens the link → spawns 1.5 m from Alice facing her (`yaw 90`), Alice's feed shows
+  `Bob joined from your invite`; Alice waves → Bob sees the `Wave` emote bubble and pose, and all five
+  emotes (`wave`, `dance`, `cheer`, `sit`, `point`) show their bubble + rig pose and clear after
+  `expiresAt`; Alice reacts `🔥` → Bob sees the floating emoji and it clears after ~1.7 s; Bob leaves →
+  `Bob left`; a tampered invite link shows `This invite link isn't valid…` with `Join without the invite`,
+  and clicking it joins Carol at the normal spawn `(0, 6)` with the `invite` param removed and Alice sees
+  `Welcome, Carol`.
 - Plan-preview browser verification (Playwright Chromium, two clients Alice + Bob against the real
   `@creaton/game-hub` host at `3ee27ff8e` and the built hubweb bundle; LLM path against a fake
   OpenAI-compatible server on `HUB_PLANNER_MODE=llm`; transcript + screenshots in
@@ -244,7 +292,8 @@ hubweb/
   src/
     main.ts           URL params, discovery/join, command correlation, movement loop, debug hook
     identity.ts       dev Nostr key (localStorage / ?nsec=) and NostrSigner
-    protocol.ts       hub slice v0 types and defensive parsers/outcome readers (incl. plan shapes and hub:plan)
+    protocol.ts       hub slice v0 types and defensive parsers/outcome readers (incl. plan, emote/react/presence and invites)
+    social.ts         pure invite-link builder, invite/social/presence error copy, click throttle
     plan.ts           pure plan-card model, diff lines, confirm/error copy, stale/revision fences
     forge.ts          pure ForgeClient, error normaliser, spec cap mirror, My games/session storage helpers
     forgePanel.ts     Forge drawer DOM: prompt, editable spec card, built card, My games
@@ -252,6 +301,7 @@ hubweb/
     hud.ts            DOM HUD, history, plan card, chat, prompt bar, portal overlay, Forge button/drawer host
     styles.css        HUD, plan card, overlay and Forge drawer styles
   test/protocol.test.ts
+  test/social.test.ts
   test/plan.test.ts
   test/forge.test.ts
 ```
