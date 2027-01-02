@@ -1,0 +1,27 @@
+{
+  "name": "@creaton/hubweb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Creaton creation-hub Three.js client: walk a persistent hub world, edit props by prompt, restore revisions and enter Play portals",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@colyseus/sdk": "^0.18.11",
+    "@creaton/game-client": "workspace:*",
+    "nostr-tools": "^2.27.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.0",
+    "vite": "^8.0.16"
+  }
+}

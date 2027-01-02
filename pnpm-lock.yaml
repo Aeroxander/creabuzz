@@ -206,6 +206,37 @@ importers:
         specifier: ^8.0.0
         version: 8.0.16(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
 
+  hubweb:
+    dependencies:
+      '@colyseus/sdk':
+        specifier: ^0.18.11
+        version: 0.18.11(@colyseus/core@0.18.30)(typescript@6.0.3)(zod@4.6.7)
+      '@creaton/game-client':
+        specifier: workspace:*
+        version: link:../packages/game-client
+      nostr-tools:
+        specifier: ^2.27.0
+        version: 2.27.0(nostr-wasm@0.1.0)(typescript@6.0.3)
+      three:
+        specifier: ^0.188.0
+        version: 0.188.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      '@types/three':
+        specifier: ^0.188.0
+        version: 0.188.0
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
+      typescript:
+        specifier: ~6.0.0
+        version: 6.0.3
+      vite:
+        specifier: ^8.0.16
+        version: 8.0.16(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
+
   packages/creaton-core:
     dependencies:
       '@noble/curves':
