@@ -136,8 +136,8 @@ pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol par
   via walking + `E`, host-unreachable banner + Retry, and host-restart persistence. A dedicated
   reconnect run froze the host (SIGSTOP) during a Restore: the heartbeat surfaced the loss in 7.3 s,
   the button reset from `Restoring…` to `Restore` and showed the rollback error, and the client
-  recovered in 0.3 s after SIGCONT; SIGKILL showed the banner in 0.28 s (Alice) / 0.23 s (Bob) and both
-  clients recovered and synced movement in 2.9 s after restart. Transcripts and screenshots are in
+  recovered in 0.3 s after SIGCONT; SIGKILL showed the banner in 0.28 s (Alice) / 0.23 s (Bob), both
+  clients recovered after restart (Alice measured 2.9 s) and movement synced again. Transcripts and screenshots are in
   `~/.capy/artifacts/captain-capytain/renders/CREA-14/`.
 
 ## Scope and non-goals
