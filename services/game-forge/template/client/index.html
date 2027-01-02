@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Creaton game</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Game arena"></canvas>
+    <header class="brand">
+      <span class="dot" id="brand-dot"></span>
+      <span id="game-name">Game</span>
+      <small id="game-mode">Creaton</small>
+    </header>
+    <section class="hud" aria-live="polite">
+      <div id="status" role="status">Starting the match…</div>
+      <div id="timer"></div>
+      <div id="role"></div>
+      <div id="score"></div>
+      <div id="players"><ol id="leaderboard"></ol></div>
+      <div id="goal"></div>
+    </section>
+    <footer class="help">WASD / arrows to move · share this link to play together</footer>
+    <script src="./config.js"></script>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
