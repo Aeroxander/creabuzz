@@ -124,7 +124,7 @@ build-release:
     cargo build --workspace --release
 
 # Run repo lint, formatting, and repository policy checks
-check: fmt-check clippy web-check app-check app-deploy-check game-rooms-check game-content-check game-host-check game-gateway-check arena-check play-sdk-check play-items-sdk-check babylon-starter-check godot-starter-check security-review-check file-size-check majeur-fork-check
+check: fmt-check clippy web-check app-check app-deploy-check game-rooms-check game-content-check game-host-check game-gateway-check game-hub-check game-forge-check hubweb-check arena-check play-sdk-check play-items-sdk-check babylon-starter-check godot-starter-check security-review-check file-size-check majeur-fork-check
 
 # The Majeur fork may differ from upstream only inside its marked patch
 # regions (docs/token-voting-design.md §7). Strip those and the copy must be
@@ -218,7 +218,7 @@ _ensure-migrations: _ensure-services
     ./scripts/seed-local-community.sh
 
 # Run all checks suitable for CI / pre-push (no infra needed)
-ci: check test-unit web-build app-test app-build game-rooms-test game-content-test game-host-test game-gateway-test arena-test play-sdk-test play-items-sdk-test babylon-starter-test godot-starter-test
+ci: check test-unit web-build app-test app-build game-rooms-test game-content-test game-host-test game-gateway-test game-hub-test game-forge-test hubweb-test hubweb-build arena-test play-sdk-test play-items-sdk-test babylon-starter-test godot-starter-test
 
 # ─── Test ─────────────────────────────────────────────────────────────────────
 
@@ -624,6 +624,24 @@ game-gateway-check:
 game-gateway-test:
     cd services/game-gateway && pnpm test
 
+# Run the prompt → Play game forge service (game spec, build, trusted room)
+game-forge:
+    cd services/game-forge && pnpm start
+
+game-forge-check:
+    cd services/game-forge && pnpm check
+
+game-forge-test:
+    cd services/game-forge && pnpm test
+
+# Check the creation-hub genre package (host runtime, prompt planner, revisions)
+game-hub-check:
+    cd packages/game-hub && pnpm check
+
+# Run the creation-hub genre package tests (in-process host runtime, no browser)
+game-hub-test:
+    cd packages/game-hub && pnpm test
+
 # Run the game-items contract tests (Foundry)
 game-items-test:
     cd contracts/pot && forge test --match-contract GameItemsTest
@@ -700,9 +718,27 @@ babylon-starter-check:
 babylon-starter-test:
     cd starters/babylon-multiplayer && pnpm test
 
+# Run the creation-hub Three.js client (Vite dev server on 127.0.0.1:3200)
+hubweb:
+    cd hubweb && pnpm dev
+
+# Build the creation-hub Three.js client (production bundle in hubweb/dist)
+hubweb-build:
+    cd hubweb && pnpm build
+
+hubweb-check:
+    cd hubweb && pnpm check
+
+hubweb-test:
+    cd hubweb && pnpm test
+
 # Run both Play games locally behind the hub portals (Arena 127.0.0.1:4175/play, Orb Collect 127.0.0.1:4185/play)
 play-games-local:
     node scripts/play-games-local.mjs
+
+# Start the whole local creation-hub stack in one command (hub host 4200, forge 3140, Play games 4175/4185, hubweb 3200); open http://localhost:3200, Ctrl-C stops everything
+metaverse-local:
+    node scripts/metaverse-local.mjs
 
 # Godot 4.6 starter: check the room JS and run its room tests (export needs Godot + web templates)
 godot-starter-check:

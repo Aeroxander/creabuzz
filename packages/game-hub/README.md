@@ -15,8 +15,20 @@ From the repository root (the repo uses Hermit):
 ```sh
 . ./bin/activate-hermit
 pnpm install
+just metaverse-local                           # whole stack, then open http://localhost:3200
+# or individually:
 pnpm --filter @creaton/world-rooms dev:hub     # host on http://127.0.0.1:4200
 ```
+
+`just metaverse-local` (or `node scripts/metaverse-local.mjs`) starts the whole stack in
+order — hub host (`http://127.0.0.1:4200`), game forge (`http://127.0.0.1:3140`), both Play
+dev hosts (`http://127.0.0.1:4175/play`, `http://127.0.0.1:4185/play`) and the hubweb Vite
+dev server (`http://127.0.0.1:3200`) — waits for each health probe, prints the URLs (open
+`http://localhost:3200`) and stops every child on Ctrl-C/SIGTERM. It fails loudly if a port
+is already in use or a service exits. Logs go to `$TMPDIR/metaverse-local/` (override with
+`METAVERSE_LOCAL_LOG_DIR`); ports can be overridden with `METAVERSE_HUB_PORT`,
+`METAVERSE_FORGE_PORT`, `METAVERSE_ARENA_PORT`/`METAVERSE_ARENA_GAME_PORT`,
+`METAVERSE_ORBS_PORT`/`METAVERSE_ORBS_GAME_PORT` and `METAVERSE_HUBWEB_PORT`.
 
 `dev:hub` runs `services/world-rooms`'s CLI with `--adapter @creaton/game-hub/host-adapter
 --config ../../packages/game-hub/examples/hub.json --port 4200`. The config path is relative
