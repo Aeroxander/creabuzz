@@ -157,7 +157,7 @@ export function effectiveRole(
 }
 
 /** Minimum role required for `action` under an already-resolved policy. */
-export function requiredRoleForAction(
+function requiredRoleForAction(
   action: ClaimAction,
   policy: ResolvedClaimPolicy,
 ): ClaimRole {

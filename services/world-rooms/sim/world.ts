@@ -22,19 +22,19 @@ import {
  * trades, coins, cooking, shipping, energy, tools, quests, NPCs) is the same
  * production `game-mmorpg` code the reference host runs.
  */
-export const SIM_HOST_KEYS = serverKeypairFromHex("aa".repeat(32));
+const SIM_HOST_KEYS = serverKeypairFromHex("aa".repeat(32));
 /** Fixed host-clock epoch so calendar anchors and auth timestamps replay exactly. */
 export const SIM_T0_MS = 1_800_000_000_000;
 export const SIM_TICK_RATE_HZ = 20;
-export const SIM_DAY_LENGTH_SECONDS = 2;
+const SIM_DAY_LENGTH_SECONDS = 2;
 /** Five days per season: a 3-night crop can be planted on days 1-2 and harvested before the season rolls. */
-export const SIM_SEASON_DAYS = 5;
+const SIM_SEASON_DAYS = 5;
 export const SIM_TICKS_PER_DAY = SIM_TICK_RATE_HZ * SIM_DAY_LENGTH_SECONDS;
 /** Center of the eight radial plots; every plot edge and both shopkeepers are in range here. */
 export const SIM_HOME = { x: 0, z: 0 } as const;
 export const SIM_MAX_PLAYERS = 8;
 
-export const SIM_PLOTS = [
+const SIM_PLOTS = [
   { plotId: "plot-n", x: 0, z: 2.4, width: 1.6, depth: 2 },
   { plotId: "plot-s", x: 0, z: -2.4, width: 1.6, depth: 2 },
   { plotId: "plot-e", x: 2.4, z: 0, width: 2, depth: 1.6 },
@@ -57,7 +57,7 @@ export const SIM_SEED_PRICES: Record<SimCrop, number> = {
   spinach: 5,
 };
 /** One crop per growing season plus all-season tools and cooking ingredients. */
-export const SIM_CROP_TABLE: Record<SimCrop, GardenCropOptions> = {
+const SIM_CROP_TABLE: Record<SimCrop, GardenCropOptions> = {
   turnip: { name: "Turnip", seasons: ["spring"], days: [1, 1, 1], harvest: 1, sellPrice: 8 },
   potato: { name: "Potato", seasons: ["spring"], days: [1, 1, 1], harvest: 1, sellPrice: 14 },
   carrot: { name: "Carrot", seasons: ["spring", "autumn"], days: [1, 1, 1], harvest: 1, sellPrice: 12 },
@@ -67,7 +67,7 @@ export const SIM_CROP_TABLE: Record<SimCrop, GardenCropOptions> = {
   spinach: { name: "Spinach", seasons: ["autumn"], days: [1, 1, 1], harvest: 1, sellPrice: 10 },
 };
 
-export const SIM_RULES: JsonValue = {
+const SIM_RULES: JsonValue = {
   tickRateHz: SIM_TICK_RATE_HZ,
   movement: { speedUnitsPerSecond: 6, boundsHalfExtent: 24 },
   interest: { enterRadius: 100, exitRadius: 110, cellSize: 20 },
@@ -198,7 +198,7 @@ const SIM_NPCS: NpcDefinition[] = [
 ];
 
 /** Build the compact deterministic Garden world used by the simulator. */
-export function buildSimWorld(options: { seed: number | string } = { seed: 1 }): WorldDefinition {
+function buildSimWorld(options: { seed: number | string } = { seed: 1 }): WorldDefinition {
   return {
     worldId: "sim-garden",
     name: "Simulation Garden",

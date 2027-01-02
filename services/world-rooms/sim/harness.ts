@@ -82,7 +82,7 @@ export type SimEvent =
       note?: string;
     };
 
-export interface SimCommandStats {
+interface SimCommandStats {
   attempted: number;
   delivered: number;
   accepted: number;
@@ -95,7 +95,7 @@ export interface SimCommandStats {
   okByType: Record<string, number>;
 }
 
-export interface SimCoverage {
+interface SimCoverage {
   days: number;
   seasons: string[];
   claims: number;
@@ -123,7 +123,7 @@ export interface SimCoverage {
   harvestedByCrop: Record<string, number>;
 }
 
-export interface SimFailure {
+interface SimFailure {
   tick: number;
   message: string;
 }
@@ -840,5 +840,3 @@ export async function replaySimulation(plan: { options: ResolvedSimOptions; even
   }
   return executeSimulation(options, byTick);
 }
-
-export { SIM_HOME, SIM_T0_MS, SIM_HOST_KEYS, simPlayerKeys } from "./world.js";
