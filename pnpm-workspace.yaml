@@ -6,6 +6,7 @@ packages:
   - "web"
   - "app"
   - "admin-web"
+  - "hubweb"
 allowBuilds:
   esbuild: true
   msgpackr-extract: true
