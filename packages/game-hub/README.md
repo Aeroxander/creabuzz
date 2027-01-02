@@ -23,6 +23,24 @@ pnpm --filter @creaton/world-rooms dev:hub     # host on http://127.0.0.1:4200
 to `services/world-rooms`; the CLI resolves `dataDir` (`.data/hub-host`) against its working
 directory and creates `server.key` there on first start.
 
+The two Play portals in `examples/hub.json` point at the local dev hosts for the reference
+games. Start both from the repository root (builds each game's `dist` when missing, binds
+`127.0.0.1` only, stops both on Ctrl+C/SIGTERM):
+
+```sh
+just play-games-local
+# or: node scripts/play-games-local.mjs
+```
+
+| Portal | Stable URL | Dev host |
+| --- | --- | --- |
+| Arena | `http://127.0.0.1:4175/play` | `games/arena-fps/scripts/dev-host.mjs` (room 3110) |
+| Orb Collect | `http://127.0.0.1:4185/play` | `starters/babylon-multiplayer/scripts/dev-host.mjs` (room 3130) |
+
+Each `/play` route 302-redirects to the live dev link (current room id) and accepts
+`?name=<player>` to seat another player in the same room (default tickets `dev-Arena` /
+`dev-Orb`). These are local dev hosts, not the Play match-ticket flow.
+
 Quick checks against a running host:
 
 ```sh
@@ -74,7 +92,9 @@ opens storage or sockets. `examples/hub.json` defines the slice world:
   inset-by-1 prop area is non-empty).
 - `props: HubProp[]` — seed props; they become **revision 0**. Omitted → `[]`.
 - `portals: HubPortal[]` — **2..8** entries, each a Play target. Omitted → the two default
-  portals (Arena and Orb Collect → `http://localhost:3100/play`).
+  portals (Arena and Orb Collect → the placeholder `http://localhost:3100/play`). `examples/hub.json`
+  overrides them with the two local Play dev hosts: `http://127.0.0.1:4175/play` (Arena FPS) and
+  `http://127.0.0.1:4185/play` (Orb Collect).
 - `features` — default `["presence", "portals", "chat", "prompt-edits", "revisions"]`.
 - `roomType` defaults to `world:<worldId>`, `shardId` to `main`.
 

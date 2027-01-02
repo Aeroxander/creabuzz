@@ -700,6 +700,10 @@ babylon-starter-check:
 babylon-starter-test:
     cd starters/babylon-multiplayer && pnpm test
 
+# Run both Play games locally behind the hub portals (Arena 127.0.0.1:4175/play, Orb Collect 127.0.0.1:4185/play)
+play-games-local:
+    node scripts/play-games-local.mjs
+
 # Godot 4.6 starter: check the room JS and run its room tests (export needs Godot + web templates)
 godot-starter-check:
     cd starters/godot-fps && pnpm check

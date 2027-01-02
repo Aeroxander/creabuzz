@@ -17,6 +17,7 @@ const clientRoot = join(root, "dist/client");
 const serverEntry = join(root, "dist/server/index.js");
 const gamePort = Number(process.env.ARENA_GAME_PORT || 3110);
 const clientPort = Number(process.env.ARENA_CLIENT_PORT || 4175);
+const defaultName = "Arena";
 
 if (!existsSync(serverEntry) || !existsSync(join(clientRoot, "index.html"))) {
   console.error("Run `pnpm --filter @creaton/arena-fps build` first.");
@@ -59,6 +60,37 @@ const game = defineServer({
 });
 await game.listen(gamePort, "127.0.0.1");
 
+// A dev link is handed out before anyone has joined; keep the empty room alive so the link does not go stale.
+const match = await matchMaker.createRoom("arena", {});
+const localRoom = matchMaker.getLocalRoomById(match.roomId);
+if (localRoom) localRoom.autoDispose = false;
+
+function playerName(raw) {
+  const cleaned = (raw ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24);
+  return cleaned || defaultName;
+}
+
+function devLink(name) {
+  const link = new URL(`http://127.0.0.1:${clientPort}/g/dev/client/index.html`);
+  link.searchParams.set("creatonMatchEndpoint", `http://127.0.0.1:${gamePort}`);
+  link.searchParams.set("creatonMatchRoom", match.roomId);
+  link.searchParams.set("creatonMatchTicket", `dev-${name}`);
+  return link;
+}
+
+function redirectToDevLink(url, response) {
+  const target = devLink(playerName(url.searchParams.get("name")));
+  for (const [key, value] of url.searchParams) {
+    if (key === "name" || key.startsWith("creatonMatch")) continue;
+    target.searchParams.append(key, value);
+  }
+  response.writeHead(302, {
+    Location: target.href,
+    "Cache-Control": "no-store",
+  });
+  response.end();
+}
+
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -69,6 +101,10 @@ const types = {
 };
 const web = createServer((request, response) => {
   const url = new URL(request.url ?? "/", clientOrigin);
+  if (url.pathname === "/play" || url.pathname === "/") {
+    redirectToDevLink(url, response);
+    return;
+  }
   if (!url.pathname.startsWith("/g/dev/client/")) {
     response.writeHead(404).end("not found");
     return;
@@ -95,18 +131,10 @@ await new Promise((resolveListen) =>
   web.listen(clientPort, "127.0.0.1", resolveListen),
 );
 
-const match = await matchMaker.createRoom("arena", {});
-// A dev link is handed out before anyone has joined; keep the empty room alive so the link does not go stale.
-const localRoom = matchMaker.getLocalRoomById(match.roomId);
-if (localRoom) localRoom.autoDispose = false;
-const link = new URL(`http://127.0.0.1:${clientPort}/g/dev/client/index.html`);
-link.searchParams.set("creatonMatchEndpoint", `http://127.0.0.1:${gamePort}`);
-link.searchParams.set("creatonMatchRoom", match.roomId);
-link.searchParams.set("creatonMatchTicket", "dev-Arena");
+const stable = `http://127.0.0.1:${clientPort}/play`;
 console.log(
-  `Arena dev host\n  client: ${link.href}\n  another player: add one more page to the same link with ticket=dev-<name>`,
+  `Arena dev host\n  stable: ${stable} (add ?name=<player> for another player)\n  client: ${devLink(defaultName).href}\n  room: ${match.roomId} · endpoint: http://127.0.0.1:${gamePort}`,
 );
-console.log(`  room: ${match.roomId} · endpoint: http://127.0.0.1:${gamePort}`);
 
 let stopping = false;
 async function stop() {
