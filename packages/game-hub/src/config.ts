@@ -14,6 +14,12 @@ import {
   MIN_INVITE_TTL_SECONDS,
 } from "./invites.js";
 import {
+  DEFAULT_CHAT_BLOCKED_WORDS,
+  isChatFilterMode,
+  normalizePubkey,
+  type ChatFilterMode,
+} from "./safety.js";
+import {
   MAX_ABS_COORDINATE,
   MAX_OPS_PER_PLAN,
   MAX_OPS_PER_PLAN_HARD,
@@ -271,6 +277,44 @@ export const DEFAULT_REACT_TTL_SECONDS = 2;
 export const MIN_TRANSIENT_TTL_SECONDS = 1;
 export const MAX_TRANSIENT_TTL_SECONDS = 30;
 
+export interface HubModerationConfig {
+  /** Pubkeys allowed to run owner-only moderation commands (kick/ban/unban/freeze/auditLog). */
+  ownerPubkeys?: string[];
+  /** Distinct reporters on one player before an automatic global mute. Default 3, range 1..100. */
+  autoMuteReports?: number;
+  /** Duration in seconds of an automatic global mute. Default 600, range 1..86400. */
+  autoMuteSeconds?: number;
+  /** Chat filter mode. Default "reject". */
+  chatFilter?: ChatFilterMode;
+  /** Word list for the chat filter. Omitted uses the default tiny list; [] disables words. */
+  chatBlockedWords?: string[];
+  /** Maximum audit entries kept in the ring. Default 500, range 1..5000. */
+  auditLimit?: number;
+  /** Minimum milliseconds between accepted reports from one reporter. Default 1000, range 0..60000. */
+  reportIntervalMs?: number;
+}
+
+export interface ResolvedHubModerationConfig {
+  ownerPubkeys: string[];
+  autoMuteReports: number;
+  autoMuteSeconds: number;
+  chatFilter: ChatFilterMode;
+  chatBlockedWords: string[];
+  auditLimit: number;
+  reportIntervalMs: number;
+}
+
+export const DEFAULT_AUTO_MUTE_REPORTS = 3;
+export const DEFAULT_AUTO_MUTE_SECONDS = 600;
+export const DEFAULT_CHAT_FILTER: ChatFilterMode = "reject";
+export const DEFAULT_AUDIT_LIMIT = 500;
+export const MAX_AUDIT_LIMIT = 5000;
+export const DEFAULT_REPORT_INTERVAL_MS = 1000;
+export const MAX_REPORT_INTERVAL_MS = 60_000;
+export const MAX_OWNER_PUBKEYS = 64;
+export const MAX_BLOCKED_WORDS = 64;
+export const MAX_BLOCKED_WORD_LENGTH = 40;
+
 export interface HubHostConfig {
   serverId: string;
   /** Public base URL of this host, e.g. http://localhost:4200. */
@@ -297,6 +341,8 @@ export interface HubHostConfig {
   invites?: HubInvitesConfig;
   /** Emote/react settings. Defaults to ≤ 2/s per player and 2 s event lifetime. */
   presence?: HubPresenceConfig;
+  /** Safety baseline settings: owner pubkeys, auto-mute, chat filter and audit ring. */
+  moderation?: HubModerationConfig;
   /** Omit to open the default "The Commons" world. */
   worlds?: HubWorldDefinition[];
 }
@@ -326,6 +372,7 @@ export interface ResolvedHubHostConfig {
   planner: ResolvedHubPlannerConfig;
   invites: ResolvedHubInvitesConfig;
   presence: ResolvedHubPresenceConfig;
+  moderation: ResolvedHubModerationConfig;
   worlds: ResolvedHubWorldDefinition[];
 }
 
@@ -879,11 +926,139 @@ function resolvePresenceConfig(raw: unknown, env: NodeJS.ProcessEnv): ResolvedHu
   return { emoteMinIntervalMs, reactMinIntervalMs, emoteTtlSeconds, reactTtlSeconds };
 }
 
+function resolveOwnerPubkeys(raw: unknown, env: NodeJS.ProcessEnv): string[] {
+  let source: unknown;
+  let sourceName = "moderation.ownerPubkeys";
+  if (raw !== undefined) {
+    source = raw;
+  } else {
+    const envValue = envString(env, "HUB_OWNER_PUBKEYS");
+    if (envValue === undefined) return [];
+    source = envValue
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    sourceName = "HUB_OWNER_PUBKEYS";
+  }
+  if (!Array.isArray(source)) fail(`${sourceName} must be an array of 64-character hex public keys`);
+  if (source.length > MAX_OWNER_PUBKEYS) fail(`${sourceName} supports at most ${MAX_OWNER_PUBKEYS} entries`);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of source) {
+    if (typeof item !== "string") fail(`${sourceName} must contain only pubkey strings`);
+    const normalized = normalizePubkey(item);
+    if (normalized === null) fail(`${sourceName} entries must be 64-character lowercase hex public keys`);
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      result.push(normalized);
+    }
+  }
+  return result;
+}
+
+function resolveBlockedWords(raw: unknown, env: NodeJS.ProcessEnv): string[] {
+  let source: unknown[];
+  let sourceName = "moderation.chatBlockedWords";
+  if (raw !== undefined) {
+    if (!Array.isArray(raw)) fail("moderation.chatBlockedWords must be an array of strings");
+    source = raw;
+  } else {
+    const envValue = envString(env, "HUB_CHAT_BLOCKED_WORDS");
+    if (envValue === undefined) return [...DEFAULT_CHAT_BLOCKED_WORDS];
+    source = envValue
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    sourceName = "HUB_CHAT_BLOCKED_WORDS";
+  }
+  if (source.length > MAX_BLOCKED_WORDS) fail(`${sourceName} supports at most ${MAX_BLOCKED_WORDS} entries`);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of source) {
+    if (typeof item !== "string" || item.trim().length === 0) {
+      fail(`${sourceName} must contain only non-empty strings`);
+    }
+    const word = item.trim().toLowerCase();
+    if (word.length > MAX_BLOCKED_WORD_LENGTH) {
+      fail(`${sourceName} entries must be at most ${MAX_BLOCKED_WORD_LENGTH} characters`);
+    }
+    if (!seen.has(word)) {
+      seen.add(word);
+      result.push(word);
+    }
+  }
+  return result;
+}
+
+function resolveModerationConfig(raw: unknown, env: NodeJS.ProcessEnv): ResolvedHubModerationConfig {
+  if (raw !== undefined && !isRecord(raw)) fail("moderation must be an object");
+  const moderation = raw === undefined ? {} : (raw as Record<string, unknown>);
+  const ownerPubkeys = resolveOwnerPubkeys(moderation.ownerPubkeys, env);
+
+  const envAutoMuteReports = envInteger(env, "HUB_AUTO_MUTE_REPORTS");
+  const autoMuteReports =
+    moderation.autoMuteReports !== undefined
+      ? requireInteger(moderation.autoMuteReports, "moderation.autoMuteReports", 1, 100)
+      : envAutoMuteReports !== undefined
+        ? requireInteger(envAutoMuteReports, "HUB_AUTO_MUTE_REPORTS", 1, 100)
+        : DEFAULT_AUTO_MUTE_REPORTS;
+
+  const envAutoMuteSeconds = envInteger(env, "HUB_AUTO_MUTE_SECONDS");
+  const autoMuteSeconds =
+    moderation.autoMuteSeconds !== undefined
+      ? requireInteger(moderation.autoMuteSeconds, "moderation.autoMuteSeconds", 1, 86_400)
+      : envAutoMuteSeconds !== undefined
+        ? requireInteger(envAutoMuteSeconds, "HUB_AUTO_MUTE_SECONDS", 1, 86_400)
+        : DEFAULT_AUTO_MUTE_SECONDS;
+
+  let chatFilter: ChatFilterMode = DEFAULT_CHAT_FILTER;
+  if (moderation.chatFilter !== undefined) {
+    if (!isChatFilterMode(moderation.chatFilter)) {
+      fail('moderation.chatFilter must be "reject", "redact" or "off"');
+    }
+    chatFilter = moderation.chatFilter;
+  } else {
+    const envFilter = envString(env, "HUB_CHAT_FILTER");
+    if (envFilter !== undefined) {
+      if (!isChatFilterMode(envFilter)) fail('HUB_CHAT_FILTER must be "reject", "redact" or "off"');
+      chatFilter = envFilter;
+    }
+  }
+
+  const chatBlockedWords = resolveBlockedWords(moderation.chatBlockedWords, env);
+
+  const envAuditLimit = envInteger(env, "HUB_AUDIT_LIMIT");
+  const auditLimit =
+    moderation.auditLimit !== undefined
+      ? requireInteger(moderation.auditLimit, "moderation.auditLimit", 1, MAX_AUDIT_LIMIT)
+      : envAuditLimit !== undefined
+        ? requireInteger(envAuditLimit, "HUB_AUDIT_LIMIT", 1, MAX_AUDIT_LIMIT)
+        : DEFAULT_AUDIT_LIMIT;
+
+  const envReportInterval = envInteger(env, "HUB_REPORT_INTERVAL_MS");
+  const reportIntervalMs =
+    moderation.reportIntervalMs !== undefined
+      ? requireInteger(moderation.reportIntervalMs, "moderation.reportIntervalMs", 0, MAX_REPORT_INTERVAL_MS)
+      : envReportInterval !== undefined
+        ? requireInteger(envReportInterval, "HUB_REPORT_INTERVAL_MS", 0, MAX_REPORT_INTERVAL_MS)
+        : DEFAULT_REPORT_INTERVAL_MS;
+
+  return {
+    ownerPubkeys,
+    autoMuteReports,
+    autoMuteSeconds,
+    chatFilter,
+    chatBlockedWords,
+    auditLimit,
+    reportIntervalMs,
+  };
+}
+
 /**
  * Resolve defaults and validate host configuration before the host opens
  * storage or sockets. Omitted `worlds` opens the single default hub world.
- * `env` supplies planner, invite and presence environment overrides (the host
- * adapter passes `process.env`; tests pass an explicit object or omit it).
+ * `env` supplies planner, invite, presence and moderation environment overrides
+ * (the host adapter passes `process.env`; tests pass an explicit object or omit it).
  */
 export function resolveHostConfig(config: HubHostConfig, env: NodeJS.ProcessEnv = {}): ResolvedHubHostConfig {
   if (!isRecord(config)) fail("config must be an object");
@@ -925,6 +1100,7 @@ export function resolveHostConfig(config: HubHostConfig, env: NodeJS.ProcessEnv 
   const planner = resolvePlannerConfig(config.planner, env);
   const invites = resolveInvitesConfig(config.invites, env);
   const presence = resolvePresenceConfig(config.presence, env);
+  const moderation = resolveModerationConfig(config.moderation, env);
 
   const rawWorlds: unknown = config.worlds === undefined ? DEFAULT_HUB_WORLDS : config.worlds;
   if (!Array.isArray(rawWorlds) || rawWorlds.length === 0) fail("at least one world is required");
@@ -956,6 +1132,7 @@ export function resolveHostConfig(config: HubHostConfig, env: NodeJS.ProcessEnv 
     planner,
     invites,
     presence,
+    moderation,
     worlds,
   };
 }

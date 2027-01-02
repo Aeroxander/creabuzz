@@ -41,6 +41,30 @@ import {
 import { runtimeSettings, type HubRuntimeSettings, type ResolvedHubHostConfig, type ResolvedHubWorldDefinition } from "./config.js";
 import { createHubInviteToken, findInvitePlacement, verifyHubInviteToken } from "./invites.js";
 import {
+  MAX_REASON_LENGTH,
+  MAX_REPORT_ID_LENGTH,
+  MAX_REPORT_MESSAGE_ID_LENGTH,
+  MAX_REPORT_NOTE_LENGTH,
+  MAX_SAFETY_LIST_ENTRIES,
+  MAX_STORED_REPORTS,
+  REPORT_REASONS,
+  REPORT_TARGET_TYPES,
+  SAFETY_FILE_SUFFIX,
+  cloneHubSafetyState,
+  emptyHubSafetyState,
+  filterChatText,
+  isReportReason,
+  isReportTargetType,
+  normalizePubkey,
+  pushAuditEntry,
+  sanitizeAuditDetail,
+  validateHubSafetyState,
+  type HubAuditEntry,
+  type HubReportRecord,
+  type HubSafetyState,
+  type ReportTargetType,
+} from "./safety.js";
+import {
   DEFAULT_PLAN_SUGGESTIONS,
   PROMPT_PLAN_HELP,
   assemblePlan,
@@ -71,6 +95,7 @@ import {
   ensureHubPlayer,
   fallbackDisplayName,
   hubStateHash,
+  isValidPropId,
   softStateOfPlayer,
   validateHubSave,
   validateHubSoftStateMap,
@@ -87,6 +112,15 @@ import {
 
 /** WebSocket close code used when a host moderator kicks a player. */
 export const MODERATION_KICK_CLOSE_CODE = 4001;
+
+/** Readable rejection returned for any muted player (host moderation or auto-mute). */
+export const HUB_MUTED_ERROR = "You are muted." as const;
+
+/** Readable rejection for owner-only moderation commands. */
+export const HUB_NOT_OWNER_ERROR = "Only the host owner can run this command." as const;
+
+/** Readable rejection for world actions blocked while the world is frozen. */
+export const HUB_WORLD_FROZEN_ERROR = "The world is frozen by the host owner." as const;
 
 export const HUB_CHAT_EVENT = "hub:chat" as const;
 export const HUB_REVISION_EVENT = "hub:revision" as const;
@@ -270,6 +304,9 @@ export interface HubRuntimeCreateParams {
   validate?: (value: unknown) => value is HubSave;
   /** Override the prompt planner provider (tests inject a fake). */
   planner?: HubPlanner;
+  /** Override the persisted safety sidecar store (tests). */
+  safetyStore?: SnapshotStore<HubSafetyState>;
+  safetyPath?: string;
 }
 
 interface HubSession {
@@ -324,12 +361,17 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
   readonly startedAt: number;
   readonly storePath: string;
   readonly lockPath: string;
+  readonly safetyPath: string;
 
   /** Set by the host once the Colyseus room exists. */
   roomId?: string;
 
   private readonly store: HubRuntimeStore;
   private readonly lock: HubRuntimeLock | null;
+  private readonly safetyStore: SnapshotStore<HubSafetyState>;
+  private safetyState: HubSafetyState;
+  private safetyQueue: Promise<void> = Promise.resolve();
+  private readonly lastReportAtByPubkey = new Map<string, number>();
   private readonly sessions = new Map<string, HubSession>();
   private readonly sessionsByPubkey = new Map<string, string>();
   private readonly moderation?: HostedWorldModeration;
@@ -364,6 +406,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     lock: HubRuntimeLock | null;
     storePath: string;
     lockPath: string;
+    safetyPath: string;
+    safetyStore: SnapshotStore<HubSafetyState>;
+    safetyState: HubSafetyState;
     state: HubSave;
     clock: WorldClock;
     now: () => number;
@@ -389,6 +434,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     this.lock = params.lock;
     this.storePath = params.storePath;
     this.lockPath = params.lockPath;
+    this.safetyPath = params.safetyPath;
+    this.safetyStore = params.safetyStore;
+    this.safetyState = params.safetyState;
     this.grid = new InterestGrid<HubGridEntity>(this.settings.interest);
     this.router = new CommandRouter<HubSave>(
       { worldId: this.world.worldId, shardId: this.world.shardId, rulesetHash: this.rulesetHash },
@@ -409,6 +457,16 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     this.router.register("createInvite", (context) => this.handleCreateInvite(context));
     this.router.register("emote", (context) => this.handleEmote(context));
     this.router.register("react", (context) => this.handleReact(context));
+    this.router.register("report", (context) => this.handleReport(context));
+    this.router.register("mute", (context) => this.handleMute(context));
+    this.router.register("unmute", (context) => this.handleUnmute(context));
+    this.router.register("block", (context) => this.handleBlock(context));
+    this.router.register("unblock", (context) => this.handleUnblock(context));
+    this.router.register("kick", (context) => this.handleKick(context));
+    this.router.register("ban", (context) => this.handleBan(context));
+    this.router.register("unban", (context) => this.handleUnban(context));
+    this.router.register("freeze", (context) => this.handleFreeze(context));
+    this.router.register("auditLog", (context) => this.handleAuditLog(context));
     this.plannerMode = params.config.planner.mode;
     if (this.plannerMode !== "off") {
       if (params.planner) {
@@ -440,11 +498,20 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     const worldDir = path.join(config.dataDir, "worlds");
     const storePath = params.storePath ?? path.join(worldDir, `${world.worldId}.json`);
     const lockPath = params.lockPath ?? path.join(worldDir, `${world.worldId}.lock`);
+    const safetyPath = params.safetyPath ?? path.join(worldDir, `${world.worldId}${SAFETY_FILE_SUFFIX}`);
     const store = params.store ?? new JsonFileStore<HubSave>(storePath, { validate });
+    const safetyStore =
+      params.safetyStore ??
+      new JsonFileStore<HubSafetyState>(safetyPath, { validate: validateHubSafetyState });
     const lock = params.lock === undefined ? new InstanceLock(lockPath) : params.lock;
     await lock?.acquire();
     try {
       const snapshot = await store.load();
+      const loadedSafety = await safetyStore.load();
+      if (loadedSafety && !validateHubSafetyState(loadedSafety)) {
+        throw new Error(`game-hub: stored safety state for ${world.worldId} failed validation`);
+      }
+      const safetyState = loadedSafety ?? emptyHubSafetyState();
       if (snapshot) {
         if (!validate(snapshot)) {
           throw new Error(`game-hub: stored state for ${world.worldId} failed validation`);
@@ -486,6 +553,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
         lock,
         storePath,
         lockPath,
+        safetyPath,
+        safetyStore,
+        safetyState,
         state,
         clock,
         now,
@@ -565,6 +635,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     for (const entity of visible.visible) {
       if (entity.pubkey === session.pubkey) continue;
       if (!this.sessionsByPubkey.has(entity.pubkey)) continue;
+      if (this.isHiddenFrom(session.pubkey, entity.pubkey, "interest")) continue;
       const other = this.currentPlayer(entity.pubkey);
       if (!other) continue;
       players.push({ pubkey: other.pubkey, name: other.name, x: other.x, z: other.z, yaw: other.yaw });
@@ -601,6 +672,19 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
 
   private broadcastEvent(event: WorldEvent): void {
     for (const session of this.sessions.values()) {
+      try {
+        session.transport.send("world:event", event);
+      } catch (error) {
+        console.error(`game-hub: failed to send event to ${session.sessionId}`, error);
+      }
+    }
+  }
+
+  /** Broadcast chat to every session except those that muted or blocked the sender. */
+  private broadcastChat(data: HubChatEventData): void {
+    const event: WorldEvent = { type: HUB_CHAT_EVENT, data };
+    for (const session of this.sessions.values()) {
+      if (session.pubkey !== data.from && this.isHiddenFrom(session.pubkey, data.from, "chat")) continue;
       try {
         session.transport.send("world:event", event);
       } catch (error) {
@@ -658,11 +742,12 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
   private broadcastToInterested(
     fromPubkey: string,
     event: WorldEvent,
-    options: { includeSelf: boolean; sessions?: HubSession[] },
+    options: { includeSelf: boolean; sessions?: HubSession[]; kind: "emote" | "react" | "presence" },
   ): void {
     const targets = options.sessions ?? this.interestedSessionsFor(fromPubkey, options.includeSelf);
     for (const session of targets) {
       if (!this.sessions.has(session.sessionId)) continue;
+      if (session.pubkey !== fromPubkey && this.isHiddenFrom(session.pubkey, fromPubkey, options.kind)) continue;
       try {
         session.transport.send("world:event", event);
       } catch (error) {
@@ -712,6 +797,159 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     const raw = this.newId().replace(/[^A-Za-z0-9._-]/g, "-");
     const base = (raw || "invite").slice(0, 64 - suffix.length);
     return `${base}${suffix}`;
+  }
+
+  /** Deep copy of the persisted safety state (tests/admin). */
+  safetySnapshot(): HubSafetyState {
+    return cloneHubSafetyState(this.safetyState);
+  }
+
+  private isOwner(pubkey: string): boolean {
+    return this.config.moderation.ownerPubkeys.includes(pubkey);
+  }
+
+  /** Banned by the host safety list or by the external host moderation seam. */
+  isBanned(pubkey: string): boolean {
+    if (this.moderation?.isBanned(pubkey)) return true;
+    const normalized = normalizePubkey(pubkey);
+    return normalized !== null && Object.hasOwn(this.safetyState.bans, normalized);
+  }
+
+  /** Muted by an active auto-mute window or by the external host moderation seam. */
+  isMuted(pubkey: string): boolean {
+    if (this.moderation?.isMuted(pubkey)) return true;
+    const normalized = normalizePubkey(pubkey);
+    if (normalized === null) return false;
+    const auto = Object.hasOwn(this.safetyState.autoMutes, normalized)
+      ? this.safetyState.autoMutes[normalized]
+      : undefined;
+    return auto !== undefined && auto.until > this.nowSeconds();
+  }
+
+  isFrozen(): boolean {
+    return this.safetyState.freeze.frozen;
+  }
+
+  private isBlockedBy(viewerPubkey: string, sourcePubkey: string): boolean {
+    const list = Object.hasOwn(this.safetyState.blocks, viewerPubkey)
+      ? this.safetyState.blocks[viewerPubkey]
+      : undefined;
+    return list !== undefined && list.includes(sourcePubkey);
+  }
+
+  private isMutedBy(viewerPubkey: string, sourcePubkey: string): boolean {
+    const list = Object.hasOwn(this.safetyState.mutes, viewerPubkey)
+      ? this.safetyState.mutes[viewerPubkey]
+      : undefined;
+    return list !== undefined && list.includes(sourcePubkey);
+  }
+
+  private isHiddenFrom(
+    viewerPubkey: string,
+    sourcePubkey: string,
+    kind: "chat" | "emote" | "react" | "presence" | "interest",
+  ): boolean {
+    if (viewerPubkey === sourcePubkey) return false;
+    if (this.isBlockedBy(viewerPubkey, sourcePubkey)) return true;
+    if (kind === "chat" || kind === "emote" || kind === "react") {
+      return this.isMutedBy(viewerPubkey, sourcePubkey);
+    }
+    return false;
+  }
+
+  private enqueueSafety<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.safetyQueue.then(fn, fn);
+    this.safetyQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /**
+   * Apply one safety mutation to a copy, persist it before swapping it in, and
+   * return the mutation's value. A failed write leaves memory unchanged.
+   */
+  private async commitSafetyMutation<T>(
+    mutate: (draft: HubSafetyState) => T,
+  ): Promise<{ ok: true; value: T } | { ok: false; result: CommandResult }> {
+    return this.enqueueSafety(async () => {
+      const draft = cloneHubSafetyState(this.safetyState);
+      let value: T;
+      try {
+        value = mutate(draft);
+      } catch (error) {
+        console.error(`game-hub: safety mutation failed for ${this.world.worldId}`, error);
+        return {
+          ok: false as const,
+          result: {
+            ok: false as const,
+            error: "The moderation command failed on the host.",
+            code: "internal_error",
+          },
+        };
+      }
+      try {
+        await this.safetyStore.save(draft);
+      } catch (error) {
+        console.error(`game-hub: failed to persist safety state for ${this.world.worldId}`, error);
+        return {
+          ok: false as const,
+          result: {
+            ok: false as const,
+            error: "The host could not save moderation state. Try again.",
+            code: "storage_unavailable",
+          },
+        };
+      }
+      this.safetyState = draft;
+      return { ok: true as const, value };
+    });
+  }
+
+  /** Append one audit entry and persist the sidecar; failures are logged, never thrown. */
+  private async appendAudit(entry: HubAuditEntry): Promise<void> {
+    try {
+      await this.commitSafetyMutation((draft) => {
+        pushAuditEntry(draft, entry, this.config.moderation.auditLimit);
+      });
+    } catch (error) {
+      console.error(`game-hub: failed to append audit entry for ${this.world.worldId}`, error);
+    }
+  }
+
+  private auditEntry(
+    kind: HubAuditEntry["kind"],
+    actorPubkey: string,
+    detail: string,
+    options: { at?: number; targetPubkey?: string } = {},
+  ): HubAuditEntry {
+    return {
+      at: options.at ?? this.nowSeconds(),
+      kind,
+      actorPubkey,
+      ...(options.targetPubkey === undefined ? {} : { targetPubkey: options.targetPubkey }),
+      detail: sanitizeAuditDetail(detail),
+    };
+  }
+
+  private notOwner(): CommandResult {
+    return { ok: false, error: HUB_NOT_OWNER_ERROR, code: "not_owner" };
+  }
+
+  private mutedRejection(): CommandResult {
+    return { ok: false, error: HUB_MUTED_ERROR, code: "muted" };
+  }
+
+  private frozenRejection(pubkey: string): CommandResult | null {
+    if (!this.safetyState.freeze.frozen) return null;
+    if (this.isOwner(pubkey)) return null;
+    const reason = this.safetyState.freeze.reason;
+    return {
+      ok: false,
+      error: reason ? `${HUB_WORLD_FROZEN_ERROR} (${reason})` : HUB_WORLD_FROZEN_ERROR,
+      code: "world_frozen",
+    };
   }
 
   markDirty(): void {
@@ -776,7 +1014,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       return { ok: false, reason: "invalid_player_pubkey" };
     }
     // Banned players are refused before the auth proof is validated or consumed.
-    if (this.moderation?.isBanned(options.pubkey)) return { ok: false, reason: "banned" };
+    if (this.isBanned(options.pubkey)) return { ok: false, reason: "banned" };
 
     // A supplied invite must verify before the auth proof is consumed, so a
     // tampered/expired/wrong-world token never burns the player's proof.
@@ -883,8 +1121,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     this.broadcastToInterested(
       options.pubkey,
       { type: HUB_PRESENCE_EVENT, data: presence as unknown as JsonValue },
-      { includeSelf: false },
+      { includeSelf: false, kind: "presence" },
     );
+    await this.appendAudit(this.auditEntry("join", options.pubkey, player.name, { at: now }));
     return { ok: true };
   }
 
@@ -910,7 +1149,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       this.broadcastToInterested(
         session.pubkey,
         { type: HUB_PRESENCE_EVENT, data: presence as unknown as JsonValue },
-        { includeSelf: false, sessions: recipients },
+        { includeSelf: false, sessions: recipients, kind: "presence" },
       );
     }
     return true;
@@ -918,7 +1157,11 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
 
   /** Drop a session. Props, revisions and the player's identity/position stay. */
   async leaveSession(sessionId: string): Promise<void> {
-    this.removeSession(sessionId);
+    const pubkey = this.sessions.get(sessionId)?.pubkey;
+    const removed = this.removeSession(sessionId);
+    if (removed && pubkey !== undefined) {
+      await this.appendAudit(this.auditEntry("leave", pubkey, "left"));
+    }
   }
 
   /**
@@ -930,16 +1173,28 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
   kick(pubkey: string, reason = "kicked"): boolean {
     const normalized = pubkey.trim().toLowerCase();
     if (!PUBKEY_RE.test(normalized)) return false;
-    const session = this.sessionForPubkey(normalized);
-    if (!session) return false;
-    if (session.transport.close) {
-      try {
-        session.transport.close(MODERATION_KICK_CLOSE_CODE, reason);
-      } catch (error) {
-        console.error(`game-hub: failed to close session ${session.sessionId} for ${normalized}`, error);
-      }
+    const kicked = this.disconnectPlayerSessions(normalized, reason);
+    if (kicked) {
+      void this.appendAudit(
+        this.auditEntry("kick", this.config.keypair.pubkey, reason, { targetPubkey: normalized }),
+      );
     }
-    this.removeSession(session.sessionId);
+    return kicked;
+  }
+
+  private disconnectPlayerSessions(pubkey: string, reason: string): boolean {
+    const targets = [...this.sessions.values()].filter((session) => session.pubkey === pubkey);
+    if (targets.length === 0) return false;
+    for (const session of targets) {
+      if (session.transport.close) {
+        try {
+          session.transport.close(MODERATION_KICK_CLOSE_CODE, reason);
+        } catch (error) {
+          console.error(`game-hub: failed to close session ${session.sessionId} for ${pubkey}`, error);
+        }
+      }
+      this.removeSession(session.sessionId);
+    }
     return true;
   }
 
@@ -1084,9 +1339,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       return { ok: false, error: "Chat needs text.", code: "invalid_payload" };
     }
     const pubkey = context.command.playerPubkey;
-    if (this.moderation?.isMuted(pubkey)) {
-      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
-    }
+    if (this.isMuted(pubkey)) return this.mutedRejection();
+    const frozen = this.frozenRejection(pubkey);
+    if (frozen) return frozen;
     const text = payload.text.trim();
     if (text.length === 0) {
       return { ok: false, error: "Write a message before sending.", code: "chat_empty" };
@@ -1095,6 +1350,19 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       return { ok: false, error: "Chat must be a single line of plain text.", code: "invalid_chat_text" };
     }
     if ([...text].length > this.settings.chat.maxLength) {
+      return {
+        ok: false,
+        error: `Chat can be at most ${this.settings.chat.maxLength} characters.`,
+        code: "chat_too_long",
+      };
+    }
+    const filtered = filterChatText(text, {
+      mode: this.config.moderation.chatFilter,
+      blockedWords: this.config.moderation.chatBlockedWords,
+    });
+    if (!filtered.ok) return { ok: false, error: filtered.error, code: filtered.code };
+    const outgoingText = filtered.text;
+    if ([...outgoingText].length > this.settings.chat.maxLength) {
       return {
         ok: false,
         error: `Chat can be at most ${this.settings.chat.maxLength} characters.`,
@@ -1115,17 +1383,19 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     }
     session.lastChatAt = nowMs;
     const name = this.playerName(pubkey);
-    const data: HubChatEventData = { from: pubkey, name, text, at: context.now };
-    this.broadcastEvent({ type: HUB_CHAT_EVENT, data });
+    const data: HubChatEventData = { from: pubkey, name, text: outgoingText, at: context.now };
+    this.broadcastChat(data);
     return { ok: true, result: data };
   }
 
-  private handleCreateInvite(context: CommandContext<HubSave>): CommandResult {
+  private async handleCreateInvite(context: CommandContext<HubSave>): Promise<CommandResult> {
     const payload = context.command.payload;
     if (payload !== undefined && payload !== null && !isRecord(payload)) {
       return { ok: false, error: "createInvite takes no fields.", code: "invalid_payload" };
     }
     const pubkey = context.command.playerPubkey;
+    const frozen = this.frozenRejection(pubkey);
+    if (frozen) return frozen;
     const session = this.sessionForPubkey(pubkey);
     if (!session) {
       return { ok: false, error: "Join the world before creating an invite.", code: "not_joined" };
@@ -1171,6 +1441,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       shardId: this.world.shardId,
       inviter: pubkey,
     };
+    await this.appendAudit(
+      this.auditEntry("invite_create", pubkey, `expires ${expiresAt}`, { at: context.now }),
+    );
     return { ok: true, result: { ok: true, invite } as unknown as JsonValue };
   }
 
@@ -1180,9 +1453,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       return { ok: false, error: "emote needs an emote name.", code: "invalid_payload" };
     }
     const pubkey = context.command.playerPubkey;
-    if (this.moderation?.isMuted(pubkey)) {
-      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
-    }
+    if (this.isMuted(pubkey)) return this.mutedRejection();
+    const frozen = this.frozenRejection(pubkey);
+    if (frozen) return frozen;
     if (!isHubEmote(payload.emote)) {
       return {
         ok: false,
@@ -1217,7 +1490,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     this.broadcastToInterested(
       pubkey,
       { type: HUB_EMOTE_EVENT, data: data as unknown as JsonValue },
-      { includeSelf: true },
+      { includeSelf: true, kind: "emote" },
     );
     return { ok: true, result: data as unknown as JsonValue };
   }
@@ -1228,9 +1501,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       return { ok: false, error: "react needs an emoji.", code: "invalid_payload" };
     }
     const pubkey = context.command.playerPubkey;
-    if (this.moderation?.isMuted(pubkey)) {
-      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
-    }
+    if (this.isMuted(pubkey)) return this.mutedRejection();
+    const frozen = this.frozenRejection(pubkey);
+    if (frozen) return frozen;
     if (!isHubReaction(payload.emoji)) {
       return {
         ok: false,
@@ -1265,9 +1538,461 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     this.broadcastToInterested(
       pubkey,
       { type: HUB_REACT_EVENT, data: data as unknown as JsonValue },
-      { includeSelf: true },
+      { includeSelf: true, kind: "react" },
     );
     return { ok: true, result: data as unknown as JsonValue };
+  }
+
+  private mintReportId(): string {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const raw = this.newId().replace(/[^A-Za-z0-9._-]/g, "-");
+      const base = (raw || "report").slice(0, MAX_REPORT_ID_LENGTH - 7);
+      const reportId = `report-${base}`;
+      if (!this.safetyState.reports.some((report) => report.reportId === reportId)) {
+        return reportId.slice(0, MAX_REPORT_ID_LENGTH);
+      }
+    }
+    return `report-${randomUUID()}`.slice(0, MAX_REPORT_ID_LENGTH);
+  }
+
+  private async handleReport(context: CommandContext<HubSave>): Promise<CommandResult> {
+    const payload = context.command.payload;
+    if (!isRecord(payload)) {
+      return {
+        ok: false,
+        error: "report needs a targetType, targetId (or pubkey), reason and optional note.",
+        code: "invalid_payload",
+      };
+    }
+    const rawType = payload.targetType;
+    if (!isReportTargetType(rawType)) {
+      return {
+        ok: false,
+        error: `report targetType must be one of ${REPORT_TARGET_TYPES.join(", ")}.`,
+        code: "invalid_payload",
+      };
+    }
+    const targetType: ReportTargetType = rawType;
+    const rawTarget = payload.targetId !== undefined ? payload.targetId : payload.pubkey;
+    if (typeof rawTarget !== "string" || rawTarget.trim().length === 0) {
+      return {
+        ok: false,
+        error: "report needs a targetId (or pubkey for player/chat).",
+        code: "report_invalid_target",
+      };
+    }
+    const reporter = context.command.playerPubkey;
+    let targetId: string;
+    let targetPubkey: string | undefined;
+    if (targetType === "prop") {
+      targetId = rawTarget.trim();
+      if (!isValidPropId(targetId)) {
+        return {
+          ok: false,
+          error: "report prop targetId must be a valid prop id.",
+          code: "report_invalid_target",
+        };
+      }
+    } else {
+      const normalized = normalizePubkey(rawTarget);
+      if (normalized === null) {
+        return {
+          ok: false,
+          error: "report player/chat target must be a 64-character hex pubkey.",
+          code: "report_invalid_target",
+        };
+      }
+      if (normalized === reporter) {
+        return { ok: false, error: "You cannot report yourself.", code: "report_self" };
+      }
+      targetId = normalized;
+      targetPubkey = normalized;
+    }
+    const rawReason = payload.reason;
+    if (!isReportReason(rawReason)) {
+      return {
+        ok: false,
+        error: `report reason must be one of ${REPORT_REASONS.join(", ")}.`,
+        code: "report_invalid_reason",
+      };
+    }
+    const reason = rawReason;
+    let messageId: string | undefined;
+    if (payload.messageId !== undefined) {
+      if (typeof payload.messageId !== "string" || payload.messageId.trim().length === 0) {
+        return {
+          ok: false,
+          error: "report messageId must be a non-empty string when provided.",
+          code: "invalid_payload",
+        };
+      }
+      messageId = payload.messageId.trim();
+      if (messageId.length > MAX_REPORT_MESSAGE_ID_LENGTH || CHAT_CONTROL_CHARS_TEST.test(messageId)) {
+        return {
+          ok: false,
+          error: `report messageId must be one line of at most ${MAX_REPORT_MESSAGE_ID_LENGTH} characters.`,
+          code: "invalid_payload",
+        };
+      }
+    }
+    let note: string | undefined;
+    if (payload.note !== undefined) {
+      if (typeof payload.note !== "string") {
+        return { ok: false, error: "report note must be text.", code: "report_invalid_note" };
+      }
+      const trimmed = payload.note.trim();
+      if (trimmed.length > 0) {
+        if (trimmed.length > MAX_REPORT_NOTE_LENGTH || CHAT_CONTROL_CHARS_TEST.test(trimmed)) {
+          return {
+            ok: false,
+            error: `report note must be one line of at most ${MAX_REPORT_NOTE_LENGTH} characters.`,
+            code: "report_invalid_note",
+          };
+        }
+        note = trimmed;
+      }
+    }
+    const nowMs = this.now();
+    const interval = this.config.moderation.reportIntervalMs;
+    const last = this.lastReportAtByPubkey.get(reporter);
+    if (last !== undefined && nowMs - last < interval) {
+      return {
+        ok: false,
+        error: `Reports are limited to one every ${interval} ms.`,
+        code: "report_rate_limited",
+      };
+    }
+    const reportId = this.mintReportId();
+    const at = context.now;
+    const record: HubReportRecord = {
+      reportId,
+      at,
+      reporterPubkey: reporter,
+      targetType,
+      targetId,
+      ...(targetPubkey === undefined ? {} : { targetPubkey }),
+      ...(messageId === undefined ? {} : { messageId }),
+      reason,
+      ...(note === undefined ? {} : { note }),
+    };
+    const detail = targetType === "prop" ? `prop:${targetId}; reason:${reason}` : `${targetType}:${reason}`;
+    const committed = await this.commitSafetyMutation((draft) => {
+      draft.reports.push(record);
+      while (draft.reports.length > MAX_STORED_REPORTS) draft.reports.shift();
+      pushAuditEntry(
+        draft,
+        this.auditEntry("report", reporter, detail, {
+          at,
+          ...(targetPubkey === undefined ? {} : { targetPubkey }),
+        }),
+        this.config.moderation.auditLimit,
+      );
+      if (targetPubkey === undefined) return;
+      const distinct = new Set(
+        draft.reports
+          .filter((report) => report.targetType !== "prop" && report.targetId === targetPubkey)
+          .map((report) => report.reporterPubkey),
+      ).size;
+      if (distinct >= this.config.moderation.autoMuteReports) {
+        const until = Math.max(
+          draft.autoMutes[targetPubkey]?.until ?? 0,
+          at + this.config.moderation.autoMuteSeconds,
+        );
+        draft.autoMutes[targetPubkey] = {
+          pubkey: targetPubkey,
+          at,
+          until,
+          reportCount: distinct,
+          reason: "auto_mute",
+        };
+        pushAuditEntry(
+          draft,
+          this.auditEntry("mute", reporter, `auto:${distinct} reports; ${this.config.moderation.autoMuteSeconds}s`, {
+            at,
+            targetPubkey,
+          }),
+          this.config.moderation.auditLimit,
+        );
+      }
+    });
+    if (!committed.ok) return committed.result;
+    this.lastReportAtByPubkey.set(reporter, nowMs);
+    if (this.lastReportAtByPubkey.size > MAX_RATE_ENTRIES) {
+      for (const key of this.lastReportAtByPubkey.keys()) {
+        if (key !== reporter) {
+          this.lastReportAtByPubkey.delete(key);
+          break;
+        }
+      }
+    }
+    return { ok: true, result: { ok: true, reportId } as unknown as JsonValue };
+  }
+
+  private async handleReporterList(
+    context: CommandContext<HubSave>,
+    kind: "mute" | "unmute" | "block" | "unblock",
+  ): Promise<CommandResult> {
+    const payload = context.command.payload;
+    if (!isRecord(payload)) {
+      return { ok: false, error: `${kind} needs a pubkey.`, code: "invalid_payload" };
+    }
+    const raw = payload.pubkey !== undefined ? payload.pubkey : payload.targetPubkey;
+    if (typeof raw !== "string") {
+      return { ok: false, error: `${kind} needs a pubkey.`, code: "invalid_payload" };
+    }
+    const target = normalizePubkey(raw);
+    if (target === null) {
+      return {
+        ok: false,
+        error: "pubkey must be a 64-character lowercase hex public key.",
+        code: "invalid_pubkey",
+      };
+    }
+    const actor = context.command.playerPubkey;
+    if (target === actor) {
+      return { ok: false, error: "You cannot target yourself.", code: "invalid_target" };
+    }
+    const isBlock = kind === "block" || kind === "unblock";
+    const adding = kind === "mute" || kind === "block";
+    type ListOutcome = { ok: true } | { ok: false; code: string; error: string };
+    const committed = await this.commitSafetyMutation<ListOutcome>((draft) => {
+      const maps = isBlock ? draft.blocks : draft.mutes;
+      const current = Object.hasOwn(maps, actor) ? [...(maps[actor] ?? [])] : [];
+      if (adding) {
+        if (!current.includes(target)) {
+          if (current.length >= MAX_SAFETY_LIST_ENTRIES) {
+            return {
+              ok: false,
+              code: "safety_limit_reached",
+              error: `The ${isBlock ? "block" : "mute"} list is full (${MAX_SAFETY_LIST_ENTRIES} entries).`,
+            };
+          }
+          current.push(target);
+        }
+        maps[actor] = current;
+      } else {
+        const next = current.filter((item) => item !== target);
+        if (next.length === 0) delete maps[actor];
+        else maps[actor] = next;
+      }
+      pushAuditEntry(
+        draft,
+        this.auditEntry(kind, actor, adding ? "reporter" : "cleared", {
+          at: context.now,
+          targetPubkey: target,
+        }),
+        this.config.moderation.auditLimit,
+      );
+      return { ok: true };
+    });
+    if (!committed.ok) return committed.result;
+    if (!committed.value.ok) {
+      return { ok: false, error: committed.value.error, code: committed.value.code };
+    }
+    this.refreshInterest(context.now);
+    return {
+      ok: true,
+      result: {
+        ok: true,
+        pubkey: target,
+        ...(isBlock ? { blocked: adding } : { muted: adding }),
+      } as unknown as JsonValue,
+    };
+  }
+
+  private handleMute(context: CommandContext<HubSave>): Promise<CommandResult> {
+    return this.handleReporterList(context, "mute");
+  }
+
+  private handleUnmute(context: CommandContext<HubSave>): Promise<CommandResult> {
+    return this.handleReporterList(context, "unmute");
+  }
+
+  private handleBlock(context: CommandContext<HubSave>): Promise<CommandResult> {
+    return this.handleReporterList(context, "block");
+  }
+
+  private handleUnblock(context: CommandContext<HubSave>): Promise<CommandResult> {
+    return this.handleReporterList(context, "unblock");
+  }
+
+  private parseOwnerTarget(
+    payload: unknown,
+    defaultReason: string,
+    command: string,
+  ): { ok: true; pubkey: string; reason: string } | { ok: false; result: CommandResult } {
+    if (!isRecord(payload) || typeof payload.pubkey !== "string") {
+      return {
+        ok: false,
+        result: { ok: false, error: `${command} needs a pubkey.`, code: "invalid_payload" },
+      };
+    }
+    const pubkey = normalizePubkey(payload.pubkey);
+    if (pubkey === null) {
+      return {
+        ok: false,
+        result: {
+          ok: false,
+          error: "pubkey must be a 64-character lowercase hex public key.",
+          code: "invalid_pubkey",
+        },
+      };
+    }
+    let reason = defaultReason;
+    if (payload.reason !== undefined) {
+      if (typeof payload.reason !== "string") {
+        return {
+          ok: false,
+          result: { ok: false, error: `${command} reason must be text.`, code: "invalid_reason" },
+        };
+      }
+      const trimmed = payload.reason.trim();
+      if (trimmed.length > MAX_REASON_LENGTH || CHAT_CONTROL_CHARS_TEST.test(trimmed)) {
+        return {
+          ok: false,
+          result: {
+            ok: false,
+            error: `${command} reason must be one line of at most ${MAX_REASON_LENGTH} characters.`,
+            code: "invalid_reason",
+          },
+        };
+      }
+      if (trimmed.length > 0) reason = trimmed;
+    }
+    return { ok: true, pubkey, reason };
+  }
+
+  private async handleKick(context: CommandContext<HubSave>): Promise<CommandResult> {
+    const actor = context.command.playerPubkey;
+    if (!this.isOwner(actor)) return this.notOwner();
+    const parsed = this.parseOwnerTarget(context.command.payload, "kicked", "kick");
+    if (!parsed.ok) return parsed.result;
+    const committed = await this.commitSafetyMutation((draft) => {
+      pushAuditEntry(
+        draft,
+        this.auditEntry("kick", actor, parsed.reason, { at: context.now, targetPubkey: parsed.pubkey }),
+        this.config.moderation.auditLimit,
+      );
+    });
+    if (!committed.ok) return committed.result;
+    const kicked = this.disconnectPlayerSessions(parsed.pubkey, parsed.reason);
+    return { ok: true, result: { ok: true, kicked, pubkey: parsed.pubkey } as unknown as JsonValue };
+  }
+
+  private async handleBan(context: CommandContext<HubSave>): Promise<CommandResult> {
+    const actor = context.command.playerPubkey;
+    if (!this.isOwner(actor)) return this.notOwner();
+    const parsed = this.parseOwnerTarget(context.command.payload, "banned", "ban");
+    if (!parsed.ok) return parsed.result;
+    const committed = await this.commitSafetyMutation((draft) => {
+      draft.bans[parsed.pubkey] = {
+        pubkey: parsed.pubkey,
+        reason: parsed.reason,
+        at: context.now,
+        by: actor,
+      };
+      pushAuditEntry(
+        draft,
+        this.auditEntry("ban", actor, parsed.reason, { at: context.now, targetPubkey: parsed.pubkey }),
+        this.config.moderation.auditLimit,
+      );
+    });
+    if (!committed.ok) return committed.result;
+    this.disconnectPlayerSessions(parsed.pubkey, parsed.reason);
+    return { ok: true, result: { ok: true, banned: true, pubkey: parsed.pubkey } as unknown as JsonValue };
+  }
+
+  private async handleUnban(context: CommandContext<HubSave>): Promise<CommandResult> {
+    const actor = context.command.playerPubkey;
+    if (!this.isOwner(actor)) return this.notOwner();
+    const parsed = this.parseOwnerTarget(context.command.payload, "unbanned", "unban");
+    if (!parsed.ok) return parsed.result;
+    const committed = await this.commitSafetyMutation((draft) => {
+      delete draft.bans[parsed.pubkey];
+      pushAuditEntry(
+        draft,
+        this.auditEntry("unban", actor, parsed.reason, { at: context.now, targetPubkey: parsed.pubkey }),
+        this.config.moderation.auditLimit,
+      );
+    });
+    if (!committed.ok) return committed.result;
+    return { ok: true, result: { ok: true, banned: false, pubkey: parsed.pubkey } as unknown as JsonValue };
+  }
+
+  private async handleFreeze(context: CommandContext<HubSave>): Promise<CommandResult> {
+    const actor = context.command.playerPubkey;
+    if (!this.isOwner(actor)) return this.notOwner();
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.frozen !== "boolean") {
+      return { ok: false, error: "freeze needs a boolean frozen field.", code: "invalid_payload" };
+    }
+    const frozen = payload.frozen;
+    let reason = frozen ? "frozen" : "unfrozen";
+    if (payload.reason !== undefined) {
+      if (typeof payload.reason !== "string") {
+        return { ok: false, error: "freeze reason must be text.", code: "invalid_reason" };
+      }
+      const trimmed = payload.reason.trim();
+      if (trimmed.length > MAX_REASON_LENGTH || CHAT_CONTROL_CHARS_TEST.test(trimmed)) {
+        return {
+          ok: false,
+          error: `freeze reason must be one line of at most ${MAX_REASON_LENGTH} characters.`,
+          code: "invalid_reason",
+        };
+      }
+      if (trimmed.length > 0) reason = trimmed;
+    }
+    const committed = await this.commitSafetyMutation((draft) => {
+      draft.freeze = { frozen, reason, at: context.now, by: actor };
+      pushAuditEntry(
+        draft,
+        this.auditEntry(frozen ? "freeze" : "unfreeze", actor, reason, { at: context.now }),
+        this.config.moderation.auditLimit,
+      );
+    });
+    if (!committed.ok) return committed.result;
+    return { ok: true, result: { ok: true, frozen, reason } };
+  }
+
+  private handleAuditLog(context: CommandContext<HubSave>): CommandResult {
+    const actor = context.command.playerPubkey;
+    if (!this.isOwner(actor)) return this.notOwner();
+    const raw = context.command.payload;
+    if (raw !== undefined && raw !== null && !isRecord(raw)) {
+      return { ok: false, error: "auditLog takes an optional limit and since.", code: "invalid_payload" };
+    }
+    const payload: Record<string, unknown> = raw === undefined || raw === null ? {} : (raw as Record<string, unknown>);
+    const maxLimit = this.config.moderation.auditLimit;
+    let limit = maxLimit;
+    if (payload.limit !== undefined) {
+      if (
+        typeof payload.limit !== "number" ||
+        !Number.isInteger(payload.limit) ||
+        payload.limit < 1 ||
+        payload.limit > maxLimit
+      ) {
+        return {
+          ok: false,
+          error: `auditLog limit must be an integer between 1 and ${maxLimit}.`,
+          code: "invalid_payload",
+        };
+      }
+      limit = payload.limit;
+    }
+    let since: number | undefined;
+    if (payload.since !== undefined) {
+      if (typeof payload.since !== "number" || !Number.isFinite(payload.since) || payload.since < 0) {
+        return {
+          ok: false,
+          error: "auditLog since must be a non-negative Unix timestamp.",
+          code: "invalid_payload",
+        };
+      }
+      since = payload.since;
+    }
+    const filtered = this.safetyState.audit.filter((entry) => since === undefined || entry.at >= since);
+    const entries = filtered.slice(-limit).map((entry) => ({ ...entry }));
+    return { ok: true, result: { ok: true, entries } as unknown as JsonValue };
   }
 
   private async handleSubmitPrompt(context: CommandContext<HubSave>): Promise<CommandResult> {
@@ -1276,9 +2001,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       return { ok: false, error: "A prompt needs text.", code: "invalid_payload" };
     }
     const pubkey = context.command.playerPubkey;
-    if (this.moderation?.isMuted(pubkey)) {
-      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
-    }
+    if (this.isMuted(pubkey)) return this.mutedRejection();
+    const frozen = this.frozenRejection(pubkey);
+    if (frozen) return frozen;
     const text = payload.text.trim();
     if (text.length === 0) {
       return { ok: false, error: "Type a prompt first.", code: "prompt_empty" };
@@ -1308,9 +2033,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       return { ok: false, error: "An edit needs an ops array.", code: "invalid_payload" };
     }
     const pubkey = context.command.playerPubkey;
-    if (this.moderation?.isMuted(pubkey)) {
-      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
-    }
+    if (this.isMuted(pubkey)) return this.mutedRejection();
+    const frozen = this.frozenRejection(pubkey);
+    if (frozen) return frozen;
     return this.applyEdits(pubkey, payload.ops, context.now);
   }
 
@@ -1320,9 +2045,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       return { ok: false, error: "rollback needs an integer toRevision.", code: "invalid_payload" };
     }
     const pubkey = context.command.playerPubkey;
-    if (this.moderation?.isMuted(pubkey)) {
-      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
-    }
+    if (this.isMuted(pubkey)) return this.mutedRejection();
+    const frozen = this.frozenRejection(pubkey);
+    if (frozen) return frozen;
     return this.rollbackTo(pubkey, payload.toRevision, context.now);
   }
 
@@ -1774,9 +2499,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       return { ok: false, error: "A prompt needs text.", code: "invalid_payload" };
     }
     const pubkey = context.command.playerPubkey;
-    if (this.moderation?.isMuted(pubkey)) {
-      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
-    }
+    if (this.isMuted(pubkey)) return this.mutedRejection();
     const text = payload.text.trim();
     if (text.length === 0) {
       return { ok: false, error: "Type a prompt first.", code: "prompt_empty" };
@@ -1846,9 +2569,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     }
     const planId = payload.planId.trim();
     const pubkey = context.command.playerPubkey;
-    if (this.moderation?.isMuted(pubkey)) {
-      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
-    }
+    if (this.isMuted(pubkey)) return this.mutedRejection();
+    const frozen = this.frozenRejection(pubkey);
+    if (frozen) return frozen;
     const stored = this.plans.get(planId);
     if (!stored) {
       return { ok: false, error: "That plan no longer exists. Ask for it again.", code: "plan_not_found" };
@@ -1944,6 +2667,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       this.activePlanByPubkey.delete(pubkey);
     }
     this.recordPlanAudit(stored.planId, pubkey, stored.prompt, plan.provider, "applied");
+    await this.appendAudit(
+      this.auditEntry("plan_apply", pubkey, `plan ${plan.planId}; revision ${revision}`, { at: context.now }),
+    );
     this.refreshInterest(context.now);
     this.broadcastRevision(entry);
     return {
@@ -2093,6 +2819,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     };
     const committed = await this.commitRevisionDurable(entry);
     if (!committed.ok) return committed.result;
+    await this.appendAudit(this.auditEntry("edit", pubkey, `revision ${revision}`, { at: now }));
     this.refreshInterest(now);
     this.broadcastRevision(entry);
     return { ok: true, result: { ok: true, revision, ops: applied.ops } };
@@ -2132,6 +2859,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     };
     const committed = await this.commitRevisionDurable(entry);
     if (!committed.ok) return committed.result;
+    await this.appendAudit(
+      this.auditEntry("rollback", pubkey, `revision ${revision}; rollbackOf ${toRevision}`, { at: now }),
+    );
     this.refreshInterest(now);
     this.broadcastRevision(entry);
     return { ok: true, result: { ok: true, revision, rollbackOf: toRevision, ops: [] } };
@@ -2308,6 +3038,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     } catch {
       // Already logged by flush; do not block lock release on a broken disk.
     }
+    await this.safetyQueue.catch(() => undefined);
     await this.lock?.release();
   }
 }
