@@ -1120,3 +1120,17 @@ export const KIND_GAME_PLAY = 47011;
 /// Regular, append-only member event, stored globally. `a` names the project; `p` names its author so a reader can show
 /// the founder; an optional `e` names the play record it came from. It is a social post, not a right or a payment.
 export const KIND_GAME_CLIP = 47012;
+
+/// Creaton Game Framework: a world server's public offer (parameterized replaceable, `d` =
+/// `worldId:shardId:serverId`). Signed by the host's Nostr key; content is the JCS signed world manifest, with tags for
+/// world, shard, server, ruleset, manifest hash and expiry. It is a directory record, never a join credential.
+///
+/// Relay ingest accepts and publishes it as a public directory record (like `KIND_GAME_HOST_OFFER`); the relay does
+/// not validate the game manifest, which is client-side. See `docs/game-framework/PROTOCOL.md`.
+export const KIND_WORLD_OFFER = 37025;
+
+/// Creaton Game Framework: an ephemeral player-session proof (kind 27000) used locally between a player client and a
+/// world host to prove control of a Nostr key for a single join, portal consent, portal acceptance, export or import.
+/// It is never published to a relay and must not be stored. See `packages/game-framework/src/auth.ts`,
+/// `packages/game-framework/src/portal.ts` and `docs/game-framework/PROTOCOL.md`.
+export const KIND_PLAYER_SESSION_PROOF = 27000;

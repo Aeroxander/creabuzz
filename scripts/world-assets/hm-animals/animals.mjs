@@ -292,5 +292,3 @@ export const ANIMALS = {
     ],
   },
 };
-
-export default ANIMALS;
