@@ -193,6 +193,9 @@ importers:
       '@types/three':
         specifier: ^0.188.0
         version: 0.188.0
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       fflate:
         specifier: ^0.8.4
         version: 0.8.4
