@@ -73,6 +73,9 @@ import {
 - `worldHostAdapter` — the `WorldHostAdapter` the generic CLI/host loads (`id: "game-hub"`).
 - `HubRuntime` — `HostedWorldRuntime` implementation for one shard.
 - `parseHubPrompt` — deterministic prompt grammar v0.
+- `planHeuristic`, `planWithLlm`, `createOpenAiHubPlanner`, `assemblePlan`, `buildPlanDiff`,
+  `validatePlanOps`, `pickPlanFields`, `plannerSystemPrompt`, `PROMPT_PLAN_HELP` — the prompt
+  planner compiler, LLM client and preview validator.
 - `applyEditOps`, `hubStateHash`, `validateHubSave`, `resolveHostConfig`, `runtimeSettings`,
   `manifestForWorld`, `hubWorldInfo` and the types in `src/` are exported for tests and tooling.
 
@@ -95,7 +98,7 @@ opens storage or sockets. `examples/hub.json` defines the slice world:
   portals (Arena and Orb Collect → the placeholder `http://localhost:3100/play`). `examples/hub.json`
   overrides them with the two local Play dev hosts: `http://127.0.0.1:4175/play` (Arena FPS) and
   `http://127.0.0.1:4185/play` (Orb Collect).
-- `features` — default `["presence", "portals", "chat", "prompt-edits", "revisions"]`.
+- `features` — default `["presence", "portals", "chat", "prompt-edits", "revisions", "prompt-plans"]`.
 - `roomType` defaults to `world:<worldId>`, `shardId` to `main`.
 
 Types:
@@ -272,7 +275,113 @@ supported form and prop kind; the command surfaces it as
 `{ ok: false, error: message, code: "unrecognized_prompt", reason: "unrecognized_prompt" }`.
 Semantic checks (bounds, scale range, unknown prop, revision range) run when the ops are
 applied and use the edit/rollback codes above. The parser is the deterministic target the
-future LLM planner (`@creaton/world-edit`) compiles to; no LLM runs in this slice.
+prompt planner compiles to; `submitPrompt` remains the direct-apply path for the exact grammar.
+
+## Prompt planner (plan → preview → apply)
+
+`planPrompt` compiles a free-form prompt into a validated, host-owned plan with a diff and
+preview props, without touching the world. The player then calls `applyPlan` (one durable
+revision) or `cancelPlan`. Plans are private, short-lived, one-shot and base-revision-bound;
+they are never persisted (a host restart drops them → `plan_not_found`).
+
+### Planner config and environment
+
+`HubHostConfig.planner` (all optional; defaults in parentheses):
+
+```ts
+planner?: {
+  mode?: "deterministic" | "llm" | "off";   // default "deterministic"
+  llm?: { url: string; model: string; timeoutMs?: number }; // OpenAI-compatible base or /chat/completions URL
+  maxOpsPerPlan?: number;       // 12; hard cap 24
+  maxRemovesPerPlan?: number;   // 4; hard cap 8
+  planTtlSeconds?: number;      // 120; range 30..300
+  minConfidence?: number;       // 0.55
+  minPlanIntervalMs?: number;   // 500 (deterministic plans, per player)
+  llmRate?: { perPlayerMs: number; perPlayerPerMinute: number; perWorldPerMinute: number }; // 2000, 6, 60
+  protectedIds?: string[];      // prop ids a plan may never remove (default [])
+};
+```
+
+`mode: "llm"` requires `llm.url` and `llm.model` at boot; `mode: "off"` disables
+`planPrompt`/`applyPlan`/`cancelPlan`/`getPlan` with `planner_disabled` (`submitPrompt` is
+unaffected). The API key is read from the environment only — `HUB_PLANNER_LLM_KEY`, falling
+back to `FORGE_LLM_KEY`; `planner.llm.key` in config is rejected, never serialized and never
+logged. Optional environment overrides: `HUB_PLANNER_MODE`, `HUB_PLANNER_LLM_URL`,
+`HUB_PLANNER_LLM_MODEL`, `HUB_PLANNER_LLM_TIMEOUT_MS`. The host adapter passes `process.env`.
+
+Routing is deterministic first: `parseHubPrompt` (v0 grammar, confidence 1) → small English
+compiler (`planHeuristic`: recolor/resize a kind, move a kind/id/"everything I placed" by
+steps in a compass direction, remove a kind, place N at `x z` or in a ring around an existing
+landmark) → optional LLM only when the compiler has no match. `undo`/`rollback` prompts are
+refused with `use_rollback_command`; remove-everything and over-cap prompts are refused before
+any LLM call. In `deterministic` mode (or when no LLM is configured) an unmatched prompt
+returns a `needs_clarification` plan with a question and up to four suggestion chips;
+malformed v0-looking prompts return `unrecognized_prompt`.
+
+The LLM client (`src/planner.ts`, injectable via the `HubPlanner` interface) calls
+`POST {url}/chat/completions` with a fixed system prompt, the host-built world context (props,
+bounds, kinds, limits; no chat, display names, pubkeys or keys) and the player's text as a
+JSON string. It uses `temperature: 0`, `max_tokens: 800`, an 8 s abortable timeout, a 64 KiB
+response cap, fence-tolerant strict JSON parsing, drops unknown top-level keys and validates
+every op host-side: op whitelist (`placeProp`/`removeProp`/`setProp` only), kind/bounds/scale/
+yaw/color/limits via the same `applyEditOps` dry run, removal caps, protected ids and
+confidence. Any failure produces a private `hub:plan` failed event with a stable code and
+never changes state.
+
+Plan JSON (`HubPlan`):
+
+```ts
+{
+  planId, baseRevision, baseStateHash, prompt, status: "ready" | "needs_clarification",
+  ops: EditOp[], summary, notes: string[], question?, suggestions?: string[],
+  provider: "deterministic" | "llm", model?, confidence, createdAt, expiresAt,
+  requiresConfirm, diff: HubPlanDiff, previewProps: HubProp[], warnings: string[],
+  stale?: true // LLM plan delivered after the world moved on; applyPlan returns plan_stale
+}
+// HubPlanDiff: { added: [{tempId,kind,x,z,yaw,scale,color}],
+//                removed: [{id,kind,x,z}],
+//                changed: [{id,kind,before,after,fields}],
+//                propCountBefore, propCountAfter }
+```
+
+`previewProps` is the dry-run prop list with temp ids `new-1…new-n`; real `prop-<n>` ids are
+minted inside `applyPlan`. `requiresConfirm` is true when ≥ 2 props are removed, any `seed-`
+prop is removed, or confidence < 0.8. Guardrails: ≤ `maxOpsPerPlan` ops, ≤
+`maxRemovesPerPlan` and ≤ 50 % of current props removed, protected ids refused, one active
+plan per player (a new `planPrompt` cancels/aborts the previous one), per-player/per-world
+rate limits, muted players refused, TTL expiry, bounded plan store (64) and audit ring (100).
+
+### Planner commands
+
+| Type | Payload | Success payload (`result`) | Failure codes |
+| --- | --- | --- | --- |
+| `planPrompt` | `{ text }` (1..280 code points) | ready: `{ ok: true, status: "ready", plan }` (synchronous; also used for `needs_clarification` plans) · LLM pending: `{ ok: true, status: "pending", planId }` | `invalid_payload`, `prompt_empty`, `prompt_too_long`, `muted`, `plan_rate_limited`, `planner_disabled`, `use_rollback_command`, `unrecognized_prompt`, `plan_too_large`, `plan_too_destructive`, `plan_protected_prop`, plus edit validation codes |
+| `applyPlan` | `{ planId }` | `{ ok: true, revision, ops, planId, summary, plan: { planId, provider, model?, confidence } }` — commits one revision with `prompt` and `plan` provenance | `invalid_payload`, `muted`, `planner_disabled`, `plan_not_found`, `plan_not_owner`, `plan_not_ready`, `plan_expired`, `plan_stale`, `plan_consumed`, `plan_cancelled`, `storage_unavailable`, plus edit validation codes |
+| `cancelPlan` | `{ planId }` | `{ ok: true, planId, cancelled: true }`; idempotent for cancelled; `{ cancelled: false, alreadyApplied: true }` for an applied plan | `invalid_payload`, `planner_disabled`, `plan_not_found`, `plan_not_owner` |
+| `getPlan` | `{ planId }` | `{ ok: true, planId, status, plan?, code?, error?, expired? }` | `invalid_payload`, `planner_disabled`, `plan_not_found`, `plan_not_owner` |
+
+`applyPlan` checks the plan exists, belongs to the caller, is ready, unexpired, and matches
+both `baseRevision` and `baseStateHash` (props hash computed against the plan's base revision);
+it then re-validates ops against the current props and commits through
+`commitRevisionDurable`. A stale plan returns `plan_stale` naming the current revision.
+
+Private event (sent only to the requesting player's session):
+
+```json
+{ "type": "hub:plan", "data": { "planId": "plan-…", "status": "ready", "plan": { … } } }
+{ "type": "hub:plan", "data": { "planId": "plan-…", "status": "failed", "code": "planner_timeout", "error": "The planner took too long. Try again or rephrase." } }
+```
+
+Failed codes: `planner_timeout`, `planner_http_<status>`, `planner_invalid_json`,
+`planner_invalid_output`, `planner_unavailable`, plus validator codes (`invalid_op`,
+`invalid_prop_kind`, `out_of_bounds`, `plan_too_large`, `plan_too_destructive`,
+`plan_protected_prop`, …). The LLM call runs off the command queue: `planPrompt` returns
+`pending` immediately, and the completion handler only stores the validated plan and sends the
+private event (never mutating world state).
+
+`HubRevision` and `HubRevisionEventData` / interest history gain an optional
+`plan: { planId, provider, model?, confidence }` when a revision came from `applyPlan`;
+`HubRevision` validation accepts up to `MAX_OPS_PER_PLAN_HARD` ops when `plan` is present.
 
 ## Interest payload (`world:interest`)
 
@@ -331,7 +440,7 @@ devDependency and the `dev:hub` script.
 
 ```sh
 pnpm --filter @creaton/game-hub check   # tsc --noEmit
-pnpm --filter @creaton/game-hub test    # 44 tests, tsx --test test/*.test.ts
+pnpm --filter @creaton/game-hub test    # 121 tests (44 existing + planner suites), tsx --test test/*.test.ts
 ```
 
 Suites: `config.test.ts` (defaults, shared ruleset hash, `examples/hub.json`, canonicalisation,
@@ -341,7 +450,14 @@ mute, portals, tick, kick, identity), `revisions.test.ts` (place/undo/move/remov
 codes, atomic batches, rollback, idempotency, history caps, 64-prop ceiling, stateHash),
 `persistence.test.ts` (save shape, restart, lock, tampered snapshots, foreign ruleset/world/
 tick rate, durable pre-ack writes, failed-write rollback, auth-ledger-before-admit, trimming,
-soft exports/imports, portal nonces, health).
+soft exports/imports, portal nonces, health), `planner.test.ts` (heuristic rules, diff/preview,
+op whitelist, plan assembly, LLM client against a local fake OpenAI-compatible server,
+injection corpus), `planner-config.test.ts` (planner defaults, env key/URL/model overrides,
+cap validation), `planner-eval.test.ts` (all 31 fixtures in `test/fixtures/hub-planner-eval.json`),
+`runtime-planner.test.ts` (preview/apply provenance, off-queue LLM + private events, lifecycle
+codes, one-active-plan/abort, rate limits, muted, protected/caps, planner off, injection corpus),
+`wire-planner.test.ts` (two real `WorldConnection` clients: preview only → apply once → Bob
+gets `plan_not_owner`).
 
 Negative controls run on 2027-01-02 (full log:
 `~/.capy/artifacts/captain-capytain/logs/negative-control-crea-13.txt`):
@@ -352,3 +468,12 @@ Negative controls run on 2027-01-02 (full log:
 | rollback guard `>=` → `>` in `src/runtime.ts` | 1 failure (`rollback command and prompt …`), 42 pass; restored → 43 pass |
 | prompt number regex accepts `1e3` in `src/prompt.ts` | 1 failure (`unrecognized prompts …`), 42 pass; restored → 43 pass |
 | pre-ack `await this.flush()` removed from `commitRevisionDurable` in `src/runtime.ts` (D3 control) | 2 failures (`an acknowledged edit, prompt and rollback are already on disk …` — disk revision 0 vs expected 1; `a failed flush keeps the world dirty …`), 42 pass; restored → 44 pass |
+
+Planner negative controls run on 2027-01-02 (full log:
+`~/.capy/artifacts/captain-capytain/logs/negative-control-crea-23.txt`):
+
+| Mutation | Result |
+| --- | --- |
+| removal cap flipped to allow 8 removes in `buildPlanDiff` (`src/planner.ts`) | 2 failures (`protected ids and configured removal caps are enforced` / its 5-of-12 subtest), 119 pass; restored → 121 pass |
+| `baseRevision` check removed from `applyPlan` (`src/runtime.ts`) | 1 failure (`applyPlan is stale after a rollback that restores identical props (baseRevision fence)`), 120 pass; restored → 121 pass |
+| op whitelist dropped in `validatePlanOps` (`src/planner.ts`) | 5 failures (`hub-28 unknown op variant`, `validatePlanOps enforces the op whitelist …`, `prompt-injection corpus through the LLM path …`), 116 pass; restored → 121 pass |

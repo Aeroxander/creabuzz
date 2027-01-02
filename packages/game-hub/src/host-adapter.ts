@@ -130,7 +130,7 @@ export const worldHostAdapter: WorldHostAdapter<
   id: "game-hub",
 
   resolveHostConfig(raw) {
-    return resolveHostConfig(raw as HubHostConfig);
+    return resolveHostConfig(raw as HubHostConfig, process.env);
   },
 
   baseConfig(config) {

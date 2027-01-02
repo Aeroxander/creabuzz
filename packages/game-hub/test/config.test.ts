@@ -50,7 +50,7 @@ test("resolveHostConfig opens the default Commons world with shared default rule
   assert.deepEqual(world.props, []);
   assert.deepEqual(world.portals, DEFAULT_HUB_PORTALS);
   assert.equal(world.portals.length, 2);
-  assert.deepEqual(world.features, ["presence", "portals", "chat", "prompt-edits", "revisions"]);
+  assert.deepEqual(world.features, ["presence", "portals", "chat", "prompt-edits", "revisions", "prompt-plans"]);
 });
 
 test("the default hub ruleset hash matches the shared default ruleset (portal-compatible)", async (t) => {
@@ -218,7 +218,7 @@ test("manifest gameplay carries spawn, bounds, portals and propKinds, never live
   assert.equal(manifest.worldId, "commons");
   assert.equal(manifest.name, "The Commons");
   assert.equal(manifest.rulesetHash, DEFAULT_RULESET_HASH);
-  assert.deepEqual(manifest.features, ["presence", "portals", "chat", "prompt-edits", "revisions"]);
+  assert.deepEqual(manifest.features, ["presence", "portals", "chat", "prompt-edits", "revisions", "prompt-plans"]);
   const gameplay = manifest.gameplay as Record<string, any>;
   assert.equal(gameplay.schema, "creaton.gameplay.v1");
   assert.deepEqual(gameplay.collision, { boxes: [], circles: [] });
