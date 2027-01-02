@@ -93,6 +93,10 @@ import {
   beside-the-inviter placement and the shareable deep link.
 - `HUB_EMOTE_EVENT`, `HUB_REACT_EVENT`, `HUB_PRESENCE_EVENT`, `HUB_EMOTES`, `HUB_REACTIONS`,
   `isHubEmote`, `isHubReaction` and the event data types — presence rituals.
+- `REPORT_TARGET_TYPES`, `REPORT_REASONS`, `AUDIT_KINDS`, `CHAT_FILTER_MODES`,
+  `DEFAULT_CHAT_BLOCKED_WORDS`, `SAFETY_VERSION`, `SAFETY_FILE_SUFFIX`, `filterChatText`,
+  `validateHubSafetyState`, `HUB_MUTED_ERROR`, `HUB_NOT_OWNER_ERROR`, `HUB_WORLD_FROZEN_ERROR`
+  and the safety types (`HubSafetyState`, `HubAuditEntry`, `HubReportPayload`, …) — safety baseline.
 - `applyEditOps`, `hubStateHash`, `validateHubSave`, `resolveHostConfig`, `runtimeSettings`,
   `manifestForWorld`, `hubWorldInfo` and the types in `src/` are exported for tests and tooling.
 
@@ -245,6 +249,10 @@ single-writer `dataDir/worlds/<worldId>.lock` (`InstanceLock`). `HubSave`:
 }
 ```
 
+Moderation/safety state lives in a separate sidecar next to it, `dataDir/worlds/<worldId>.safety.json`
+(`HubSafetyState`, `SAFETY_VERSION = 1`), written atomically on every safety mutation and
+loaded on open; see **Safety baseline (moderation v0)** below. The `HubSave` schema is unchanged.
+
 `validateHubSave` is structural and self-checking: every revision's `stateHash` is recomputed
 from its prop snapshot, the latest entry must match `revision`/`props`, rollback entries must
 match their target's props when the target is retained, prop lists are canonical (lowercase
@@ -283,22 +291,31 @@ with `reason` mirroring `code`.
 | Type | Payload | Success payload (`result`) | Failure codes |
 | --- | --- | --- | --- |
 | `move` | `{ x, z, yaw? }` | `{ x, z, yaw }` — clamped to bounds, yaw wrapped to [0,360) | `move_invalid`, `move_rate_limited` (≥ 50 ms between accepted moves per player), `not_joined` |
-| `chat` | `{ text }` | `{ from, name, text, at }` — broadcasts `hub:chat` | `invalid_payload`, `chat_empty`, `invalid_chat_text`, `chat_too_long`, `chat_rate_limited` (≥ `rules.chat.minIntervalMs`, default 400 ms), `muted` |
-| `submitPrompt` | `{ text }` (1..280 chars) | `{ ok: true, revision, ops }` — applies the parsed edit or rollback | `invalid_payload`, `prompt_empty`, `prompt_too_long`, `unrecognized_prompt`, `muted`, plus edit/rollback codes below |
-| `edit` | `{ ops: EditOp[] }` (1..8) | `{ ok: true, revision, ops }` (normalised ops) | `invalid_payload`, `invalid_ops`, `invalid_op`, `invalid_prop_kind`, `invalid_position`, `invalid_yaw`, `invalid_scale`, `invalid_color`, `invalid_prop_id`, `out_of_bounds`, `prop_not_found`, `prop_limit_reached`, `prop_id_unavailable`, `muted` |
-| `rollback` | `{ toRevision }` | `{ ok: true, revision, rollbackOf, ops: [] }` | `invalid_payload`, `invalid_rollback`, `revision_not_found`, `muted` |
+| `chat` | `{ text }` | `{ from, name, text, at }` — broadcasts `hub:chat` | `invalid_payload`, `chat_empty`, `invalid_chat_text`, `chat_too_long`, `chat_filtered`, `chat_rate_limited` (≥ `rules.chat.minIntervalMs`, default 400 ms), `muted`, `world_frozen` |
+| `submitPrompt` | `{ text }` (1..280 chars) | `{ ok: true, revision, ops }` — applies the parsed edit or rollback | `invalid_payload`, `prompt_empty`, `prompt_too_long`, `unrecognized_prompt`, `muted`, `world_frozen`, plus edit/rollback codes below |
+| `edit` | `{ ops: EditOp[] }` (1..8) | `{ ok: true, revision, ops }` (normalised ops) | `invalid_payload`, `invalid_ops`, `invalid_op`, `invalid_prop_kind`, `invalid_position`, `invalid_yaw`, `invalid_scale`, `invalid_color`, `invalid_prop_id`, `out_of_bounds`, `prop_not_found`, `prop_limit_reached`, `prop_id_unavailable`, `muted`, `world_frozen` |
+| `rollback` | `{ toRevision }` | `{ ok: true, revision, rollbackOf, ops: [] }` | `invalid_payload`, `invalid_rollback`, `revision_not_found`, `muted`, `world_frozen` |
 | `enterPortal` | `{ portalId }` | `{ ok: true, portal: { id, label, x, z, yaw, target } }` — no state change | `invalid_payload`, `portal_unknown` |
-| `createInvite` | `{}` | `{ ok: true, invite: { token, issuedAt, expiresAt, worldId, shardId, inviter } }` — one active invite per player, host-signed | `invalid_payload`, `invite_rate_limited` (≥ `invites.createIntervalMs`, default 5000 ms), `not_joined` |
-| `emote` | `{ emote: "wave" \| "dance" \| "cheer" \| "sit" \| "point" }` | `{ pubkey, name, emote, seq, at, expiresAt }` — broadcasts transient `hub:emote` | `invalid_payload`, `muted`, `emote_unknown`, `emote_rate_limited` (≥ `presence.emoteMinIntervalMs`, default 500 ms), `not_joined` |
-| `react` | `{ emoji: "👍" \| "🔥" \| "❤️" \| "😂" \| "👋" }` | `{ pubkey, name, emoji, seq, at, expiresAt }` — broadcasts transient `hub:react` | `invalid_payload`, `muted`, `react_unknown`, `react_rate_limited` (≥ `presence.reactMinIntervalMs`, default 500 ms), `not_joined` |
+| `createInvite` | `{}` | `{ ok: true, invite: { token, issuedAt, expiresAt, worldId, shardId, inviter } }` — one active invite per player, host-signed | `invalid_payload`, `invite_rate_limited` (≥ `invites.createIntervalMs`, default 5000 ms), `not_joined`, `world_frozen` |
+| `emote` | `{ emote: "wave" \| "dance" \| "cheer" \| "sit" \| "point" }` | `{ pubkey, name, emote, seq, at, expiresAt }` — broadcasts transient `hub:emote` | `invalid_payload`, `muted`, `world_frozen`, `emote_unknown`, `emote_rate_limited` (≥ `presence.emoteMinIntervalMs`, default 500 ms), `not_joined` |
+| `react` | `{ emoji: "👍" \| "🔥" \| "❤️" \| "😂" \| "👋" }` | `{ pubkey, name, emoji, seq, at, expiresAt }` — broadcasts transient `hub:react` | `invalid_payload`, `muted`, `world_frozen`, `react_unknown`, `react_rate_limited` (≥ `presence.reactMinIntervalMs`, default 500 ms), `not_joined` |
+| `report` | `{ targetType: "player" \| "chat" \| "prop", targetId, messageId?, reason, note? }` (`pubkey` accepted as alias for `targetId` on player/chat) | `{ ok: true, reportId }` — records a report and audit entry; no event is emitted | `invalid_payload`, `report_invalid_target`, `report_invalid_reason`, `report_invalid_note`, `report_self`, `report_rate_limited` (≥ `moderation.reportIntervalMs`, default 1000 ms), `storage_unavailable` |
+| `mute` / `unmute` | `{ pubkey }` | `{ ok: true, pubkey, muted: boolean }` — per-reporter mute; hides the target's chat/emote/react from the caller only | `invalid_payload`, `invalid_pubkey`, `invalid_target`, `safety_limit_reached`, `storage_unavailable` |
+| `block` / `unblock` | `{ pubkey }` | `{ ok: true, pubkey, blocked: boolean }` — per-reporter block; hides the target's chat/emote/react, presence and movement (interest) from the caller only | `invalid_payload`, `invalid_pubkey`, `invalid_target`, `safety_limit_reached`, `storage_unavailable` |
+| `kick` (owner) | `{ pubkey, reason? }` | `{ ok: true, kicked: boolean, pubkey }` — disconnects the session(s) (close code 4001), announces leave, audits `kick` | `not_owner`, `invalid_payload`, `invalid_pubkey`, `invalid_reason`, `storage_unavailable` |
+| `ban` (owner) | `{ pubkey, reason? }` | `{ ok: true, banned: true, pubkey }` — persists the ban, disconnects active session(s); future joins return `{ ok: false, reason: "banned" }` | `not_owner`, `invalid_payload`, `invalid_pubkey`, `invalid_reason`, `storage_unavailable` |
+| `unban` (owner) | `{ pubkey, reason? }` | `{ ok: true, banned: false, pubkey }` — removes the persisted ban | `not_owner`, `invalid_payload`, `invalid_pubkey`, `invalid_reason`, `storage_unavailable` |
+| `freeze` (owner) | `{ frozen: boolean, reason? }` | `{ ok: true, frozen, reason }` — persists the freeze flag | `not_owner`, `invalid_payload`, `invalid_reason`, `storage_unavailable` |
+| `auditLog` (owner) | `{ limit?, since? }` | `{ ok: true, entries: HubAuditEntry[] }` — oldest→newest, `at >= since`, newest `limit` | `not_owner`, `invalid_payload` |
 
 `placeProp`/`setProp` errors are reported with the codes above; `prompt_empty`,
 `nothing_to_undo` are prompt/undo specific, and `storage_unavailable` means the durable write
 failed and nothing changed. Edit batches are atomic: if any op fails, none is
 applied and the revision does not move. A muted player may join, read, move and use portals,
-but `chat`, `submitPrompt`, `edit`, `rollback`, `emote` and `react` return `muted`. Banned
-players are refused at join before their proof is consumed. `kick(pubkey, reason)` closes the
-transport (code 4001), drops the session and keeps props/revisions/identity.
+but `chat`, `submitPrompt`, `edit`, `rollback`, `emote`, `react`, `planPrompt` and `applyPlan`
+return `muted` (`You are muted.`). Banned players are refused at join before their proof is
+consumed. `kick(pubkey, reason)` closes the transport (code 4001), drops the session and keeps
+props/revisions/identity.
 
 ## Invites and presence rituals
 
@@ -380,6 +397,135 @@ type HubPresenceEventData =
   | { action: "joined", pubkey, name, at, welcome?: true, viaInvite?: string, inviterPubkey?: string }
   | { action: "left", pubkey, name, at };
 ```
+
+## Safety baseline (moderation v0)
+
+Cheap, local, host-side moderation with no paid services, KYC or age vendor. Everything lives
+in `packages/game-hub/src/safety.ts` and the `HubRuntime`; hubweb only needs the commands,
+results and error codes below.
+
+### Config and environment
+
+`HubHostConfig.moderation` (all optional; defaults in parentheses):
+
+```ts
+moderation?: {
+  ownerPubkeys?: string[];       // [] — 64-hex owner pubkeys allowed to run owner-only commands
+  autoMuteReports?: number;      // 3, range 1..100 — distinct reporters on one player
+  autoMuteSeconds?: number;      // 600, range 1..86400 — automatic global mute duration T
+  chatFilter?: "reject" | "redact" | "off"; // "reject"
+  chatBlockedWords?: string[];   // ["fuck","shit","bitch","asshole"]; [] disables the word list
+  auditLimit?: number;           // 500, range 1..5000 — audit ring cap
+  reportIntervalMs?: number;     // 1000, range 0..60000 — per-reporter report rate limit
+};
+```
+
+Environment overrides (config wins when both are set; the host adapter passes `process.env`):
+`HUB_OWNER_PUBKEYS` (comma-separated 64-hex pubkeys), `HUB_AUTO_MUTE_REPORTS`,
+`HUB_AUTO_MUTE_SECONDS`, `HUB_CHAT_FILTER` (`reject`/`redact`/`off`),
+`HUB_CHAT_BLOCKED_WORDS` (comma-separated), `HUB_AUDIT_LIMIT`, `HUB_REPORT_INTERVAL_MS`.
+Owner pubkeys are trimmed, lowercased, deduped and validated as 64-hex; a host with no owners
+configured rejects every owner-only command with `not_owner`.
+
+### Storage and persistence
+
+The safety sidecar is persisted next to the world save at
+`dataDir/worlds/<worldId>.safety.json` through the same atomic `JsonFileStore` (no change to the
+`HubSave` schema). It is written before a safety command resolves; a failed write leaves memory
+unchanged and returns `storage_unavailable`. `validateHubSafetyState` is structural and is
+checked on load; an invalid sidecar refuses the open and releases the single-writer lock.
+
+```ts
+type HubSafetyState = {
+  version: 1,
+  reports: HubReportRecord[],                    // ring, last 500, private reporter + note
+  mutes: Record<string, string[]>,               // reporter pubkey -> hidden target pubkeys (≤ 256)
+  blocks: Record<string, string[]>,              // reporter pubkey -> hidden target pubkeys (≤ 256)
+  autoMutes: Record<string, { pubkey, at, until, reportCount, reason }>,
+  bans: Record<string, { pubkey, reason, at, by }>,
+  freeze: { frozen: boolean, reason?, at?, by? },
+  audit: HubAuditEntry[],                        // ring, last moderation.auditLimit entries
+};
+type HubAuditEntry = { at: number, kind: HubAuditKind, actorPubkey: string, targetPubkey?: string, detail: string };
+type HubAuditKind = "join" | "leave" | "kick" | "ban" | "unban" | "report" | "mute" | "unmute"
+  | "block" | "unblock" | "freeze" | "unfreeze" | "edit" | "rollback" | "plan_apply" | "invite_create";
+```
+
+Audit entries are append-only in order; when the ring is full the oldest entry is dropped and
+retained entries are never rewritten. `auditLog { limit?, since? }` is owner-only: `entries` are
+oldest→newest, filtered to `at >= since` (Unix seconds, inclusive) and sliced to the newest
+`limit` (1..`moderation.auditLimit`, default all). Non-owners get `not_owner`. Every action
+listed in `HubAuditKind` is recorded: joins/leaves, owner kick/ban/unban/freeze/unfreeze,
+reports, per-reporter mute/unmute/block/unblock (detail `reporter`/`cleared`), auto-mute
+(detail `auto:<n> reports; <seconds>s`, actor = triggering reporter), edits/rollbacks/plan
+applies and invite creates. `detail` is single-line and capped at 200 characters.
+
+### Report, auto-mute and per-reporter mute/block
+
+- `report { targetType, targetId (or pubkey), messageId?, reason, note? }` → `{ ok: true, reportId }`.
+  `targetType` is `player` | `chat` | `prop`; for `player`/`chat` `targetId` (alias `pubkey`) is
+  a 64-hex pubkey and counts toward that player's auto-mute threshold; for `prop` it is a prop
+  id (`[a-z0-9][a-z0-9._-]{0,127}`). `reason` is one of `REPORT_REASONS`
+  (`harassment`, `spam`, `hate`, `sexual`, `threat`, `griefing`, `pii`, `other`); `note` is
+  optional (≤ 280 chars, single line). Reports are rate-limited per reporter and never emit an
+  event, so the reported player is never told who reported them (only the owner audit log
+  shows the reporter). Errors: `report_invalid_target`, `report_invalid_reason`,
+  `report_invalid_note`, `report_self`, `report_rate_limited`.
+- **Auto-mute:** when `autoMuteReports` distinct reporters (counted from stored player/chat
+  reports) have reported a pubkey, that pubkey is auto-muted for everyone for
+  `autoMuteSeconds`: `chat`, `submitPrompt`, `edit`, `rollback`, `planPrompt`, `applyPlan`,
+  `emote` and `react` return `{ ok: false, error: "You are muted.", code: "muted" }`. Movement,
+  reads, portals and reports still work. The auto-mute persists across restart until `until`;
+  after T it lapses (a later report reaching the threshold starts a new window).
+- **Per-reporter mute** (`mute`/`unmute { pubkey }`) hides the target's `hub:chat`,
+  `hub:emote` and `hub:react` from the caller only; movement visibility and presence remain.
+  **Per-reporter block** (`block`/`unblock { pubkey }`) additionally hides the target from the
+  caller's `world:interest.players` and `hub:presence` events. The muted/blocked player is not
+  restricted and can still play; the filter is applied per receiving session at broadcast time.
+  Lists are persisted per reporter, idempotent and capped at 256 entries per list
+  (`safety_limit_reached`).
+
+### Owner moderation and freeze
+
+Owner-only commands (anyone else gets `{ ok: false, error: "Only the host owner can run this
+command.", code: "not_owner" }`): `kick`, `ban`, `unban`, `freeze`, `auditLog`.
+
+- `kick { pubkey, reason? }` closes the player's session(s) with close code 4001, announces
+  `hub:presence` `left` to interested sessions and audits `kick`; the player may rejoin.
+- `ban { pubkey, reason? }` persists the ban, disconnects active session(s), audits `ban`, and
+  refuses future joins with `{ ok: false, reason: "banned" }` before consuming the auth proof.
+  `unban { pubkey }` removes the persisted ban.
+- `freeze { frozen: boolean, reason? }` persists the world freeze and audits `freeze`/`unfreeze`.
+  While frozen, non-owners get `world_frozen` (`The world is frozen by the host owner.`) for
+  `chat`, `emote`, `react`, `edit`, `submitPrompt`, `rollback`, `applyPlan` and `createInvite`.
+  Movement (`move`), reads (`enterPortal`, `getPlan`, `planPrompt` preview, `cancelPlan`), safety
+  commands (`report`, `mute`, `block`) and all owner commands keep working; the owner can still
+  edit/rollback/restore and unfreeze. Freeze state persists across restart.
+
+### Chat filter
+
+`filterChatText` guards `chat` text before rate-limiting/broadcast:
+
+| Category | Pattern |
+| --- | --- |
+| `email` | `[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}` (case-insensitive) |
+| `url` | `(?:https?://\|www\.)[^\s]+` (case-insensitive) |
+| `digits` | `\d{7,}` (long digit run / phone-ish PII) |
+| `word` | `\b<word>\b` for each `moderation.chatBlockedWords` entry (case-insensitive) |
+
+Modes: `reject` returns `{ ok: false, error: "Chat message blocked by the chat filter (<categories>).", code: "chat_filtered" }`
+and emits nothing (and does not consume the chat rate limit); `redact` replaces each match with
+`[redacted]` and broadcasts the redacted text; `off` disables the filter. Redaction that pushes
+text past `rules.chat.maxLength` returns `chat_too_long`. The default word list is tiny on
+purpose (`fuck`, `shit`, `bitch`, `asshole`); set `chatBlockedWords` to replace it.
+
+### Safety error codes
+
+`not_owner`, `world_frozen`, `muted` (auto-mute or external host moderation), `chat_filtered`,
+`report_invalid_target`, `report_invalid_reason`, `report_invalid_note`, `report_self`,
+`report_rate_limited`, `invalid_pubkey`, `invalid_target`, `invalid_reason`,
+`safety_limit_reached`, `storage_unavailable` (safety sidecar write failed; nothing changed),
+plus `invalid_payload` for malformed command payloads.
 
 ## Prompt grammar v0
 
@@ -479,7 +625,7 @@ rate limits, muted players refused, TTL expiry, bounded plan store (64) and audi
 | Type | Payload | Success payload (`result`) | Failure codes |
 | --- | --- | --- | --- |
 | `planPrompt` | `{ text }` (1..280 code points) | ready: `{ ok: true, status: "ready", plan }` (synchronous; also used for `needs_clarification` plans) · LLM pending: `{ ok: true, status: "pending", planId }` | `invalid_payload`, `prompt_empty`, `prompt_too_long`, `muted`, `plan_rate_limited`, `planner_disabled`, `use_rollback_command`, `unrecognized_prompt`, `plan_too_large`, `plan_too_destructive`, `plan_protected_prop`, plus edit validation codes |
-| `applyPlan` | `{ planId }` | `{ ok: true, revision, ops, planId, summary, plan: { planId, provider, model?, confidence } }` — commits one revision with `prompt` and `plan` provenance | `invalid_payload`, `muted`, `planner_disabled`, `plan_not_found`, `plan_not_owner`, `plan_not_ready`, `plan_expired`, `plan_stale`, `plan_consumed`, `plan_cancelled`, `storage_unavailable`, plus edit validation codes |
+| `applyPlan` | `{ planId }` | `{ ok: true, revision, ops, planId, summary, plan: { planId, provider, model?, confidence } }` — commits one revision with `prompt` and `plan` provenance | `invalid_payload`, `muted`, `world_frozen`, `planner_disabled`, `plan_not_found`, `plan_not_owner`, `plan_not_ready`, `plan_expired`, `plan_stale`, `plan_consumed`, `plan_cancelled`, `storage_unavailable`, plus edit validation codes |
 | `cancelPlan` | `{ planId }` | `{ ok: true, planId, cancelled: true }`; idempotent for cancelled; `{ cancelled: false, alreadyApplied: true }` for an applied plan | `invalid_payload`, `planner_disabled`, `plan_not_found`, `plan_not_owner` |
 | `getPlan` | `{ planId }` | `{ ok: true, planId, status, plan?, code?, error?, expired? }` | `invalid_payload`, `planner_disabled`, `plan_not_found`, `plan_not_owner` |
 
@@ -572,7 +718,7 @@ forwarded shape.
 
 ```sh
 pnpm --filter @creaton/game-hub check   # tsc --noEmit
-pnpm --filter @creaton/game-hub test    # 136 tests (121 + invites/presence/wire-presence), tsx --test test/*.test.ts
+pnpm --filter @creaton/game-hub test    # 148 tests (136 + safety), tsx --test test/*.test.ts
 ```
 
 Suites: `config.test.ts` (defaults, shared ruleset hash, `examples/hub.json`, canonicalisation,
@@ -596,7 +742,12 @@ invites don't join or burn proofs, absent-inviter/blocked fallback, replay withi
 invalidation, emote/react allowlists + rate limits + muted + interested-only delivery +
 never-persisted, join/leave presence + welcome + kick + restart), `wire-presence.test.ts` (two
 real `WorldConnection` clients plus a far observer: invite join placement, presence viaInvite,
-emote/react delivery only nearby, leave event).
+emote/react delivery only nearby, leave event), `safety.test.ts` (report privacy/rate-limit/
+validation, per-reporter mute and block filtering, auto-mute after N distinct reports + expiry,
+owner-only commands, kick/ban/unban + restart persistence, freeze matrix + owner rollback/
+unfreeze + restart, chat filter reject/redact/off + custom words, audit kinds/limit/since/
+append-only ring/restart, full safety sidecar persistence + tamper rejection, moderation
+config/env/precedence/validation).
 
 Negative controls run on 2027-01-02 (full log:
 `~/.capy/artifacts/captain-capytain/logs/negative-control-crea-13.txt`):
@@ -628,3 +779,12 @@ Invite/presence negative controls run on 2027-01-02 (full log:
 | emote rate limit removed (`< minInterval` → `< 0`) in `src/runtime.ts` | 1 failure (emote allowlist/rate-limit test), 135 pass; restored → 136 pass |
 | interest filtering removed in `broadcastToInterested` (`src/runtime.ts`) | 7 failures (presence/emote/react interested-only tests, invite placement/replay, muted, wire), 129 pass; restored → 136 pass |
 | muted check gated with `&& false` in `handleEmote` (`src/runtime.ts`) | 1 failure (muted players cannot emote or react), 135 pass; restored → 136 pass |
+
+Safety baseline negative controls run on 2027-01-02 (full log:
+`~/.capy/artifacts/captain-capytain/logs/negative-control-crea-33.txt`):
+
+| Mutation | Result |
+| --- | --- |
+| per-reporter mute filter removed in `isHiddenFrom` (`src/runtime.ts`: chat/emote/react branch → `false`) | 1 failure (`per-reporter mute hides the target's chat, emotes and reacts from the muter only…`), 147 pass; restored → 148 pass |
+| owner check dropped from all 5 owner-only handlers (`src/runtime.ts`: `false && !this.isOwner(actor)`) | 2 failures (`report records into the audit log…` non-owner `auditLog`; `non-owner cannot kick, ban, unban, freeze or read the audit log`), 146 pass; restored → 148 pass |
+| ban persistence removed on load (`src/runtime.ts`: `safetyState.bans = {}` after loading the sidecar) | 2 failures (`kick disconnects… ban persists across restart…`; `safety state (mutes, blocks, bans, auto-mutes, freeze, audit) persists across restart…`), 146 pass; restored → 148 pass |
