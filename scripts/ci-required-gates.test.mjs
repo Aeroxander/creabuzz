@@ -29,6 +29,11 @@ for (const gate of gates) {
   )[1];
   const condition = body.match(/^ {4}if: (.+)$/m)[1];
   const command = body.match(/^ {8}run: (.+)$/m)[1];
+  const resultEnv = [
+    ...body.matchAll(
+      /^ {10}((?:[A-Z][A-Z0-9_]*_)?RESULT): \$\{\{ needs\.[\w-]+\.(?:result|outputs\.[\w_]+) \}\}$/gm,
+    ),
+  ].map(([, key]) => key);
   function shouldRun(
     selection,
     selected = false,
@@ -60,8 +65,12 @@ for (const gate of gates) {
   function check(selection, result) {
     assert.match(body, /SELECTION_RESULT: \$\{\{ needs.changes.result \}\}/);
     assert.match(body, /RESULT: \$\{\{ needs\.[\w-]+\.outputs\.[\w_]+ \}\}/);
+    const env = { ...process.env };
+    for (const key of resultEnv) {
+      env[key] = key === "SELECTION_RESULT" ? selection : result;
+    }
     return spawnSync("bash", ["-c", command], {
-      env: { ...process.env, SELECTION_RESULT: selection, RESULT: result },
+      env,
       timeout: 1000,
     }).status;
   }
