@@ -1,10 +1,19 @@
+import { Client } from "@colyseus/sdk";
 import {
   WorldConnection,
   discoverWorlds,
   type BaseWorldInfo,
+  type FetchLike,
+  type WorldRoomFactory,
+  type WorldRoomLike,
 } from "@creaton/game-client";
 import { Hud, type ConnectionState } from "./hud";
 import { resolveIdentity, type DevIdentity } from "./identity";
+import {
+  canRetryReconnect,
+  heartbeatExpired,
+  reconnectDelayMs,
+} from "./reconnect";
 import {
   clampToBounds,
   describeFailure,
@@ -43,6 +52,8 @@ const MOVE_SPEED = 6;
 const MOVE_INTERVAL_MS = 100;
 const PORTAL_RADIUS = 3.4;
 const COMMAND_TIMEOUT_MS = 10_000;
+const DISCOVERY_TIMEOUT_MS = 5000;
+const JOIN_TIMEOUT_MS = 8000;
 const MOVEMENT_CODES = new Set([
   "KeyW",
   "KeyA",
@@ -68,6 +79,12 @@ interface PendingCommand {
   type: string;
   timer: number;
   resolve: (result: HubCommandResult) => void;
+}
+
+/** The pieces of the Colyseus SDK room hubweb configures before handing it to WorldConnection. */
+interface RawRoomHandle {
+  reconnection: { enabled: boolean };
+  connection?: { close?: (code?: number, reason?: string) => void };
 }
 
 interface LastPrompt {
@@ -118,6 +135,7 @@ let lastFrameAt = performance.now();
 const state = {
   identity: null as DevIdentity | null,
   connection: "connecting" as ConnectionState,
+  reconnecting: false,
   error: null as string | null,
   worldId: requestedWorldId ?? "commons",
   worldName: "The Commons",
@@ -135,6 +153,12 @@ const state = {
 };
 
 let connection: WorldConnection | null = null;
+let currentRawRoom: RawRoomHandle | null = null;
+let pendingRawRoom: RawRoomHandle | null = null;
+let connectGeneration = 0;
+let reconnectTimer: number | null = null;
+let reconnectAttempts = 0;
+let lastInterestAt = 0;
 let portalBusy = false;
 let nearbyPortalId: string | null = null;
 let lastMoveSentAt = 0;
@@ -193,16 +217,57 @@ const hud = new Hud(hudRoot, {
       window.location.reload();
       return;
     }
-    void connect();
+    void openConnection("manual");
   },
   onReconnect: () => {
     if (!state.identity) {
       window.location.reload();
       return;
     }
-    void connect();
+    void openConnection(state.reconnecting ? "auto" : "manual");
   },
 });
+
+/** Host discovery fetch with an abort deadline so a frozen host cannot hang reconnect. */
+const discoveryFetch: FetchLike = async (url, init) => {
+  const controller = new AbortController();
+  const timer = window.setTimeout(
+    () => controller.abort(),
+    DISCOVERY_TIMEOUT_MS,
+  );
+  try {
+    const request: RequestInit = {
+      ...(init as RequestInit | undefined),
+      signal: controller.signal,
+    };
+    return await fetch(url, request);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error(
+        `The host at ${hostUrl} did not answer within ${Math.round(DISCOVERY_TIMEOUT_MS / 1000)}s.`,
+      );
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+  }
+};
+
+async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  message: string,
+): Promise<T> {
+  let timer: number | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error(message)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
 
 function resolvePendingAll(error: string): void {
   for (const [id, entry] of [...pending]) {
@@ -309,6 +374,7 @@ function handleEvent(raw: unknown): void {
 function handleInterest(raw: unknown): void {
   const interest = parseInterest(raw);
   if (!interest) return;
+  lastInterestAt = Date.now();
   const first = state.interest === null;
   state.interest = interest;
   state.revision = interest.revision;
@@ -354,7 +420,16 @@ function handleInterest(raw: unknown): void {
 
   if (state.connection !== "connected") {
     state.connection = "connected";
+    state.reconnecting = false;
+    reconnectAttempts = 0;
     state.error = null;
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    lastInterestAt = Date.now();
+    scene.setStale(false);
+    hud.setHistoryError(null);
     hud.setConnection("connected");
     hud.setBanner(null);
     hud.hideBoot();
@@ -364,12 +439,8 @@ function handleInterest(raw: unknown): void {
 function handleLeave(code: number, reason?: string): void {
   resolvePendingAll("Connection lost.");
   connection = null;
-  state.connection = "disconnected";
-  hud.setConnection("disconnected");
-  hud.showPortalPrompt(null);
-  nearbyPortalId = null;
-  state.nearbyPortalId = null;
-  keys.clear();
+  currentRawRoom = null;
+  pendingRawRoom = null;
   const detail =
     reason && reason.length > 0
       ? ` (${reason})`
@@ -377,11 +448,7 @@ function handleLeave(code: number, reason?: string): void {
         ? ` (code ${code})`
         : "";
   state.error = `Connection lost${detail}.`;
-  hud.setBanner(`Connection to the hub was lost${detail}.`, {
-    label: "Reconnect",
-    kind: "reconnect",
-  });
-  hud.toast("Connection lost.", "warn");
+  enterReconnecting();
 }
 
 function cleanupConnection(): void {
@@ -389,31 +456,117 @@ function cleanupConnection(): void {
   const current = connection;
   connection = null;
   if (current) void current.leave().catch(() => undefined);
+  currentRawRoom = null;
+  pendingRawRoom = null;
   keys.clear();
 }
 
-async function connect(): Promise<void> {
-  cleanupConnection();
+function enterReconnecting(): void {
+  if (reconnectTimer !== null) {
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
   state.connection = "connecting";
-  state.error = null;
-  state.interest = null;
-  state.history = [];
-  state.players = [];
-  state.revision = 0;
-  state.lastPrompt = null;
-  state.lastPortal = null;
+  state.reconnecting = true;
+  reconnectAttempts = 0;
+  keys.clear();
   nearbyPortalId = null;
   state.nearbyPortalId = null;
-  hud.setBanner(null);
-  hud.setConnection("connecting");
-  hud.setPromptResult("idle", "");
-  hud.setHistoryBusy(false);
   hud.showPortalPrompt(null);
+  state.players = [];
+  scene.setRemotePlayers([]);
+  scene.setStale(true);
+  hud.setConnection("connecting", "Reconnecting…");
+  hud.setBanner("Connection lost — reconnecting…", {
+    label: "Retry now",
+    kind: "reconnect",
+  });
+  scheduleReconnect();
+}
+
+function scheduleReconnect(): void {
+  if (!state.reconnecting || !state.identity) return;
+  if (reconnectTimer !== null) return;
+  if (!canRetryReconnect(reconnectAttempts)) {
+    state.reconnecting = false;
+    state.connection = "disconnected";
+    state.error = "Connection lost — the host is not responding.";
+    hud.setConnection("disconnected");
+    hud.setBanner(
+      `Connection lost — the host at ${hostUrl} is not responding.`,
+      { label: "Reconnect", kind: "reconnect" },
+    );
+    return;
+  }
+  reconnectAttempts += 1;
+  const delay = reconnectDelayMs(reconnectAttempts);
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null;
+    if (!state.reconnecting) return;
+    void openConnection("auto");
+  }, delay);
+}
+
+/** Tear down a silent or half-open connection after the heartbeat expires. */
+function forceConnectionLoss(detail: string): void {
+  const current = connection;
+  connection = null;
+  const raw = currentRawRoom;
+  currentRawRoom = null;
+  pendingRawRoom = null;
+  if (raw?.connection?.close) {
+    try {
+      raw.connection.close(1000, detail);
+    } catch {
+      // The socket may already be closed; reconnecting below still runs.
+    }
+  }
+  if (current) void current.leave().catch(() => undefined);
+  resolvePendingAll("Connection lost.");
+  state.error = `Connection lost (${detail}).`;
+  enterReconnecting();
+}
+
+async function openConnection(
+  mode: "initial" | "manual" | "auto",
+): Promise<void> {
   const identity = state.identity;
   if (!identity) return;
+  if (reconnectTimer !== null) {
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  const generation = ++connectGeneration;
+  cleanupConnection();
+  if (mode !== "auto") {
+    state.reconnecting = false;
+    reconnectAttempts = 0;
+    state.connection = "connecting";
+    state.error = null;
+    state.interest = null;
+    state.history = [];
+    state.players = [];
+    state.revision = 0;
+    state.lastPrompt = null;
+    state.lastPortal = null;
+    nearbyPortalId = null;
+    state.nearbyPortalId = null;
+    hud.setBanner(null);
+    hud.setConnection("connecting");
+    hud.setPromptResult("idle", "");
+    hud.setHistoryBusy(false);
+    hud.setHistoryError(null);
+    hud.showPortalPrompt(null);
+  } else {
+    state.connection = "connecting";
+    hud.setConnection("connecting", "Reconnecting…");
+  }
 
   try {
-    const discovered = await discoverWorlds<HubWorld>(hostUrl);
+    const discovered = await discoverWorlds<HubWorld>(hostUrl, {
+      fetch: discoveryFetch,
+    });
+    if (generation !== connectGeneration) return;
     const hubs = discovered.worlds.filter(isHubWorld);
     const world = pickWorld(hubs, requestedWorldId);
     if (!world) {
@@ -450,6 +603,17 @@ async function connect(): Promise<void> {
     hud.setStats(info.revision, world.players ?? 0);
     hud.setHistory([], info.revision, identity.pubkey);
 
+    const createRoom: WorldRoomFactory = async (request) => {
+      const client = new Client(request.hostUrl);
+      const room = await client.joinOrCreate(request.roomType, request.join);
+      const raw = room as unknown as RawRoomHandle;
+      // Colyseus otherwise retries silently for ~56 s; hubweb owns the
+      // reconnect loop and wants the drop reported immediately.
+      raw.reconnection.enabled = false;
+      pendingRawRoom = raw;
+      return room as unknown as WorldRoomLike;
+    };
+
     const next = new WorldConnection({
       hostUrl,
       serverId,
@@ -460,6 +624,7 @@ async function connect(): Promise<void> {
       playerPubkey: identity.pubkey,
       playerName: identity.name,
       signer: identity.signer,
+      createRoom,
     });
     connection = next;
     next.onInterest((payload) => {
@@ -474,25 +639,49 @@ async function connect(): Promise<void> {
     next.onLeave((code, reason) => {
       if (connection === next) handleLeave(code, reason);
     });
-    await next.connect();
-    if (connection !== next) return;
+    await withTimeout(
+      next.connect(),
+      JOIN_TIMEOUT_MS,
+      "The host did not answer the join request.",
+    );
+    if (generation !== connectGeneration || connection !== next) return;
+    currentRawRoom = pendingRawRoom;
+    pendingRawRoom = null;
     state.connection = "connected";
+    state.reconnecting = false;
+    reconnectAttempts = 0;
     state.error = null;
+    lastInterestAt = Date.now();
+    scene.setStale(false);
+    hud.setHistoryError(null);
     hud.setConnection("connected");
     hud.setBanner(null);
     hud.hideBoot();
   } catch (error) {
+    if (generation !== connectGeneration) return;
     const message =
       error instanceof Error ? error.message : "Could not reach the host.";
-    state.connection = "error";
-    state.error = message;
-    hud.setConnection("error");
-    hud.setBanner(`Could not join the hub at ${hostUrl}: ${message}`, {
-      label: "Retry",
-      kind: "retry",
-    });
-    hud.hideBoot();
     cleanupConnection();
+    if (mode === "auto" && state.reconnecting) {
+      state.connection = "connecting";
+      state.error = message;
+      hud.setConnection("connecting", "Reconnecting…");
+      hud.setBanner("Connection lost — reconnecting…", {
+        label: "Retry now",
+        kind: "reconnect",
+      });
+      scheduleReconnect();
+    } else {
+      state.reconnecting = false;
+      state.connection = "error";
+      state.error = message;
+      hud.setConnection("error");
+      hud.setBanner(`Could not join the hub at ${hostUrl}: ${message}`, {
+        label: "Retry",
+        kind: "retry",
+      });
+      hud.hideBoot();
+    }
   }
 }
 
@@ -586,8 +775,13 @@ async function handleRollback(toRevision: number): Promise<void> {
     return;
   }
   hud.setHistoryBusy(true);
-  const result = await sendCommand("rollback", { toRevision });
-  hud.setHistoryBusy(false);
+  hud.setHistoryError(null);
+  let result: HubCommandResult;
+  try {
+    result = await sendCommand("rollback", { toRevision });
+  } finally {
+    hud.setHistoryBusy(false);
+  }
   const outcome = rollbackOutcome(result);
   if (outcome.ok) {
     hud.toast(
@@ -597,10 +791,9 @@ async function handleRollback(toRevision: number): Promise<void> {
       "good",
     );
   } else {
-    hud.toast(
-      `Rollback failed: ${describeFailure(outcome, "The host refused that rollback.")}`,
-      "warn",
-    );
+    const message = describeFailure(outcome, "The host refused that rollback.");
+    hud.setHistoryError(`Rollback to r${toRevision} failed: ${message}`);
+    hud.toast(`Rollback failed: ${message}`, "warn");
   }
 }
 
@@ -654,6 +847,14 @@ function handleEnterPortalById(
 }
 
 function updateNearbyPortal(): void {
+  if (state.connection !== "connected") {
+    if (nearbyPortalId !== null) {
+      nearbyPortalId = null;
+      state.nearbyPortalId = null;
+      hud.showPortalPrompt(null);
+    }
+    return;
+  }
   const local = scene.getLocalPosition();
   let nearest: { portal: HubPortal; distance: number } | null = null;
   for (const portal of state.portals) {
@@ -754,7 +955,21 @@ window.addEventListener("blur", () => {
 });
 
 window.addEventListener("beforeunload", () => {
+  if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
   if (connection) void connection.leave().catch(() => undefined);
+});
+
+window.setInterval(() => {
+  if (state.connection !== "connected" || connection === null) return;
+  if (heartbeatExpired(Date.now(), lastInterestAt, document.hidden)) {
+    forceConnectionLoss("the host stopped responding");
+  }
+}, 1000);
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.connection === "connected") {
+    lastInterestAt = Date.now();
+  }
 });
 
 function snapshot(): Record<string, unknown> {
@@ -764,7 +979,10 @@ function snapshot(): Record<string, unknown> {
     worldName: state.worldName,
     serverId: state.serverId,
     connection: state.connection,
+    reconnecting: state.reconnecting,
     error: state.error,
+    banner: hud.getBannerMessage(),
+    historyError: hud.getHistoryError(),
     playerPubkey: state.identity?.pubkey ?? null,
     playerName: state.identity?.name ?? null,
     revision: state.revision,
@@ -801,7 +1019,7 @@ try {
   hud.setIdentity(identity.name, identity.pubkey);
   scene.setLocalName(identity.name);
   window.requestAnimationFrame(movementLoop);
-  void connect();
+  void openConnection("initial");
 } catch (error) {
   const message =
     error instanceof Error ? error.message : "Could not create a dev identity.";

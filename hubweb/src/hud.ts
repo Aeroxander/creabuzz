@@ -66,6 +66,7 @@ const TEMPLATE = `
       </div>
       <span class="rev-badge">r<span data-el="revisionPanel">0</span></span>
     </div>
+    <div class="history-error" data-el="historyError" role="alert" hidden></div>
     <ol class="revision-list" data-el="history"></ol>
   </aside>
 
@@ -167,7 +168,9 @@ export class Hud {
   private promptResult: PromptResultSnapshot = { kind: "idle", text: "" };
   private historyBusy = false;
   private historySignature = "";
+  private historyErrorText: string | null = null;
   private bannerAction: "retry" | "reconnect" | null = null;
+  private bannerMessage: string | null = null;
 
   private readonly worldName: HTMLElement;
   private readonly connectionChip: HTMLElement;
@@ -177,6 +180,7 @@ export class Hud {
   private readonly identityName: HTMLElement;
   private readonly identityKey: HTMLElement;
   private readonly revisionPanel: HTMLElement;
+  private readonly historyErrorEl: HTMLElement;
   private readonly historyList: HTMLElement;
   private readonly portalList: HTMLElement;
   private readonly chatList: HTMLElement;
@@ -217,6 +221,7 @@ export class Hud {
     this.identityName = find("identityName");
     this.identityKey = find("identityKey");
     this.revisionPanel = find("revisionPanel");
+    this.historyErrorEl = find("historyError");
     this.historyList = find("history");
     this.portalList = find("portals");
     this.chatList = find("chat");
@@ -424,7 +429,7 @@ export class Hud {
         const restore = document.createElement("button");
         restore.type = "button";
         restore.className = "rev-restore";
-        restore.textContent = "Restore";
+        restore.textContent = this.historyBusy ? "Restoring…" : "Restore";
         restore.title = `Restore the world to revision r${entry.revision}`;
         restore.disabled = this.historyBusy || entry.revision > currentRevision;
         restore.addEventListener("click", () =>
@@ -442,8 +447,23 @@ export class Hud {
       ".rev-restore",
     )) {
       button.disabled = busy;
-      if (busy) button.textContent = "Restoring…";
+      button.textContent = busy ? "Restoring…" : "Restore";
     }
+  }
+
+  setHistoryError(text: string | null): void {
+    this.historyErrorText = text;
+    if (text === null || text.length === 0) {
+      this.historyErrorEl.hidden = true;
+      this.historyErrorEl.textContent = "";
+      return;
+    }
+    this.historyErrorEl.hidden = false;
+    this.historyErrorEl.textContent = text;
+  }
+
+  getHistoryError(): string | null {
+    return this.historyErrorText;
   }
 
   appendChat(message: HubChatMessage, own: boolean): void {
@@ -578,6 +598,7 @@ export class Hud {
     text: string | null,
     action?: { label: string; kind: "retry" | "reconnect" },
   ): void {
+    this.bannerMessage = text;
     if (text === null) {
       this.banner.hidden = true;
       this.bannerText.textContent = "";
@@ -595,6 +616,10 @@ export class Hud {
       this.bannerAction = null;
       this.bannerActionEl.hidden = true;
     }
+  }
+
+  getBannerMessage(): string | null {
+    return this.bannerMessage;
   }
 
   hideBoot(): void {

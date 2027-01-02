@@ -65,8 +65,15 @@ The prompt grammar v0 the host parses: `place <kind> at <x> <z>` (optional `yaw 
 - **Command results:** every command is correlated by `commandId` and resolved with a 10 s timeout.
   `promptOutcome`, `rollbackOutcome` and `portalOutcome` accept the host's nested
   `{ ok: true, result: { ... } }` success shape and its `{ ok: false, error, code }` failure shape.
-- **Errors:** an unreachable host, a host with no hub world, a rejected join or a lost connection shows a
-  readable banner with `Retry` / `Reconnect`. `Escape` and typing inputs never move the avatar.
+- **Errors and reconnect:** an unreachable host, a host with no hub world or a rejected join shows a
+  readable banner with `Retry`. Colyseus auto-reconnect is disabled; the client owns a bounded reconnect
+  loop (`src/reconnect.ts`: 500 ms → 5 s backoff, 24 attempts) with an 8 s join timeout and 5 s discovery
+  timeout. A socket close or a 6 s heartbeat timeout (skipped while the tab is hidden, reset on
+  `visibilitychange`) immediately shows `Connection lost — reconnecting…`, dims the scene
+  (`#scene.is-stale`), clears remote players and retries until the host returns or attempts run out
+  (`Reconnect`). A pending command resolves as failed on loss, and a failed `Restore` resets its button
+  to `Restore` and surfaces the error in the history panel, a toast and the snapshot until the next
+  successful rollback or healthy reconnect. `Escape` and typing inputs never move the avatar.
 
 ## Rendering
 
@@ -108,9 +115,9 @@ pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol par
 ## Debug hook
 
 `window.__hubweb.snapshot()` returns the client's current view for scripts and manual debugging:
-`hostUrl`, `worldId`, `worldName`, `serverId`, `connection`, `error`, `playerPubkey`, `playerName`,
-`revision`, `props`, `portals`, `players`, `history`, `local`, `nearbyPortalId`, `chat`, `promptResult`,
-`lastPrompt`, `lastPortal`, `overlay`, `tick`.
+`hostUrl`, `worldId`, `worldName`, `serverId`, `connection`, `reconnecting`, `error`, `banner`,
+`historyError`, `playerPubkey`, `playerName`, `revision`, `props`, `portals`, `players`, `history`,
+`local`, `nearbyPortalId`, `chat`, `promptResult`, `lastPrompt`, `lastPortal`, `overlay`, `tick`.
 
 ## Tests and verification
 
@@ -119,12 +126,19 @@ pnpm --filter @creaton/hubweb test     # tsx --test test/*.test.ts (protocol par
   and bounds clamping. A negative control was run by removing the prop-kind allowlist check in
   `parseProp`: two tests failed (`parseProp validates kind…`, `parseInterest rejects… tolerates bad
   rows`), then passed again after restoring the check.
+- `test/reconnect.test.ts` covers the backoff schedule and attempt cap, and that the heartbeat only
+  declares loss after the window on a visible tab. Negative control: flipping the hidden-tab guard made
+  the heartbeat test fail; restoring it passed all 11 tests.
 - Browser verification ran two Playwright Chromium clients against (1) a scratch mock hub host and
-  (2) the real `@creaton/game-hub` host from `vibe/hub-host` (`ea6bbb978`) in a separate scratch
+  (2) the real `@creaton/game-hub` host from `vibe/hub-host` (`bd5b2ec25`) in a separate scratch
   worktree: connect with signed proofs, movement sync, chat, `place bench at 4 -3` revision + prop on
   both clients, invalid prompt negative control, `undo`, Restore buttons, both portals via the panel and
-  via walking + `E`, host-unreachable banner + Retry, and host-restart persistence. Transcripts and
-  screenshots are in `~/.capy/artifacts/captain-capytain/renders/CREA-14/`.
+  via walking + `E`, host-unreachable banner + Retry, and host-restart persistence. A dedicated
+  reconnect run froze the host (SIGSTOP) during a Restore: the heartbeat surfaced the loss in 7.3 s,
+  the button reset from `Restoring…` to `Restore` and showed the rollback error, and the client
+  recovered in 0.3 s after SIGCONT; SIGKILL showed the banner in 0.28 s (Alice) / 0.23 s (Bob) and both
+  clients recovered and synced movement in 2.9 s after restart. Transcripts and screenshots are in
+  `~/.capy/artifacts/captain-capytain/renders/CREA-14/`.
 
 ## Scope and non-goals
 

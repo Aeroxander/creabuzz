@@ -893,6 +893,11 @@ export class HubScene {
     return { ...this.bounds };
   }
 
+  /** Dim the world while the host is unreachable so stale state never looks live. */
+  setStale(stale: boolean): void {
+    this.canvas.classList.toggle("is-stale", stale);
+  }
+
   setProps(props: HubProp[]): void {
     const nextIds = new Set(props.map((prop) => prop.id));
     for (const [id, view] of [...this.propViews]) {
