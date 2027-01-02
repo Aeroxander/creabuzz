@@ -39,6 +39,7 @@ import {
   type WorldEvent,
 } from "@creaton/game-world-sdk";
 import { runtimeSettings, type HubRuntimeSettings, type ResolvedHubHostConfig, type ResolvedHubWorldDefinition } from "./config.js";
+import { createHubInviteToken, findInvitePlacement, verifyHubInviteToken } from "./invites.js";
 import {
   DEFAULT_PLAN_SUGGESTIONS,
   PROMPT_PLAN_HELP,
@@ -90,6 +91,25 @@ export const MODERATION_KICK_CLOSE_CODE = 4001;
 export const HUB_CHAT_EVENT = "hub:chat" as const;
 export const HUB_REVISION_EVENT = "hub:revision" as const;
 export const HUB_PLAN_EVENT = "hub:plan" as const;
+export const HUB_EMOTE_EVENT = "hub:emote" as const;
+export const HUB_REACT_EVENT = "hub:react" as const;
+export const HUB_PRESENCE_EVENT = "hub:presence" as const;
+
+/** Emotes accepted by the `emote` command. */
+export const HUB_EMOTES = ["wave", "dance", "cheer", "sit", "point"] as const;
+export type HubEmote = (typeof HUB_EMOTES)[number];
+
+/** Reactions accepted by the `react` command. */
+export const HUB_REACTIONS = ["👍", "🔥", "❤️", "😂", "👋"] as const;
+export type HubReaction = (typeof HUB_REACTIONS)[number];
+
+export function isHubEmote(value: unknown): value is HubEmote {
+  return typeof value === "string" && (HUB_EMOTES as readonly string[]).includes(value);
+}
+
+export function isHubReaction(value: unknown): value is HubReaction {
+  return typeof value === "string" && (HUB_REACTIONS as readonly string[]).includes(value);
+}
 
 /** Minimum milliseconds between two accepted `move` commands from one player. */
 export const MOVE_MIN_INTERVAL_MS = 50;
@@ -141,6 +161,58 @@ export type HubRevisionEventData = {
 export type HubPlanEventData =
   | { planId: string; status: "ready"; plan: HubPlan }
   | { planId: string; status: "failed"; code: string; error: string };
+
+/** Transient `world:event` data for `hub:emote` (never persisted). */
+export type HubEmoteEventData = {
+  pubkey: string;
+  name: string;
+  emote: HubEmote;
+  seq: number;
+  at: number;
+  expiresAt: number;
+};
+
+/** Transient `world:event` data for `hub:react` (never persisted). */
+export type HubReactEventData = {
+  pubkey: string;
+  name: string;
+  emoji: HubReaction;
+  seq: number;
+  at: number;
+  expiresAt: number;
+};
+
+/** Transient `world:event` data for `hub:presence` (join/leave announcements). */
+export type HubPresenceEventData =
+  | {
+      action: "joined";
+      pubkey: string;
+      name: string;
+      at: number;
+      /** True on a pubkey's first-ever join to this world. */
+      welcome?: true;
+      /** Inviter display name when the join was placed beside an inviter. */
+      viaInvite?: string;
+      inviterPubkey?: string;
+    }
+  | { action: "left"; pubkey: string; name: string; at: number };
+
+/** Public view of a freshly created invite returned by `createInvite`. */
+export interface HubInviteView {
+  token: string;
+  issuedAt: number;
+  expiresAt: number;
+  worldId: string;
+  shardId: string;
+  inviter: string;
+}
+
+interface ActiveInvite {
+  inviterPubkey: string;
+  nonce: string;
+  issuedAt: number;
+  expiresAt: number;
+}
 
 export type StoredPlanStatus = "pending" | "ready" | "failed" | "applied" | "cancelled";
 
@@ -208,6 +280,12 @@ interface HubSession {
   lastMoveAt?: number;
   /** Milliseconds of the last accepted chat message. */
   lastChatAt?: number;
+  /** Milliseconds of the last accepted emote. */
+  lastEmoteAt?: number;
+  /** Milliseconds of the last accepted reaction. */
+  lastReactAt?: number;
+  /** Milliseconds of the last accepted createInvite. */
+  lastInviteAt?: number;
 }
 
 interface HubGridEntity {
@@ -266,6 +344,11 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
   private readonly llmCallTimesByPubkey = new Map<string, number[]>();
   private llmCallTimesWorld: number[] = [];
   private readonly planAudit: HubPlanAuditEntry[] = [];
+  /** In-memory active invite per inviter pubkey (never persisted; cleared on restart). */
+  private readonly activeInvites = new Map<string, ActiveInvite>();
+  private inviteCounter = 0;
+  /** Monotonic sequence for transient emote/react events; resets on restart. */
+  private transientSeq = 0;
   /** Serializes command execution so check/apply/cache-set is one ordered step. */
   private commandQueue: Promise<void> = Promise.resolve();
   private dirty = false;
@@ -323,6 +406,9 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     this.router.register("applyPlan", (context) => this.handleApplyPlan(context));
     this.router.register("cancelPlan", (context) => this.handleCancelPlan(context));
     this.router.register("getPlan", (context) => this.handleGetPlan(context));
+    this.router.register("createInvite", (context) => this.handleCreateInvite(context));
+    this.router.register("emote", (context) => this.handleEmote(context));
+    this.router.register("react", (context) => this.handleReact(context));
     this.plannerMode = params.config.planner.mode;
     if (this.plannerMode !== "off") {
       if (params.planner) {
@@ -549,6 +635,85 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     }
   }
 
+  /**
+   * Sessions that currently have `pubkey` in interest range, using the same
+   * hysteresis grid as `world:interest`. `includeSelf` also returns the
+   * player's own session when they are connected.
+   */
+  private interestedSessionsFor(pubkey: string, includeSelf: boolean): HubSession[] {
+    const result: HubSession[] = [];
+    for (const session of this.sessions.values()) {
+      if (session.pubkey === pubkey) {
+        if (includeSelf) result.push(session);
+        continue;
+      }
+      const other = this.currentPlayer(session.pubkey);
+      if (!other) continue;
+      const update = this.grid.updateObserver(`player:${session.pubkey}`, { x: other.x, z: other.z });
+      if (update.visible.some((entity) => entity.pubkey === pubkey)) result.push(session);
+    }
+    return result;
+  }
+
+  private broadcastToInterested(
+    fromPubkey: string,
+    event: WorldEvent,
+    options: { includeSelf: boolean; sessions?: HubSession[] },
+  ): void {
+    const targets = options.sessions ?? this.interestedSessionsFor(fromPubkey, options.includeSelf);
+    for (const session of targets) {
+      if (!this.sessions.has(session.sessionId)) continue;
+      try {
+        session.transport.send("world:event", event);
+      } catch (error) {
+        console.error(`game-hub: failed to send event to ${session.sessionId}`, error);
+      }
+    }
+  }
+
+  /** Drop expired active invites; the map never outgrows the rate-table cap. */
+  private pruneInvites(now: number): void {
+    for (const [pubkey, invite] of this.activeInvites) {
+      if (invite.expiresAt <= now) this.activeInvites.delete(pubkey);
+    }
+  }
+
+  /**
+   * Verify a join invite: host signature, server/world/shard binding, expiry
+   * and the in-memory active record (one per inviter; replaced or cleared on
+   * restart). Returns a stable failure code for the join result.
+   */
+  private resolveInvite(
+    raw: unknown,
+    now: number,
+  ): { ok: true; inviterPubkey: string; nonce: string } | { ok: false; code: string } {
+    const verified = verifyHubInviteToken(raw, {
+      serverId: this.config.serverId,
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      serverPubkey: this.config.keypair.pubkey,
+      now,
+    });
+    if (!verified.ok) return { ok: false, code: verified.code };
+    const { payload } = verified;
+    const active = this.activeInvites.get(payload.inviter);
+    if (!active) return { ok: false, code: "invite_unknown" };
+    if (active.nonce !== payload.nonce) return { ok: false, code: "invite_superseded" };
+    if (active.expiresAt <= now) {
+      this.activeInvites.delete(payload.inviter);
+      return { ok: false, code: "invite_expired" };
+    }
+    return { ok: true, inviterPubkey: payload.inviter, nonce: payload.nonce };
+  }
+
+  private nextInviteNonce(): string {
+    this.inviteCounter += 1;
+    const suffix = `-${this.inviteCounter.toString(36)}`;
+    const raw = this.newId().replace(/[^A-Za-z0-9._-]/g, "-");
+    const base = (raw || "invite").slice(0, 64 - suffix.length);
+    return `${base}${suffix}`;
+  }
+
   markDirty(): void {
     this.dirty = true;
   }
@@ -613,6 +778,16 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     // Banned players are refused before the auth proof is validated or consumed.
     if (this.moderation?.isBanned(options.pubkey)) return { ok: false, reason: "banned" };
 
+    // A supplied invite must verify before the auth proof is consumed, so a
+    // tampered/expired/wrong-world token never burns the player's proof.
+    const inviteRaw = (options as HostedJoinSessionOptions & { invite?: unknown }).invite;
+    let invite: { inviterPubkey: string; nonce: string } | undefined;
+    if (inviteRaw !== undefined && inviteRaw !== null) {
+      const resolved = this.resolveInvite(inviteRaw, this.nowSeconds());
+      if (!resolved.ok) return { ok: false, reason: resolved.code };
+      invite = { inviterPubkey: resolved.inviterPubkey, nonce: resolved.nonce };
+    }
+
     // Prove control of the claimed player key before any session state is created.
     if (options.auth === undefined || options.auth === null) return { ok: false, reason: "auth_required" };
     const auth = options.auth as NostrEvent;
@@ -643,6 +818,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
 
     const now = this.nowSeconds();
     const cleaned = cleanDisplayName(options.name);
+    const wasKnown = this.currentPlayer(options.pubkey) !== undefined;
     const player = ensureHubPlayer(
       this.state,
       options.pubkey,
@@ -652,6 +828,40 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     );
     if (cleaned.length > 0 && player.name !== cleaned) player.name = cleaned;
     if (!player.name) player.name = fallbackDisplayName(options.pubkey);
+    let joinedViaInvite: { inviterPubkey: string; inviterName: string } | undefined;
+    if (invite) {
+      const inviterPlayer = this.sessionForPubkey(invite.inviterPubkey)
+        ? this.currentPlayer(invite.inviterPubkey)
+        : undefined;
+      const occupied: Array<{ x: number; z: number }> = [];
+      for (const other of this.sessions.values()) {
+        if (other.pubkey === invite.inviterPubkey || other.pubkey === options.pubkey) continue;
+        const otherPlayer = this.currentPlayer(other.pubkey);
+        if (otherPlayer) occupied.push({ x: otherPlayer.x, z: otherPlayer.z });
+      }
+      const placement = inviterPlayer
+        ? findInvitePlacement(
+            { x: inviterPlayer.x, z: inviterPlayer.z },
+            this.world.bounds,
+            this.state.props,
+            occupied,
+          )
+        : null;
+      if (inviterPlayer && placement) {
+        player.x = placement.x;
+        player.z = placement.z;
+        player.yaw = placement.yaw;
+        joinedViaInvite = {
+          inviterPubkey: invite.inviterPubkey,
+          inviterName: this.playerName(invite.inviterPubkey),
+        };
+      } else {
+        // Inviter left (or every spot beside them is blocked): normal spawn.
+        player.x = this.world.spawn.x;
+        player.z = this.world.spawn.z;
+        player.yaw = wrapYawDegrees(this.world.spawn.yaw);
+      }
+    }
     player.updatedAt = now;
     const session: HubSession = { sessionId, pubkey: options.pubkey, transport };
     this.sessions.set(sessionId, session);
@@ -660,18 +870,49 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     this.markDirty();
     // Every connected client sees the new player, and the joiner gets its self view.
     this.refreshInterest(now);
+    const presence: HubPresenceEventData = {
+      action: "joined",
+      pubkey: options.pubkey,
+      name: player.name,
+      at: now,
+      ...(wasKnown ? {} : { welcome: true as const }),
+      ...(joinedViaInvite
+        ? { viaInvite: joinedViaInvite.inviterName, inviterPubkey: joinedViaInvite.inviterPubkey }
+        : {}),
+    };
+    this.broadcastToInterested(
+      options.pubkey,
+      { type: HUB_PRESENCE_EVENT, data: presence as unknown as JsonValue },
+      { includeSelf: false },
+    );
     return { ok: true };
   }
 
   private removeSession(sessionId: string): boolean {
     const session = this.sessions.get(sessionId);
     if (!session) return false;
+    const player = this.currentPlayer(session.pubkey);
+    const recipients = player ? this.interestedSessionsFor(session.pubkey, false) : [];
+    const name = this.playerName(session.pubkey);
     this.sessions.delete(sessionId);
     this.sessionsByPubkey.delete(session.pubkey);
     this.grid.remove(`player:${session.pubkey}`);
     this.grid.removeObserver(`player:${session.pubkey}`);
     this.markDirty();
     this.refreshInterest();
+    if (player) {
+      const presence: HubPresenceEventData = {
+        action: "left",
+        pubkey: session.pubkey,
+        name,
+        at: this.nowSeconds(),
+      };
+      this.broadcastToInterested(
+        session.pubkey,
+        { type: HUB_PRESENCE_EVENT, data: presence as unknown as JsonValue },
+        { includeSelf: false, sessions: recipients },
+      );
+    }
     return true;
   }
 
@@ -877,6 +1118,156 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     const data: HubChatEventData = { from: pubkey, name, text, at: context.now };
     this.broadcastEvent({ type: HUB_CHAT_EVENT, data });
     return { ok: true, result: data };
+  }
+
+  private handleCreateInvite(context: CommandContext<HubSave>): CommandResult {
+    const payload = context.command.payload;
+    if (payload !== undefined && payload !== null && !isRecord(payload)) {
+      return { ok: false, error: "createInvite takes no fields.", code: "invalid_payload" };
+    }
+    const pubkey = context.command.playerPubkey;
+    const session = this.sessionForPubkey(pubkey);
+    if (!session) {
+      return { ok: false, error: "Join the world before creating an invite.", code: "not_joined" };
+    }
+    const nowMs = this.now();
+    const interval = this.config.invites.createIntervalMs;
+    if (session.lastInviteAt !== undefined && nowMs - session.lastInviteAt < interval) {
+      return {
+        ok: false,
+        error: `Invites are limited to one every ${interval} ms.`,
+        code: "invite_rate_limited",
+      };
+    }
+    const issuedAt = Math.floor(context.now);
+    const expiresAt = issuedAt + this.config.invites.ttlSeconds;
+    const nonce = this.nextInviteNonce();
+    const minted = createHubInviteToken(
+      {
+        serverId: this.config.serverId,
+        worldId: this.world.worldId,
+        shardId: this.world.shardId,
+        inviter: pubkey,
+        nonce,
+        issuedAt,
+        expiresAt,
+      },
+      this.config.keypair.secretKey,
+    );
+    session.lastInviteAt = nowMs;
+    this.pruneInvites(issuedAt);
+    this.activeInvites.delete(pubkey);
+    this.activeInvites.set(pubkey, { inviterPubkey: pubkey, nonce, issuedAt, expiresAt });
+    while (this.activeInvites.size > MAX_RATE_ENTRIES) {
+      const oldest = this.activeInvites.keys().next().value as string | undefined;
+      if (oldest === undefined) break;
+      this.activeInvites.delete(oldest);
+    }
+    const invite: HubInviteView = {
+      token: minted.token,
+      issuedAt,
+      expiresAt,
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      inviter: pubkey,
+    };
+    return { ok: true, result: { ok: true, invite } as unknown as JsonValue };
+  }
+
+  private handleEmote(context: CommandContext<HubSave>): CommandResult {
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.emote !== "string") {
+      return { ok: false, error: "emote needs an emote name.", code: "invalid_payload" };
+    }
+    const pubkey = context.command.playerPubkey;
+    if (this.moderation?.isMuted(pubkey)) {
+      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
+    }
+    if (!isHubEmote(payload.emote)) {
+      return {
+        ok: false,
+        error: `Unknown emote. Choose one of ${HUB_EMOTES.join(", ")}.`,
+        code: "emote_unknown",
+      };
+    }
+    const emote = payload.emote;
+    const session = this.sessionForPubkey(pubkey);
+    if (!session) {
+      return { ok: false, error: "Join the world before using an emote.", code: "not_joined" };
+    }
+    const nowMs = this.now();
+    const minInterval = this.config.presence.emoteMinIntervalMs;
+    if (session.lastEmoteAt !== undefined && nowMs - session.lastEmoteAt < minInterval) {
+      return {
+        ok: false,
+        error: `Emotes are limited to one every ${minInterval} ms.`,
+        code: "emote_rate_limited",
+      };
+    }
+    session.lastEmoteAt = nowMs;
+    this.transientSeq += 1;
+    const data: HubEmoteEventData = {
+      pubkey,
+      name: this.playerName(pubkey),
+      emote,
+      seq: this.transientSeq,
+      at: context.now,
+      expiresAt: context.now + this.config.presence.emoteTtlSeconds,
+    };
+    this.broadcastToInterested(
+      pubkey,
+      { type: HUB_EMOTE_EVENT, data: data as unknown as JsonValue },
+      { includeSelf: true },
+    );
+    return { ok: true, result: data as unknown as JsonValue };
+  }
+
+  private handleReact(context: CommandContext<HubSave>): CommandResult {
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.emoji !== "string") {
+      return { ok: false, error: "react needs an emoji.", code: "invalid_payload" };
+    }
+    const pubkey = context.command.playerPubkey;
+    if (this.moderation?.isMuted(pubkey)) {
+      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
+    }
+    if (!isHubReaction(payload.emoji)) {
+      return {
+        ok: false,
+        error: `Unknown reaction. Choose one of ${HUB_REACTIONS.join(" ")}.`,
+        code: "react_unknown",
+      };
+    }
+    const emoji = payload.emoji;
+    const session = this.sessionForPubkey(pubkey);
+    if (!session) {
+      return { ok: false, error: "Join the world before reacting.", code: "not_joined" };
+    }
+    const nowMs = this.now();
+    const minInterval = this.config.presence.reactMinIntervalMs;
+    if (session.lastReactAt !== undefined && nowMs - session.lastReactAt < minInterval) {
+      return {
+        ok: false,
+        error: `Reactions are limited to one every ${minInterval} ms.`,
+        code: "react_rate_limited",
+      };
+    }
+    session.lastReactAt = nowMs;
+    this.transientSeq += 1;
+    const data: HubReactEventData = {
+      pubkey,
+      name: this.playerName(pubkey),
+      emoji,
+      seq: this.transientSeq,
+      at: context.now,
+      expiresAt: context.now + this.config.presence.reactTtlSeconds,
+    };
+    this.broadcastToInterested(
+      pubkey,
+      { type: HUB_REACT_EVENT, data: data as unknown as JsonValue },
+      { includeSelf: true },
+    );
+    return { ok: true, result: data as unknown as JsonValue };
   }
 
   private async handleSubmitPrompt(context: CommandContext<HubSave>): Promise<CommandResult> {
@@ -1905,6 +2296,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     }
     this.plans.clear();
     this.activePlanByPubkey.clear();
+    this.activeInvites.clear();
     try {
       await this.flush();
     } catch {
