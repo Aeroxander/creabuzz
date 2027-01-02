@@ -76,6 +76,11 @@ import {
 - `planHeuristic`, `planWithLlm`, `createOpenAiHubPlanner`, `assemblePlan`, `buildPlanDiff`,
   `validatePlanOps`, `pickPlanFields`, `plannerSystemPrompt`, `PROMPT_PLAN_HELP` — the prompt
   planner compiler, LLM client and preview validator.
+- `createHubInviteToken`, `verifyHubInviteToken`, `findInvitePlacement`, `buildInviteLink`,
+  `facingYawDegrees`, `invitePropClearance`, `HUB_INVITE_DOMAIN` — host-signed invite tokens,
+  beside-the-inviter placement and the shareable deep link.
+- `HUB_EMOTE_EVENT`, `HUB_REACT_EVENT`, `HUB_PRESENCE_EVENT`, `HUB_EMOTES`, `HUB_REACTIONS`,
+  `isHubEmote`, `isHubReaction` and the event data types — presence rituals.
 - `applyEditOps`, `hubStateHash`, `validateHubSave`, `resolveHostConfig`, `runtimeSettings`,
   `manifestForWorld`, `hubWorldInfo` and the types in `src/` are exported for tests and tooling.
 
@@ -132,6 +137,28 @@ Validation ceilings (config and every edit):
 
 Seed props may omit `yaw`, `scale` and `color` (defaults above); a fully specified `HubProp` is
 returned by `resolveHostConfig` and every read path.
+
+### Invites and presence config
+
+Both sections are optional on `HubHostConfig`; `resolveHostConfig` fills the defaults.
+
+```ts
+invites?: {
+  ttlSeconds?: number;        // 600 (10 min), range 30..3600
+  createIntervalMs?: number;  // 5000, per-player rate limit between createInvite calls, range 0..60000
+};
+presence?: {
+  emoteMinIntervalMs?: number; // 500 (≤ 2/s per player), range 0..10000
+  reactMinIntervalMs?: number; // 500 (≤ 2/s per player), range 0..10000
+  emoteTtlSeconds?: number;    // 2, lifetime of hub:emote events, range 1..30
+  reactTtlSeconds?: number;    // 2, lifetime of hub:react events, range 1..30
+};
+```
+
+Environment overrides (config wins when both are set): `HUB_INVITE_TTL_SECONDS`,
+`HUB_INVITE_CREATE_INTERVAL_MS`, `HUB_EMOTE_MIN_INTERVAL_MS`, `HUB_REACT_MIN_INTERVAL_MS`.
+The host adapter passes `process.env`. No new persistence: invites are in memory only and
+emote/react/presence events are transient.
 
 ### Manifest and `/worlds`
 
@@ -249,14 +276,98 @@ with `reason` mirroring `code`.
 | `edit` | `{ ops: EditOp[] }` (1..8) | `{ ok: true, revision, ops }` (normalised ops) | `invalid_payload`, `invalid_ops`, `invalid_op`, `invalid_prop_kind`, `invalid_position`, `invalid_yaw`, `invalid_scale`, `invalid_color`, `invalid_prop_id`, `out_of_bounds`, `prop_not_found`, `prop_limit_reached`, `prop_id_unavailable`, `muted` |
 | `rollback` | `{ toRevision }` | `{ ok: true, revision, rollbackOf, ops: [] }` | `invalid_payload`, `invalid_rollback`, `revision_not_found`, `muted` |
 | `enterPortal` | `{ portalId }` | `{ ok: true, portal: { id, label, x, z, yaw, target } }` — no state change | `invalid_payload`, `portal_unknown` |
+| `createInvite` | `{}` | `{ ok: true, invite: { token, issuedAt, expiresAt, worldId, shardId, inviter } }` — one active invite per player, host-signed | `invalid_payload`, `invite_rate_limited` (≥ `invites.createIntervalMs`, default 5000 ms), `not_joined` |
+| `emote` | `{ emote: "wave" \| "dance" \| "cheer" \| "sit" \| "point" }` | `{ pubkey, name, emote, seq, at, expiresAt }` — broadcasts transient `hub:emote` | `invalid_payload`, `muted`, `emote_unknown`, `emote_rate_limited` (≥ `presence.emoteMinIntervalMs`, default 500 ms), `not_joined` |
+| `react` | `{ emoji: "👍" \| "🔥" \| "❤️" \| "😂" \| "👋" }` | `{ pubkey, name, emoji, seq, at, expiresAt }` — broadcasts transient `hub:react` | `invalid_payload`, `muted`, `react_unknown`, `react_rate_limited` (≥ `presence.reactMinIntervalMs`, default 500 ms), `not_joined` |
 
 `placeProp`/`setProp` errors are reported with the codes above; `prompt_empty`,
 `nothing_to_undo` are prompt/undo specific, and `storage_unavailable` means the durable write
 failed and nothing changed. Edit batches are atomic: if any op fails, none is
 applied and the revision does not move. A muted player may join, read, move and use portals,
-but `chat`, `submitPrompt`, `edit` and `rollback` return `muted`. Banned players are refused
-at join before their proof is consumed. `kick(pubkey, reason)` closes the transport (code
-4001), drops the session and keeps props/revisions/identity.
+but `chat`, `submitPrompt`, `edit`, `rollback`, `emote` and `react` return `muted`. Banned
+players are refused at join before their proof is consumed. `kick(pubkey, reason)` closes the
+transport (code 4001), drops the session and keeps props/revisions/identity.
+
+## Invites and presence rituals
+
+### Invite links (join beside a friend)
+
+`createInvite` mints a host-signed token bound to `serverId`, `worldId`, `shardId`, the inviter
+pubkey, a nonce and an expiry (`issuedAt + invites.ttlSeconds`). The token is
+`base64url(payload).schnorrSignature` over the domain `creaton.hub.invite.v1` with the host key;
+it is URL-safe without extra encoding. One active invite exists per inviter in memory: creating
+another replaces (supersedes) the previous token, and the create call is rate-limited per
+session. A token can be used by more than one joiner while it is active (so a friend can refresh
+or reconnect); it is **not** single-use. After host restart the in-memory record is gone and any
+old token fails with `invite_unknown`; an expired token fails with `invite_expired`.
+
+**Join payload.** Pass the token alongside the normal kind-27000 proof:
+
+```ts
+joinSession(sessionId, transport, { pubkey, name, auth, invite: token });
+// wire join options: { playerPubkey, name, auth, invite? }
+```
+
+The invite is validated **before** the auth proof is consumed, so a rejected invite never burns
+the player's proof or creates a session/player record. Failure reasons (readable, returned as
+`{ ok: false, reason }` from join):
+
+| Reason | Meaning |
+| --- | --- |
+| `invite_invalid` | malformed token, bad signature, tampered payload or wrong signing key |
+| `invite_expired` | token past `expiresAt` |
+| `invite_wrong_server` / `invite_wrong_world` / `invite_wrong_shard` | token minted for another host/world/shard |
+| `invite_unknown` | no active invite for that inviter (host restarted, never issued) |
+| `invite_superseded` | inviter created a newer invite (or a stale nonce) |
+
+**Placement.** On a valid invite, if the inviter has a live session in this world the joiner is
+placed beside them: within 2 m (ring search at 1.5 m, 1.0 m, then 2.0 m in 45° steps), inside the
+bounds inset by 1, clear of every prop footprint (`PROP_FOOTPRINT_RADIUS × scale + 0.5`) and at
+least 0.75 m from other connected players, with `yaw` facing the inviter (`forward = (-sin yaw,
+-cos yaw)`). If the inviter is absent/left or every candidate is blocked, the joiner falls back
+to `world.spawn` (position and yaw) and no `viaInvite` is announced. Interest payloads are
+unchanged; the joiner appears to others through the normal `world:interest` refresh.
+
+**Link format.** hubweb builds the deep link with `buildInviteLink(hubWebUrl, { hostUrl, worldId, token })`:
+
+```
+http://localhost:3200/?host=http%3A%2F%2F127.0.0.1%3A4200&world=commons&invite=<token>
+```
+
+`host` is the host base URL, `world` the worldId, `invite` the token from `createInvite`.
+The hubweb client passes `invite` in the room join options; the host room must forward it to
+`runtime.joinSession` (`services/world-rooms/src/room.ts` currently forwards only
+`{ pubkey, name, auth }` — one-line integration outside this package).
+
+**Announcements.** A successful join emits `hub:presence` (`action: "joined"`, `welcome: true`
+for a pubkey's first-ever join to this world, and `viaInvite: <inviter name>` +
+`inviterPubkey` when the joiner was placed beside the inviter). The inviter is within interest
+range of the joiner, so they receive the event and can show "B joined from your invite".
+
+### Emotes, reactions and join/leave presence
+
+- `emote` accepts only `wave`, `dance`, `cheer`, `sit`, `point`; unknown names return
+  `emote_unknown`. `react` accepts only `👍`, `🔥`, `❤️`, `😂`, `👋` (exact strings, including
+  the variation selector on `❤️`); anything else returns `react_unknown`.
+- Both are rate-limited per player to one every 500 ms by default (≤ 2/s) and refused for muted
+  players (`muted`). Accepted commands increment a runtime-wide transient `seq`, set `at` and
+  `expiresAt = at + ttl`, and broadcast `hub:emote` / `hub:react` to the sender and every
+  session that has the sender in interest range (same hysteresis grid as `world:interest`).
+- Join/leave announcements use `hub:presence` and are delivered to interested sessions only
+  (not to the joiner/leaver themselves). `kick` and normal leave both announce `left`.
+- Emotes, reactions and presence events are **never persisted**: they do not touch the save,
+  the revision or the player record beyond the existing name/position fields; a restart drops
+  them, resets `seq` to 1 and replays nothing.
+- Interest payloads gain no new fields; avatars/name tags keep working unchanged.
+
+```ts
+// world:event data
+type HubEmoteEventData = { pubkey, name, emote, seq, at, expiresAt };
+type HubReactEventData = { pubkey, name, emoji, seq, at, expiresAt };
+type HubPresenceEventData =
+  | { action: "joined", pubkey, name, at, welcome?: true, viaInvite?: string, inviterPubkey?: string }
+  | { action: "left", pubkey, name, at };
+```
 
 ## Prompt grammar v0
 
@@ -410,8 +521,11 @@ soft-imported or changed display name is reflected on existing history entries.
 
 `world:event` broadcasts:
 
-- `{ type: "hub:chat", data: { from, name, text, at } }`
-- `{ type: "hub:revision", data: { revision, authorPubkey, authorName, prompt?, rollbackOf?, opCount } }`
+- `{ type: "hub:chat", data: { from, name, text, at } }` (every connected session)
+- `{ type: "hub:revision", data: { revision, authorPubkey, authorName, prompt?, rollbackOf?, opCount } }` (every connected session)
+- `{ type: "hub:emote", data: { pubkey, name, emote, seq, at, expiresAt } }` (sender + interested players)
+- `{ type: "hub:react", data: { pubkey, name, emoji, seq, at, expiresAt } }` (sender + interested players)
+- `{ type: "hub:presence", data: { action: "joined", pubkey, name, at, welcome?, viaInvite?, inviterPubkey? } | { action: "left", pubkey, name, at } }` (interested players only)
 
 ## Soft state, portals and moderation
 
@@ -436,11 +550,17 @@ hub never proxies Play state or matchmaking.
 `@creaton/game-hub/host-adapter`. `services/world-rooms` gains only the workspace
 devDependency and the `dev:hub` script.
 
+For invites to work end to end, the generic host room must forward `invite` from the join
+options to `runtime.joinSession` (`services/world-rooms/src/room.ts`), and the browser client
+must accept `invite` in `WorldConnectionOptions`/`WorldJoinPayload` (`packages/game-client`).
+Both are outside `packages/game-hub`; the runtime join path and wire test here exercise the
+forwarded shape.
+
 ## Tests and negative controls
 
 ```sh
 pnpm --filter @creaton/game-hub check   # tsc --noEmit
-pnpm --filter @creaton/game-hub test    # 121 tests (44 existing + planner suites), tsx --test test/*.test.ts
+pnpm --filter @creaton/game-hub test    # 136 tests (121 + invites/presence/wire-presence), tsx --test test/*.test.ts
 ```
 
 Suites: `config.test.ts` (defaults, shared ruleset hash, `examples/hub.json`, canonicalisation,
@@ -457,7 +577,14 @@ cap validation), `planner-eval.test.ts` (all 31 fixtures in `test/fixtures/hub-p
 `runtime-planner.test.ts` (preview/apply provenance, off-queue LLM + private events, lifecycle
 codes, one-active-plan/abort, rate limits, muted, protected/caps, planner off, injection corpus),
 `wire-planner.test.ts` (two real `WorldConnection` clients: preview only → apply once → Bob
-gets `plan_not_owner`).
+gets `plan_not_owner`), `invites.test.ts` (token sign/verify, tamper/scope/expiry codes,
+placement bounds/facing/props/players/fallback, link encoding, invite/presence config + env),
+`presence.test.ts` (createInvite rate limit/supersede, beside-inviter join + viaInvite, rejected
+invites don't join or burn proofs, absent-inviter/blocked fallback, replay within TTL, restart
+invalidation, emote/react allowlists + rate limits + muted + interested-only delivery +
+never-persisted, join/leave presence + welcome + kick + restart), `wire-presence.test.ts` (two
+real `WorldConnection` clients plus a far observer: invite join placement, presence viaInvite,
+emote/react delivery only nearby, leave event).
 
 Negative controls run on 2027-01-02 (full log:
 `~/.capy/artifacts/captain-capytain/logs/negative-control-crea-13.txt`):
@@ -477,3 +604,15 @@ Planner negative controls run on 2027-01-02 (full log:
 | removal cap flipped to allow 8 removes in `buildPlanDiff` (`src/planner.ts`) | 2 failures (`protected ids and configured removal caps are enforced` / its 5-of-12 subtest), 119 pass; restored → 121 pass |
 | `baseRevision` check removed from `applyPlan` (`src/runtime.ts`) | 1 failure (`applyPlan is stale after a rollback that restores identical props (baseRevision fence)`), 120 pass; restored → 121 pass |
 | op whitelist dropped in `validatePlanOps` (`src/planner.ts`) | 5 failures (`hub-28 unknown op variant`, `validatePlanOps enforces the op whitelist …`, `prompt-injection corpus through the LLM path …`), 116 pass; restored → 121 pass |
+
+Invite/presence negative controls run on 2027-01-02 (full log:
+`~/.capy/artifacts/captain-capytain/logs/negative-control-crea-29.txt`):
+
+| Mutation | Result |
+| --- | --- |
+| invite signature check gated with `false &&` in `src/invites.ts` | 2 failures (invite token verify test; tampered/expired/wrong-world join test), 134 pass; restored → 136 pass |
+| invite expiry checks disabled (`payload.expiresAt < 0` / `active.expiresAt < 0`) | 2 failures (same two invite tests), 134 pass; restored → 136 pass |
+| emote allowlist dropped (`payload.emote === "__never__"`) in `src/runtime.ts` | 1 failure (emote allowlist/rate-limit test), 135 pass; restored → 136 pass |
+| emote rate limit removed (`< minInterval` → `< 0`) in `src/runtime.ts` | 1 failure (emote allowlist/rate-limit test), 135 pass; restored → 136 pass |
+| interest filtering removed in `broadcastToInterested` (`src/runtime.ts`) | 7 failures (presence/emote/react interested-only tests, invite placement/replay, muted, wire), 129 pass; restored → 136 pass |
+| muted check gated with `&& false` in `handleEmote` (`src/runtime.ts`) | 1 failure (muted players cannot emote or react), 135 pass; restored → 136 pass |

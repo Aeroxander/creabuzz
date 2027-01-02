@@ -7,6 +7,13 @@ import {
 } from "@creaton/game-framework";
 import type { HostedWorldDescriptor } from "@creaton/game-world-sdk";
 import {
+  DEFAULT_INVITE_CREATE_INTERVAL_MS,
+  DEFAULT_INVITE_TTL_SECONDS,
+  MAX_INVITE_CREATE_INTERVAL_MS,
+  MAX_INVITE_TTL_SECONDS,
+  MIN_INVITE_TTL_SECONDS,
+} from "./invites.js";
+import {
   MAX_ABS_COORDINATE,
   MAX_OPS_PER_PLAN,
   MAX_OPS_PER_PLAN_HARD,
@@ -226,6 +233,44 @@ export const DEFAULT_PLANNER_LLM_RATE: Readonly<ResolvedHubPlannerRateConfig> = 
   perWorldPerMinute: 60,
 };
 
+export interface HubInvitesConfig {
+  /** Invite lifetime in seconds. Default 600 (10 minutes), range 30..3600. */
+  ttlSeconds?: number;
+  /** Minimum milliseconds between two `createInvite` commands from one player. Default 5000. */
+  createIntervalMs?: number;
+}
+
+export interface ResolvedHubInvitesConfig {
+  ttlSeconds: number;
+  createIntervalMs: number;
+}
+
+export interface HubPresenceConfig {
+  /** Minimum milliseconds between two accepted `emote` commands from one player. Default 500 (≤ 2/s). */
+  emoteMinIntervalMs?: number;
+  /** Minimum milliseconds between two accepted `react` commands from one player. Default 500 (≤ 2/s). */
+  reactMinIntervalMs?: number;
+  /** Lifetime of a broadcast `hub:emote` event in seconds. Default 2. */
+  emoteTtlSeconds?: number;
+  /** Lifetime of a broadcast `hub:react` event in seconds. Default 2. */
+  reactTtlSeconds?: number;
+}
+
+export interface ResolvedHubPresenceConfig {
+  emoteMinIntervalMs: number;
+  reactMinIntervalMs: number;
+  emoteTtlSeconds: number;
+  reactTtlSeconds: number;
+}
+
+export const DEFAULT_EMOTE_MIN_INTERVAL_MS = 500;
+export const DEFAULT_REACT_MIN_INTERVAL_MS = 500;
+export const MAX_PRESENCE_INTERVAL_MS = 10_000;
+export const DEFAULT_EMOTE_TTL_SECONDS = 2;
+export const DEFAULT_REACT_TTL_SECONDS = 2;
+export const MIN_TRANSIENT_TTL_SECONDS = 1;
+export const MAX_TRANSIENT_TTL_SECONDS = 30;
+
 export interface HubHostConfig {
   serverId: string;
   /** Public base URL of this host, e.g. http://localhost:4200. */
@@ -248,6 +293,10 @@ export interface HubHostConfig {
   maxExportAgeSeconds?: number;
   /** Prompt planner settings. Defaults to deterministic planning. */
   planner?: HubPlannerConfig;
+  /** Invite link settings. Defaults to a 10-minute TTL and one create per 5 s. */
+  invites?: HubInvitesConfig;
+  /** Emote/react settings. Defaults to ≤ 2/s per player and 2 s event lifetime. */
+  presence?: HubPresenceConfig;
   /** Omit to open the default "The Commons" world. */
   worlds?: HubWorldDefinition[];
 }
@@ -275,6 +324,8 @@ export interface ResolvedHubHostConfig {
   directoryRelayUrls: string[];
   maxExportAgeSeconds: number;
   planner: ResolvedHubPlannerConfig;
+  invites: ResolvedHubInvitesConfig;
+  presence: ResolvedHubPresenceConfig;
   worlds: ResolvedHubWorldDefinition[];
 }
 
@@ -772,11 +823,67 @@ function resolvePlannerConfig(raw: unknown, env: NodeJS.ProcessEnv): ResolvedHub
   };
 }
 
+function envInteger(env: NodeJS.ProcessEnv, name: string): number | undefined {
+  const raw = envString(env, name);
+  if (raw === undefined) return undefined;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) fail(`${name} must be an integer`);
+  return parsed;
+}
+
+function resolveInvitesConfig(raw: unknown, env: NodeJS.ProcessEnv): ResolvedHubInvitesConfig {
+  if (raw !== undefined && !isRecord(raw)) fail("invites must be an object");
+  const invites = raw === undefined ? {} : (raw as Record<string, unknown>);
+  const envTtl = envInteger(env, "HUB_INVITE_TTL_SECONDS");
+  const envInterval = envInteger(env, "HUB_INVITE_CREATE_INTERVAL_MS");
+  const ttlSeconds =
+    invites.ttlSeconds !== undefined
+      ? requireInteger(invites.ttlSeconds, "invites.ttlSeconds", MIN_INVITE_TTL_SECONDS, MAX_INVITE_TTL_SECONDS)
+      : envTtl !== undefined
+        ? requireInteger(envTtl, "HUB_INVITE_TTL_SECONDS", MIN_INVITE_TTL_SECONDS, MAX_INVITE_TTL_SECONDS)
+        : DEFAULT_INVITE_TTL_SECONDS;
+  const createIntervalMs =
+    invites.createIntervalMs !== undefined
+      ? requireInteger(invites.createIntervalMs, "invites.createIntervalMs", 0, MAX_INVITE_CREATE_INTERVAL_MS)
+      : envInterval !== undefined
+        ? requireInteger(envInterval, "HUB_INVITE_CREATE_INTERVAL_MS", 0, MAX_INVITE_CREATE_INTERVAL_MS)
+        : DEFAULT_INVITE_CREATE_INTERVAL_MS;
+  return { ttlSeconds, createIntervalMs };
+}
+
+function resolvePresenceConfig(raw: unknown, env: NodeJS.ProcessEnv): ResolvedHubPresenceConfig {
+  if (raw !== undefined && !isRecord(raw)) fail("presence must be an object");
+  const presence = raw === undefined ? {} : (raw as Record<string, unknown>);
+  const envEmote = envInteger(env, "HUB_EMOTE_MIN_INTERVAL_MS");
+  const envReact = envInteger(env, "HUB_REACT_MIN_INTERVAL_MS");
+  const emoteMinIntervalMs =
+    presence.emoteMinIntervalMs !== undefined
+      ? requireInteger(presence.emoteMinIntervalMs, "presence.emoteMinIntervalMs", 0, MAX_PRESENCE_INTERVAL_MS)
+      : envEmote !== undefined
+        ? requireInteger(envEmote, "HUB_EMOTE_MIN_INTERVAL_MS", 0, MAX_PRESENCE_INTERVAL_MS)
+        : DEFAULT_EMOTE_MIN_INTERVAL_MS;
+  const reactMinIntervalMs =
+    presence.reactMinIntervalMs !== undefined
+      ? requireInteger(presence.reactMinIntervalMs, "presence.reactMinIntervalMs", 0, MAX_PRESENCE_INTERVAL_MS)
+      : envReact !== undefined
+        ? requireInteger(envReact, "HUB_REACT_MIN_INTERVAL_MS", 0, MAX_PRESENCE_INTERVAL_MS)
+        : DEFAULT_REACT_MIN_INTERVAL_MS;
+  const emoteTtlSeconds =
+    presence.emoteTtlSeconds === undefined
+      ? DEFAULT_EMOTE_TTL_SECONDS
+      : requireInteger(presence.emoteTtlSeconds, "presence.emoteTtlSeconds", MIN_TRANSIENT_TTL_SECONDS, MAX_TRANSIENT_TTL_SECONDS);
+  const reactTtlSeconds =
+    presence.reactTtlSeconds === undefined
+      ? DEFAULT_REACT_TTL_SECONDS
+      : requireInteger(presence.reactTtlSeconds, "presence.reactTtlSeconds", MIN_TRANSIENT_TTL_SECONDS, MAX_TRANSIENT_TTL_SECONDS);
+  return { emoteMinIntervalMs, reactMinIntervalMs, emoteTtlSeconds, reactTtlSeconds };
+}
+
 /**
  * Resolve defaults and validate host configuration before the host opens
  * storage or sockets. Omitted `worlds` opens the single default hub world.
- * `env` supplies planner environment overrides (the host adapter passes
- * `process.env`; tests pass an explicit object or omit it).
+ * `env` supplies planner, invite and presence environment overrides (the host
+ * adapter passes `process.env`; tests pass an explicit object or omit it).
  */
 export function resolveHostConfig(config: HubHostConfig, env: NodeJS.ProcessEnv = {}): ResolvedHubHostConfig {
   if (!isRecord(config)) fail("config must be an object");
@@ -816,6 +923,8 @@ export function resolveHostConfig(config: HubHostConfig, env: NodeJS.ProcessEnv 
   const origins =
     config.origins === undefined ? [...DEFAULT_HOST_ORIGINS] : resolveStringList(config.origins, "origins");
   const planner = resolvePlannerConfig(config.planner, env);
+  const invites = resolveInvitesConfig(config.invites, env);
+  const presence = resolvePresenceConfig(config.presence, env);
 
   const rawWorlds: unknown = config.worlds === undefined ? DEFAULT_HUB_WORLDS : config.worlds;
   if (!Array.isArray(rawWorlds) || rawWorlds.length === 0) fail("at least one world is required");
@@ -845,6 +954,8 @@ export function resolveHostConfig(config: HubHostConfig, env: NodeJS.ProcessEnv 
     directoryRelayUrls: resolveStringList(config.directoryRelayUrls, "directoryRelayUrls"),
     maxExportAgeSeconds,
     planner,
+    invites,
+    presence,
     worlds,
   };
 }
