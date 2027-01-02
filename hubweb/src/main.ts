@@ -7,6 +7,8 @@ import {
   type WorldRoomFactory,
   type WorldRoomLike,
 } from "@creaton/game-client";
+import { ForgeClient, normalizeForgeBaseUrl, playUrlWithName } from "./forge";
+import { ForgePanel } from "./forgePanel";
 import { Hud, type ConnectionState } from "./hud";
 import { resolveIdentity, type DevIdentity } from "./identity";
 import {
@@ -116,6 +118,7 @@ function normalizeHost(raw: string | null): string {
 
 const hostUrl = normalizeHost(params.get("host"));
 const requestedWorldId = params.get("world")?.trim() || null;
+const forgeUrl = normalizeForgeBaseUrl(params.get("forge"));
 
 const canvas = document.getElementById("scene");
 const hudRoot = document.getElementById("hud");
@@ -211,6 +214,24 @@ const hud = new Hud(hudRoot, {
   onCloseOverlay: () => {
     hud.closePortalOverlay();
     keys.clear();
+    forgePanel?.notifyOverlayClosed();
+  },
+  onOpenForge: () => {
+    forgePanel?.open();
+  },
+  onForgeKeep: () => {
+    const kept = forgePanel?.keepCurrent() ?? false;
+    if (kept) hud.markOverlayForgeKept();
+  },
+  onForgeEdit: () => {
+    hud.closePortalOverlay();
+    keys.clear();
+    forgePanel?.open("spec");
+  },
+  onForgeNewPrompt: () => {
+    hud.closePortalOverlay();
+    keys.clear();
+    forgePanel?.open("prompt");
   },
   onRetry: () => {
     if (!state.identity) {
@@ -226,6 +247,35 @@ const hud = new Hud(hudRoot, {
     }
     void openConnection(state.reconnecting ? "auto" : "manual");
   },
+});
+
+let forgePanel: ForgePanel | null = null;
+const forgeClient = new ForgeClient(forgeUrl);
+forgePanel = new ForgePanel({
+  root: hud.getForgeDrawer(),
+  client: forgeClient,
+  forgeUrl,
+  getDisplayName: () => state.identity?.name ?? "Traveler",
+  onPlayInHub: (game) => {
+    const url = playUrlWithName(
+      game.playUrl,
+      state.identity?.name ?? "Traveler",
+    );
+    if (url === null) {
+      hud.toast("That game link isn't safe to open.", "warn");
+      return;
+    }
+    keys.clear();
+    hud.openPortalOverlay(
+      {
+        id: `forge:${game.packageId}`,
+        label: game.name,
+        target: { kind: "play", gameName: game.name, url },
+      },
+      { forge: true },
+    );
+  },
+  onToast: (text, tone) => hud.toast(text, tone),
 });
 
 /** Host discovery fetch with an abort deadline so a frozen host cannot hang reconnect. */
@@ -878,7 +928,10 @@ function movementLoop(now: number): void {
   const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameAt) / 1000));
   lastFrameAt = now;
   const blocked =
-    hud.isTyping() || hud.isOverlayOpen() || state.connection !== "connected";
+    hud.isTyping() ||
+    hud.isOverlayOpen() ||
+    forgePanel?.isOpen() === true ||
+    state.connection !== "connected";
   let dx = 0;
   let dz = 0;
   if (!blocked) {
@@ -925,14 +978,22 @@ function movementLoop(now: number): void {
 window.addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (hud.isOverlayOpen()) return;
-  if (event.key === "Enter" && !hud.isTyping()) {
+  if (hud.isTyping()) return;
+  if (forgePanel?.isOpen()) return;
+  if (event.key === "Enter") {
     if (state.connection === "connected") {
       event.preventDefault();
       hud.focusChat();
     }
     return;
   }
-  if (hud.isTyping()) return;
+  if (event.code === "KeyF" || event.key === "f" || event.key === "F") {
+    if (!event.repeat) {
+      event.preventDefault();
+      forgePanel?.open();
+    }
+    return;
+  }
   if (event.code === "KeyE" || event.key === "e" || event.key === "E") {
     if (!event.repeat && nearbyPortalId !== null) {
       event.preventDefault();
@@ -1000,6 +1061,7 @@ function snapshot(): Record<string, unknown> {
     lastPrompt: state.lastPrompt,
     lastPortal: state.lastPortal,
     overlay: hud.getOverlaySnapshot(),
+    forge: forgePanel?.getSnapshot() ?? null,
     tick: state.interest?.tick ?? 0,
   };
 }

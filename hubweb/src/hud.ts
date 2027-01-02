@@ -22,6 +22,10 @@ export interface HudCallbacks {
   onCloseOverlay(): void;
   onRetry(): void;
   onReconnect(): void;
+  onOpenForge(): void;
+  onForgeKeep(): void;
+  onForgeEdit(): void;
+  onForgeNewPrompt(): void;
 }
 
 export interface PortalOverlayState {
@@ -30,6 +34,7 @@ export interface PortalOverlayState {
   label: string | null;
   gameName: string | null;
   url: string | null;
+  forge: boolean;
 }
 
 interface PromptResultSnapshot {
@@ -77,6 +82,7 @@ const TEMPLATE = `
           <h2>Play portals</h2>
           <p>Step through to a Play game.</p>
         </div>
+        <button type="button" class="forge-open-btn" data-el="forgeButton" aria-label="Open the game forge" title="Open the game forge (F)">Forge <kbd>F</kbd></button>
       </div>
       <div class="portal-list" data-el="portals"></div>
     </section>
@@ -136,9 +142,20 @@ const TEMPLATE = `
           <button type="button" data-el="overlayClose" class="btn-close">Close</button>
         </div>
       </header>
+      <div class="overlay-forge-bar" data-el="overlayForgeBar" hidden>
+        <span class="overlay-forge-text">Forged from your prompt</span>
+        <div class="overlay-forge-actions">
+          <button type="button" class="overlay-forge-keep" data-el="overlayForgeKeep">Keep this game</button>
+          <button type="button" class="btn-close" data-el="overlayForgeEdit">Edit &amp; regenerate</button>
+          <button type="button" class="btn-close" data-el="overlayForgeAgain">Try again</button>
+        </div>
+      </div>
+      <div class="portal-load-warning" data-el="overlayWarning" role="alert" hidden>This game couldn't load inside the hub. Open it in a new tab instead.</div>
       <iframe data-el="overlayIframe" title="Play game" allow="fullscreen; autoplay; gamepad"></iframe>
     </div>
   </div>
+
+  <aside class="forge-drawer" data-el="forgeDrawer" hidden></aside>
 </div>
 `;
 
@@ -165,6 +182,9 @@ export class Hud {
   private currentRevision = 0;
   private overlayPortal: HubPortalSummary | null = null;
   private overlayUrl: string | null = null;
+  private overlayIsForge = false;
+  private overlayLoaded = false;
+  private overlayLoadTimer: number | null = null;
   private promptResult: PromptResultSnapshot = { kind: "idle", text: "" };
   private historyBusy = false;
   private historySignature = "";
@@ -203,6 +223,13 @@ export class Hud {
   private readonly overlayUrlEl: HTMLElement;
   private readonly overlayLink: HTMLAnchorElement;
   private readonly overlayIframe: HTMLIFrameElement;
+  private readonly overlayWarning: HTMLElement;
+  private readonly overlayForgeBar: HTMLElement;
+  private readonly overlayForgeKeep: HTMLButtonElement;
+  private readonly overlayForgeEdit: HTMLButtonElement;
+  private readonly overlayForgeAgain: HTMLButtonElement;
+  private readonly forgeButton: HTMLButtonElement;
+  private readonly forgeDrawer: HTMLElement;
 
   constructor(root: HTMLElement, callbacks: HudCallbacks) {
     this.root = root;
@@ -244,6 +271,13 @@ export class Hud {
     this.overlayUrlEl = find("overlayUrl");
     this.overlayLink = find<HTMLAnchorElement>("overlayLink");
     this.overlayIframe = find<HTMLIFrameElement>("overlayIframe");
+    this.overlayWarning = find("overlayWarning");
+    this.overlayForgeBar = find("overlayForgeBar");
+    this.overlayForgeKeep = find<HTMLButtonElement>("overlayForgeKeep");
+    this.overlayForgeEdit = find<HTMLButtonElement>("overlayForgeEdit");
+    this.overlayForgeAgain = find<HTMLButtonElement>("overlayForgeAgain");
+    this.forgeButton = find<HTMLButtonElement>("forgeButton");
+    this.forgeDrawer = find("forgeDrawer");
 
     this.promptForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -260,6 +294,23 @@ export class Hud {
     find("overlayClose").addEventListener("click", () =>
       this.callbacks.onCloseOverlay(),
     );
+    this.forgeButton.addEventListener("click", () =>
+      this.callbacks.onOpenForge(),
+    );
+    this.overlayForgeKeep.addEventListener("click", () =>
+      this.callbacks.onForgeKeep(),
+    );
+    this.overlayForgeEdit.addEventListener("click", () =>
+      this.callbacks.onForgeEdit(),
+    );
+    this.overlayForgeAgain.addEventListener("click", () =>
+      this.callbacks.onForgeNewPrompt(),
+    );
+    this.overlayIframe.addEventListener("load", () => {
+      this.overlayLoaded = true;
+      this.clearOverlayLoadTimer();
+      this.overlayWarning.hidden = true;
+    });
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
       if (this.isOverlayOpen()) {
@@ -537,10 +588,24 @@ export class Hud {
     this.portalPrompt.append(key, text);
   }
 
-  openPortalOverlay(portal: HubPortalSummary): void {
+  getForgeDrawer(): HTMLElement {
+    return this.forgeDrawer;
+  }
+
+  openPortalOverlay(
+    portal: HubPortalSummary,
+    options?: { forge?: boolean },
+  ): void {
     const url = safePortalUrl(portal.target.url);
     this.overlayPortal = portal;
     this.overlayUrl = url;
+    this.overlayIsForge = options?.forge === true;
+    this.overlayLoaded = false;
+    this.clearOverlayLoadTimer();
+    this.overlayWarning.hidden = true;
+    this.overlayForgeBar.hidden = !this.overlayIsForge;
+    this.overlayForgeKeep.textContent = "Keep this game";
+    this.overlayForgeKeep.disabled = false;
     this.overlayLabel.textContent = portal.label;
     this.overlayGame.textContent = portal.target.gameName;
     this.overlayUrlEl.textContent = portal.target.url;
@@ -548,9 +613,16 @@ export class Hud {
       this.overlayLink.href = url;
       this.overlayLink.hidden = false;
       this.overlayIframe.src = url;
+      this.overlayLoadTimer = window.setTimeout(() => {
+        this.overlayLoadTimer = null;
+        if (!this.overlayLoaded && !this.overlay.hidden) {
+          this.overlayWarning.hidden = false;
+        }
+      }, 12_000);
     } else {
       this.overlayLink.hidden = true;
       this.overlayIframe.src = "about:blank";
+      this.overlayWarning.hidden = false;
     }
     this.overlay.hidden = false;
     if (document.activeElement instanceof HTMLElement)
@@ -560,8 +632,24 @@ export class Hud {
   closePortalOverlay(): void {
     this.overlay.hidden = true;
     this.overlayIframe.src = "about:blank";
+    this.clearOverlayLoadTimer();
+    this.overlayWarning.hidden = true;
+    this.overlayForgeBar.hidden = true;
     this.overlayPortal = null;
     this.overlayUrl = null;
+    this.overlayIsForge = false;
+  }
+
+  markOverlayForgeKept(): void {
+    this.overlayForgeKeep.textContent = "Kept ✓";
+    this.overlayForgeKeep.disabled = true;
+  }
+
+  private clearOverlayLoadTimer(): void {
+    if (this.overlayLoadTimer !== null) {
+      window.clearTimeout(this.overlayLoadTimer);
+      this.overlayLoadTimer = null;
+    }
   }
 
   isOverlayOpen(): boolean {
@@ -580,6 +668,7 @@ export class Hud {
         label: null,
         gameName: null,
         url: null,
+        forge: false,
       };
     return {
       open: true,
@@ -587,6 +676,7 @@ export class Hud {
       label: this.overlayPortal.label,
       gameName: this.overlayPortal.target.gameName,
       url: this.overlayUrl ?? this.overlayPortal.target.url,
+      forge: this.overlayIsForge,
     };
   }
 
