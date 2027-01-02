@@ -162,7 +162,7 @@ function cleanName(value: string | null): string {
 }
 
 const config = window.__FORGE_GAME__;
-if (!config || !config.spec) {
+if (!config?.spec) {
   setStatus("This game is missing its configuration.", true);
   throw new Error("window.__FORGE_GAME__ is missing");
 }

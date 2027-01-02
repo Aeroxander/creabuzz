@@ -23,6 +23,7 @@ pnpm --filter @creaton/game-forge dev       # tsx watch
 pnpm --filter @creaton/game-forge check     # tsc --noEmit
 pnpm --filter @creaton/game-forge test      # node:test suite (incl. live two-client smoke)
 pnpm --filter @creaton/game-forge build     # tsc -p tsconfig.build.json -> build/
+pnpm --filter @creaton/game-forge run build:template  # optional: preview client bundle -> build/template-main.js
 ```
 
 The template client bundle (Three.js + `@colyseus/sdk`) and server room bundle are built once per process with

@@ -85,7 +85,7 @@ function fail(
   res.status(status).json({ ok: false, error, message });
 }
 
-export function playUrlFor(publicBase: string, packageId: string): string {
+function playUrlFor(publicBase: string, packageId: string): string {
   return `${publicBase.replace(/\/+$/, "")}/games/${packageId}/client/index.html`;
 }
 

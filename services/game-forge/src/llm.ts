@@ -6,7 +6,7 @@ import { SPEC_VERSION, type GameSpec, validateGameSpec } from "./spec.js";
  * GameSpec that passes the same validator as `/build`; it never returns code.
  */
 
-export const DEFAULT_LLM_TIMEOUT_MS = 8_000;
+const DEFAULT_LLM_TIMEOUT_MS = 8_000;
 const MAX_RESPONSE_CHARS = 64 * 1024;
 
 export interface LlmConfig {

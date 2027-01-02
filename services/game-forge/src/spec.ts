@@ -22,7 +22,7 @@ export const SPEC_CAPS = {
   colors: { min: 1, max: 8 },
 } as const;
 
-export const ARCHETYPES = ["collect", "tag"] as const;
+const ARCHETYPES = ["collect", "tag"] as const;
 export type Archetype = (typeof ARCHETYPES)[number];
 
 export const ARCHETYPE_DEFAULT_NAMES: Readonly<Record<Archetype, string>> = {
@@ -63,7 +63,7 @@ export interface GameSpec {
   duration: number;
 }
 
-export interface SpecIssue {
+interface SpecIssue {
   path: string;
   message: string;
 }
@@ -89,7 +89,7 @@ const TOP_LEVEL_KEYS = new Set([
 const COLOR_KEYS = new Set(["background", "accent", "objects"]);
 
 /** RFC 8785-style canonical JSON: sorted object keys, no whitespace, deterministic number formatting. */
-export function canonicalJson(value: unknown): string {
+function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }

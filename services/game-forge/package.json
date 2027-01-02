@@ -3,13 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Creaton game forge: prompt → GameSpec → parameterised Play game package with a trusted generic Colyseus room",
+  "description": "Creaton game forge: prompt \u2192 GameSpec \u2192 parameterised Play game package with a trusted generic Colyseus room",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "test": "tsx --test --test-force-exit test/*.test.ts",
     "check": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "build:template": "node scripts/bundle-template.mjs"
   },
   "dependencies": {
     "@colyseus/core": "^0.18.30",

@@ -45,7 +45,7 @@ async function bundleClient(root: string): Promise<string> {
 
 async function bundleServer(root: string): Promise<string> {
   const result = await build({
-    entryPoints: [path.join(root, "template/server/entry.ts")],
+    entryPoints: [path.join(root, "src/room.ts")],
     bundle: true,
     format: "esm",
     platform: "node",
