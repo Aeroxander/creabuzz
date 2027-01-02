@@ -1,0 +1,46 @@
+{
+  "serverId": "hub-host",
+  "url": "http://localhost:4200",
+  "dataDir": ".data/hub-host",
+  "origins": ["http://localhost:3200", "http://127.0.0.1:3200"],
+  "worlds": [
+    {
+      "worldId": "commons",
+      "name": "The Commons",
+      "kind": "hub",
+      "description": "The Creabuzz creation hub: one small persistent square you can edit by typing.",
+      "playerCapacity": 32,
+      "tickRateHz": 10,
+      "spawn": { "x": 0, "z": 6, "yaw": 0 },
+      "bounds": { "minX": -24, "maxX": 24, "minZ": -24, "maxZ": 24 },
+      "props": [
+        { "id": "seed-statue", "kind": "statue", "x": 0, "z": -6, "yaw": 0, "scale": 1.4, "color": "#c9c2b6" },
+        { "id": "seed-bench-w", "kind": "bench", "x": -5, "z": 2, "yaw": 90, "scale": 1, "color": "#8b5e3c" },
+        { "id": "seed-bench-e", "kind": "bench", "x": 5, "z": 2, "yaw": 270, "scale": 1, "color": "#8b5e3c" },
+        { "id": "seed-pillar-nw", "kind": "pillar", "x": -12, "z": -10, "yaw": 0, "scale": 1.2, "color": "#d9d2c5" },
+        { "id": "seed-pillar-ne", "kind": "pillar", "x": 12, "z": -10, "yaw": 0, "scale": 1.2, "color": "#d9d2c5" },
+        { "id": "seed-tree-sw", "kind": "tree", "x": -17, "z": 12, "yaw": 0, "scale": 1.5, "color": "#4f8a5b" },
+        { "id": "seed-tree-se", "kind": "tree", "x": 17, "z": 12, "yaw": 0, "scale": 1.5, "color": "#4f8a5b" },
+        { "id": "seed-arch", "kind": "arch", "x": 0, "z": 12, "yaw": 0, "scale": 1.5, "color": "#c2b280" }
+      ],
+      "portals": [
+        {
+          "id": "portal-arena",
+          "label": "Arena",
+          "x": -8,
+          "z": -14,
+          "yaw": 0,
+          "target": { "kind": "play", "gameName": "Arena", "url": "http://localhost:3100/play" }
+        },
+        {
+          "id": "portal-orbs",
+          "label": "Orb Collect",
+          "x": 8,
+          "z": -14,
+          "yaw": 0,
+          "target": { "kind": "play", "gameName": "Orb Collect", "url": "http://localhost:3100/play" }
+        }
+      ]
+    }
+  ]
+}

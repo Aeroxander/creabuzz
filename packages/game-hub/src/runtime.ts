@@ -1,0 +1,1111 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import {
+  createExportEnvelope,
+  manifestHash,
+  verifyManifest,
+  verifyPlayerSessionProofEvent,
+  type CommandEnvelope,
+  type ExportEnvelope,
+  type JsonValue,
+  type NostrEvent,
+  type PortalTicket,
+  type SignedWorldManifest,
+  type VerificationResult,
+} from "@creaton/game-framework";
+import {
+  buildHostHealth,
+  CommandRouter,
+  consumePortalTicket,
+  IdempotencyCache,
+  InstanceLock,
+  InterestGrid,
+  JsonFileStore,
+  SoftStateImporter,
+  TransferLedger,
+  WorldClock,
+  type CommandContext,
+  type CommandResult,
+  type HostHealth,
+  type HostedJoinResult,
+  type HostedJoinSessionOptions,
+  type HostedSessionTransport,
+  type HostedSoftImportOptions,
+  type HostedWorldModeration,
+  type HostedWorldRuntime,
+  type SnapshotStore,
+  type SoftImportResult,
+  type SoftState,
+  type WorldEvent,
+} from "@creaton/game-world-sdk";
+import { runtimeSettings, type HubRuntimeSettings, type ResolvedHubHostConfig, type ResolvedHubWorldDefinition } from "./config.js";
+import { MAX_PROMPT_LENGTH, parseHubPrompt } from "./prompt.js";
+import {
+  CHAT_CONTROL_CHARS_TEST,
+  HISTORY_LIMIT,
+  MAX_HISTORY_IN_INTEREST,
+  applyEditOps,
+  applyHubSoftState,
+  cleanDisplayName,
+  clonePortal,
+  clonePortals,
+  cloneProps,
+  emptyHubSave,
+  ensureHubPlayer,
+  fallbackDisplayName,
+  hubStateHash,
+  softStateOfPlayer,
+  validateHubSave,
+  validateHubSoftStateMap,
+  wrapYawDegrees,
+  type EditOp,
+  type HubHistoryView,
+  type HubPortal,
+  type HubProp,
+  type HubRevision,
+  type HubSave,
+  type HubStoredPlayer,
+} from "./state.js";
+
+/** WebSocket close code used when a host moderator kicks a player. */
+export const MODERATION_KICK_CLOSE_CODE = 4001;
+
+export const HUB_CHAT_EVENT = "hub:chat" as const;
+export const HUB_REVISION_EVENT = "hub:revision" as const;
+
+/** Minimum milliseconds between two accepted `move` commands from one player. */
+export const MOVE_MIN_INTERVAL_MS = 50;
+
+const PUBKEY_RE = /^[0-9a-f]{64}$/;
+const MAX_PROP_ID_ATTEMPTS = 16;
+
+/** Public view of one connected player in an interest payload. `players` excludes the receiver. */
+export type HubPlayerView = { pubkey: string; name: string; x: number; z: number; yaw: number };
+
+/** `world:interest` payload for the hub. */
+export interface HubInterestPayload {
+  tick: number;
+  worldTimeSeconds: number;
+  serverTime: number;
+  worldId: string;
+  shardId: string;
+  self: { pubkey: string; name: string; x: number; z: number; yaw: number };
+  /** Other connected players in interest range, sorted by pubkey. The receiver is in `self`, not here. */
+  players: HubPlayerView[];
+  /** Complete prop list of the current revision. */
+  props: HubProp[];
+  /** Configured portals (static world data). */
+  portals: HubPortal[];
+  revision: number;
+  /** Newest last, at most 50 entries. */
+  history: HubHistoryView[];
+}
+
+/** `world:event` data for `hub:chat`. */
+export type HubChatEventData = { from: string; name: string; text: string; at: number };
+
+/** `world:event` data for `hub:revision`. */
+export type HubRevisionEventData = {
+  revision: number;
+  authorPubkey: string;
+  authorName: string;
+  prompt?: string;
+  rollbackOf?: number;
+  opCount: number;
+};
+
+/** Persistence seam matching the SDK store, plus optional drain support. */
+export interface HubRuntimeStore extends SnapshotStore<HubSave> {
+  whenIdle?(): Promise<void>;
+}
+
+/** Single-writer seam matching `InstanceLock`; `null` disables locking for in-memory runs. */
+export interface HubRuntimeLock {
+  readonly lockPath: string;
+  acquire(): Promise<void>;
+  release(): Promise<void>;
+}
+
+/** Options to open one hub shard. Extra fields are test/in-memory seams. */
+export interface HubRuntimeCreateParams {
+  world: ResolvedHubWorldDefinition;
+  config: ResolvedHubHostConfig;
+  manifest: SignedWorldManifest;
+  moderation?: HostedWorldModeration;
+  /** Milliseconds clock, injectable by tests. */
+  now?: () => number;
+  /** Deterministic id source for exports; defaults to `randomUUID`. */
+  newId?: () => string;
+  /** Override persistence. Omit to use `JsonFileStore` under `config.dataDir/worlds`. */
+  store?: HubRuntimeStore;
+  /** Override the single-writer lock. Omit to use `InstanceLock`; pass `null` to disable. */
+  lock?: HubRuntimeLock | null;
+  storePath?: string;
+  lockPath?: string;
+  validate?: (value: unknown) => value is HubSave;
+}
+
+interface HubSession {
+  sessionId: string;
+  pubkey: string;
+  transport: HostedSessionTransport;
+  /** Milliseconds of the last accepted move. */
+  lastMoveAt?: number;
+  /** Milliseconds of the last accepted chat message. */
+  lastChatAt?: number;
+}
+
+interface HubGridEntity {
+  id: string;
+  x: number;
+  z: number;
+  pubkey: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function worldSeed(rules: JsonValue, worldId: string): string {
+  if (isRecord(rules) && typeof rules.worldSeed === "string" && rules.worldSeed.length > 0) return rules.worldSeed;
+  return worldId;
+}
+
+/**
+ * Authoritative runtime for one hub shard. It owns the save, prop revisions,
+ * prompt parser, clock, transfer ledger, command router, idempotency cache and
+ * interest snapshots. All mutations arrive through `joinSession`,
+ * `handleCommand`, the transfer methods or `tick`; transports never send state.
+ */
+export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition> {
+  readonly world: ResolvedHubWorldDefinition;
+  readonly config: ResolvedHubHostConfig;
+  readonly manifest: SignedWorldManifest;
+  readonly rulesetHash: string;
+  readonly manifestHash: string;
+  readonly settings: HubRuntimeSettings;
+  readonly clock: WorldClock;
+  readonly state: HubSave;
+  readonly ledger: TransferLedger;
+  readonly router: CommandRouter<HubSave>;
+  readonly startedAt: number;
+  readonly storePath: string;
+  readonly lockPath: string;
+
+  /** Set by the host once the Colyseus room exists. */
+  roomId?: string;
+
+  private readonly store: HubRuntimeStore;
+  private readonly lock: HubRuntimeLock | null;
+  private readonly sessions = new Map<string, HubSession>();
+  private readonly sessionsByPubkey = new Map<string, string>();
+  private readonly moderation?: HostedWorldModeration;
+  private readonly now: () => number;
+  private readonly newId: () => string;
+  private readonly grid: InterestGrid<HubGridEntity>;
+  /** Serializes command execution so check/apply/cache-set is one ordered step. */
+  private commandQueue: Promise<void> = Promise.resolve();
+  private dirty = false;
+  private saving: Promise<void> | null = null;
+  private lastSaveAttemptAt = 0;
+  private disposed = false;
+
+  private constructor(params: {
+    world: ResolvedHubWorldDefinition;
+    config: ResolvedHubHostConfig;
+    manifest: SignedWorldManifest;
+    store: HubRuntimeStore;
+    lock: HubRuntimeLock | null;
+    storePath: string;
+    lockPath: string;
+    state: HubSave;
+    clock: WorldClock;
+    now: () => number;
+    newId: () => string;
+    moderation?: HostedWorldModeration;
+  }) {
+    this.world = params.world;
+    this.config = params.config;
+    this.manifest = params.manifest;
+    this.rulesetHash = params.manifest.rulesetHash;
+    this.manifestHash = manifestHash(params.manifest);
+    const rules = runtimeSettings(params.config.ruleset.rules);
+    this.settings = { ...rules, tickRateHz: params.world.tickRateHz };
+    this.state = params.state;
+    this.clock = params.clock;
+    this.ledger = TransferLedger.fromJSON(params.state.ledger);
+    this.startedAt = Math.floor(params.now() / 1000);
+    this.now = params.now;
+    this.newId = params.newId;
+    this.moderation = params.moderation;
+    this.store = params.store;
+    this.lock = params.lock;
+    this.storePath = params.storePath;
+    this.lockPath = params.lockPath;
+    this.grid = new InterestGrid<HubGridEntity>(this.settings.interest);
+    this.router = new CommandRouter<HubSave>(
+      { worldId: this.world.worldId, shardId: this.world.shardId, rulesetHash: this.rulesetHash },
+      // Use the runtime's injected clock (milliseconds) so replay protection does
+      // not expire against real time during a simulated or replayed run.
+      new IdempotencyCache({ now: params.now }),
+    );
+    this.router.register("move", (context) => this.handleMove(context));
+    this.router.register("chat", (context) => this.handleChat(context));
+    this.router.register("submitPrompt", (context) => this.handleSubmitPrompt(context));
+    this.router.register("edit", (context) => this.handleEdit(context));
+    this.router.register("rollback", (context) => this.handleRollback(context));
+    this.router.register("enterPortal", (context) => this.handleEnterPortal(context));
+  }
+
+  /**
+   * Open one hub shard: take the single-writer lock, load and validate the
+   * snapshot, and check it belongs to this world/shard/ruleset/tick rate.
+   * Failed opens release the lock again.
+   */
+  static async create(params: HubRuntimeCreateParams): Promise<HubRuntime> {
+    const { world, config, manifest } = params;
+    // The runtime is only ever opened for a resolved world. Re-check the id so
+    // a direct caller cannot escape `dataDir/worlds` with a crafted path.
+    if (world.kind !== "hub" || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(world.worldId)) {
+      throw new Error("game-hub: create requires a resolved hub world with a valid worldId");
+    }
+    const now = params.now ?? (() => Date.now());
+    const validate = params.validate ?? validateHubSave;
+    const worldDir = path.join(config.dataDir, "worlds");
+    const storePath = params.storePath ?? path.join(worldDir, `${world.worldId}.json`);
+    const lockPath = params.lockPath ?? path.join(worldDir, `${world.worldId}.lock`);
+    const store = params.store ?? new JsonFileStore<HubSave>(storePath, { validate });
+    const lock = params.lock === undefined ? new InstanceLock(lockPath) : params.lock;
+    await lock?.acquire();
+    try {
+      const snapshot = await store.load();
+      if (snapshot) {
+        if (!validate(snapshot)) {
+          throw new Error(`game-hub: stored state for ${world.worldId} failed validation`);
+        }
+        if (snapshot.worldId !== world.worldId || snapshot.shardId !== world.shardId || snapshot.kind !== world.kind) {
+          throw new Error(
+            `game-hub: data for ${world.worldId} belongs to a different world/shard/kind; refusing to load`,
+          );
+        }
+        if (snapshot.rulesetHash !== manifest.rulesetHash) {
+          throw new Error(
+            `game-hub: stored state for ${world.worldId} uses ruleset ${snapshot.rulesetHash}, but this host runs ${manifest.rulesetHash}; start a new world/data dir`,
+          );
+        }
+        if (snapshot.clock.tickRateHz !== world.tickRateHz) {
+          throw new Error(
+            `game-hub: stored state for ${world.worldId} uses tick rate ${snapshot.clock.tickRateHz}, but this host runs ${world.tickRateHz}; start a new world/data dir`,
+          );
+        }
+      }
+      const state =
+        snapshot ??
+        emptyHubSave({
+          worldId: world.worldId,
+          shardId: world.shardId,
+          rulesetHash: manifest.rulesetHash,
+          seed: worldSeed(config.ruleset.rules, world.worldId),
+          tickRateHz: world.tickRateHz,
+          props: world.props,
+          authorPubkey: config.keypair.pubkey,
+          now: now() / 1000,
+        });
+      const clock = WorldClock.fromSnapshot(state.clock);
+      return new HubRuntime({
+        world,
+        config,
+        manifest,
+        store,
+        lock,
+        storePath,
+        lockPath,
+        state,
+        clock,
+        now,
+        newId: params.newId ?? (() => randomUUID()),
+        ...(params.moderation === undefined ? {} : { moderation: params.moderation }),
+      });
+    } catch (error) {
+      await lock?.release().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  get roomType(): string {
+    return this.world.roomType;
+  }
+
+  get playerCount(): number {
+    return this.sessions.size;
+  }
+
+  get activePubkeys(): string[] {
+    return [...this.sessionsByPubkey.keys()].sort();
+  }
+
+  /** Number of props currently placed (admin/tests). */
+  get propCount(): number {
+    return this.state.props.length;
+  }
+
+  private nowSeconds(): number {
+    return this.now() / 1000;
+  }
+
+  /** Resolve a display name from the persisted player record, with a stable fallback. */
+  private playerName(pubkey: string): string {
+    const player = Object.hasOwn(this.state.players, pubkey) ? this.state.players[pubkey] : undefined;
+    return player?.name ?? fallbackDisplayName(pubkey);
+  }
+
+  /** Author shown for a revision: the seed revision is authored by the world itself. */
+  private authorNameFor(revision: HubRevision): string {
+    if (revision.revision === 0 && revision.ops.length === 0 && revision.rollbackOf === undefined) {
+      return this.world.name;
+    }
+    return this.playerName(revision.authorPubkey);
+  }
+
+  private historyView(revision: HubRevision): HubHistoryView {
+    return {
+      revision: revision.revision,
+      at: revision.at,
+      authorPubkey: revision.authorPubkey,
+      authorName: this.authorNameFor(revision),
+      ...(revision.prompt === undefined ? {} : { prompt: revision.prompt }),
+      ...(revision.rollbackOf === undefined ? {} : { rollbackOf: revision.rollbackOf }),
+      opCount: revision.ops.length,
+    };
+  }
+
+  private sessionForPubkey(pubkey: string): HubSession | undefined {
+    const sessionId = this.sessionsByPubkey.get(pubkey);
+    return sessionId === undefined ? undefined : this.sessions.get(sessionId);
+  }
+
+  private currentPlayer(pubkey: string): HubStoredPlayer | undefined {
+    return Object.hasOwn(this.state.players, pubkey) ? this.state.players[pubkey] : undefined;
+  }
+
+  /** Build one receiver's interest snapshot. Props/portals/history are global; players are interest-filtered. */
+  private interestPayload(session: HubSession, now: number): HubInterestPayload | null {
+    const player = this.currentPlayer(session.pubkey);
+    if (!player) return null;
+    const visible = this.grid.updateObserver(`player:${session.pubkey}`, { x: player.x, z: player.z });
+    const players: HubPlayerView[] = [];
+    for (const entity of visible.visible) {
+      if (entity.pubkey === session.pubkey) continue;
+      if (!this.sessionsByPubkey.has(entity.pubkey)) continue;
+      const other = this.currentPlayer(entity.pubkey);
+      if (!other) continue;
+      players.push({ pubkey: other.pubkey, name: other.name, x: other.x, z: other.z, yaw: other.yaw });
+    }
+    return {
+      tick: this.clock.tick,
+      worldTimeSeconds: this.clock.elapsedSeconds,
+      serverTime: now,
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      self: { pubkey: session.pubkey, name: player.name, x: player.x, z: player.z, yaw: player.yaw },
+      players,
+      props: cloneProps(this.state.props),
+      portals: clonePortals(this.world.portals),
+      revision: this.state.revision,
+      history: this.state.history.slice(-MAX_HISTORY_IN_INTEREST).map((revision) => this.historyView(revision)),
+    };
+  }
+
+  private sendInterest(session: HubSession, now = this.nowSeconds()): void {
+    const payload = this.interestPayload(session, now);
+    if (!payload) return;
+    try {
+      session.transport.send("world:interest", payload);
+    } catch (error) {
+      console.error(`game-hub: failed to send interest to ${session.sessionId}`, error);
+    }
+  }
+
+  /** Re-send interest to every connected session. Called on join, leave, movement and revision changes. */
+  private refreshInterest(now = this.nowSeconds()): void {
+    for (const session of this.sessions.values()) this.sendInterest(session, now);
+  }
+
+  private broadcastEvent(event: WorldEvent): void {
+    for (const session of this.sessions.values()) {
+      try {
+        session.transport.send("world:event", event);
+      } catch (error) {
+        console.error(`game-hub: failed to send event to ${session.sessionId}`, error);
+      }
+    }
+  }
+
+  private broadcastRevision(revision: HubRevision): void {
+    const data: HubRevisionEventData = {
+      revision: revision.revision,
+      authorPubkey: revision.authorPubkey,
+      authorName: this.authorNameFor(revision),
+      ...(revision.prompt === undefined ? {} : { prompt: revision.prompt }),
+      ...(revision.rollbackOf === undefined ? {} : { rollbackOf: revision.rollbackOf }),
+      opCount: revision.ops.length,
+    };
+    this.broadcastEvent({ type: HUB_REVISION_EVENT, data });
+  }
+
+  markDirty(): void {
+    this.dirty = true;
+  }
+
+  /**
+   * Persist the current snapshot atomically. The ledger and clock are synced
+   * immediately before saving. A failed write keeps the dirty flag set so the
+   * next tick/command/flush retries; the error still propagates to the caller.
+   */
+  async flush(): Promise<void> {
+    if (this.saving) {
+      await this.saving;
+      if (this.dirty) return this.flush();
+      return;
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+    let write: Promise<void>;
+    try {
+      this.state.ledger = this.ledger.toJSON();
+      this.state.clock = this.clock.snapshot();
+      write = this.store.save(this.state);
+    } catch (error) {
+      // A synchronous store throw must still leave the world dirty for retry.
+      this.dirty = true;
+      console.error(`game-hub: failed to persist ${this.world.worldId}; will retry`, error);
+      throw error;
+    }
+    this.saving = (async () => {
+      try {
+        await write;
+        this.lastSaveAttemptAt = this.now();
+      } catch (error) {
+        this.dirty = true;
+        console.error(`game-hub: failed to persist ${this.world.worldId}; will retry`, error);
+        throw error;
+      } finally {
+        this.saving = null;
+      }
+    })();
+    return this.saving;
+  }
+
+  private scheduleFlush(): void {
+    void this.flush().catch(() => undefined);
+  }
+
+  /**
+   * Refresh a repeated auth proof and persist the used-proof ledger before the
+   * player is admitted. A storage failure returns `auth_ledger_unavailable` and
+   * creates no session; the proof stays consumed in this process.
+   */
+  async joinSession(
+    sessionId: string,
+    transport: HostedSessionTransport,
+    options: HostedJoinSessionOptions,
+  ): Promise<HostedJoinResult> {
+    if (this.disposed) return { ok: false, reason: "host_closed" };
+    if (typeof options.pubkey !== "string" || !PUBKEY_RE.test(options.pubkey)) {
+      return { ok: false, reason: "invalid_player_pubkey" };
+    }
+    // Banned players are refused before the auth proof is validated or consumed.
+    if (this.moderation?.isBanned(options.pubkey)) return { ok: false, reason: "banned" };
+
+    // Prove control of the claimed player key before any session state is created.
+    if (options.auth === undefined || options.auth === null) return { ok: false, reason: "auth_required" };
+    const auth = options.auth as NostrEvent;
+    const verified = verifyPlayerSessionProofEvent(auth, {
+      purpose: "join",
+      serverId: this.config.serverId,
+      playerPubkey: options.pubkey,
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      now: this.nowSeconds(),
+      usedProofIds: this.ledger.authProofSet,
+    });
+    if (!verified.ok) return { ok: false, reason: verified.reason };
+    if (!this.ledger.consumeAuthProof(auth.id)) return { ok: false, reason: "auth_replayed" };
+    this.markDirty();
+    try {
+      // The used proof id must be durable before the player is admitted, or a
+      // crash could let the same proof be replayed after restart.
+      await this.flush();
+    } catch {
+      return { ok: false, reason: "auth_ledger_unavailable" };
+    }
+
+    if (this.sessions.has(sessionId) || this.sessionsByPubkey.has(options.pubkey)) {
+      return { ok: false, reason: "already_joined" };
+    }
+    if (this.sessions.size >= this.world.playerCapacity) return { ok: false, reason: "world_full" };
+
+    const now = this.nowSeconds();
+    const cleaned = cleanDisplayName(options.name);
+    const player = ensureHubPlayer(
+      this.state,
+      options.pubkey,
+      cleaned || fallbackDisplayName(options.pubkey),
+      now,
+      this.world.spawn,
+    );
+    if (cleaned.length > 0 && player.name !== cleaned) player.name = cleaned;
+    if (!player.name) player.name = fallbackDisplayName(options.pubkey);
+    player.updatedAt = now;
+    const session: HubSession = { sessionId, pubkey: options.pubkey, transport };
+    this.sessions.set(sessionId, session);
+    this.sessionsByPubkey.set(options.pubkey, sessionId);
+    this.grid.upsert({ id: `player:${options.pubkey}`, x: player.x, z: player.z, pubkey: options.pubkey });
+    this.markDirty();
+    // Every connected client sees the new player, and the joiner gets its self view.
+    this.refreshInterest(now);
+    return { ok: true };
+  }
+
+  private removeSession(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session) return false;
+    this.sessions.delete(sessionId);
+    this.sessionsByPubkey.delete(session.pubkey);
+    this.grid.remove(`player:${session.pubkey}`);
+    this.grid.removeObserver(`player:${session.pubkey}`);
+    this.markDirty();
+    this.refreshInterest();
+    return true;
+  }
+
+  /** Drop a session. Props, revisions and the player's identity/position stay. */
+  async leaveSession(sessionId: string): Promise<void> {
+    this.removeSession(sessionId);
+  }
+
+  /**
+   * Disconnect a player on this shard: close the transport when it supports
+   * closing, then remove the session directly so removal does not depend on a
+   * transport callback. Returns whether an active session was found. This
+   * never bans the pubkey and never changes props or revisions.
+   */
+  kick(pubkey: string, reason = "kicked"): boolean {
+    const normalized = pubkey.trim().toLowerCase();
+    if (!PUBKEY_RE.test(normalized)) return false;
+    const session = this.sessionForPubkey(normalized);
+    if (!session) return false;
+    if (session.transport.close) {
+      try {
+        session.transport.close(MODERATION_KICK_CLOSE_CODE, reason);
+      } catch (error) {
+        console.error(`game-hub: failed to close session ${session.sessionId} for ${normalized}`, error);
+      }
+    }
+    this.removeSession(session.sessionId);
+    return true;
+  }
+
+  /**
+   * Run one client command in arrival order. The promise chain makes a
+   * check/apply/cache-set atomic step: a duplicate retry cannot miss the
+   * idempotency cache while the first delivery is executing, and two commands
+   * cannot interleave their mutations.
+   */
+  handleCommand(sessionId: string, raw: unknown): Promise<CommandResult & { commandId?: string }> {
+    const run = this.commandQueue.then(
+      () => this.executeCommand(sessionId, raw),
+      () => this.executeCommand(sessionId, raw),
+    );
+    // Keep the chain alive after any failure; executeCommand already converts
+    // handler throws into an internal_error result.
+    this.commandQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /**
+   * Flatten a successful payload onto the response as well as under `result`,
+   * and mirror a failure `code` as `reason`, so a client can read either
+   * `response.revision` or `response.result.revision` (and `reason`/`code`).
+   */
+  private decorateResult(result: CommandResult, commandId?: string): CommandResult & { commandId?: string } {
+    const flat: Record<string, unknown> = {};
+    if (result.ok && isRecord(result.result)) Object.assign(flat, result.result);
+    if (!result.ok && result.code !== undefined) flat.reason = result.code;
+    return {
+      ...flat,
+      ...result,
+      ...(commandId === undefined ? {} : { commandId }),
+    } as CommandResult & { commandId?: string };
+  }
+
+  /** Execute one already-ordered command through validation, identity check, idempotency and handlers. */
+  private async executeCommand(sessionId: string, raw: unknown): Promise<CommandResult & { commandId?: string }> {
+    const commandId = isRecord(raw) && typeof raw.commandId === "string" ? raw.commandId : undefined;
+    if (this.disposed) {
+      return this.decorateResult({ ok: false, error: "The world is closed.", code: "host_closed" }, commandId);
+    }
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return this.decorateResult(
+        { ok: false, error: "Join the world before sending commands.", code: "not_joined" },
+        commandId,
+      );
+    }
+    try {
+      const result = await this.router.handle(this.state, raw as CommandEnvelope, {
+        now: this.nowSeconds(),
+        authenticatedPlayerPubkey: session.pubkey,
+      });
+      return this.decorateResult(result, commandId);
+    } catch (error) {
+      console.error(`game-hub: command handler failed for ${session.pubkey} (${commandId ?? "no-id"})`, error);
+      // State may be partially mutated; keep it for inspection and return failure.
+      this.markDirty();
+      return this.decorateResult(
+        { ok: false, error: "The command failed on the host.", code: "internal_error" },
+        commandId,
+      );
+    }
+  }
+
+  /**
+   * Mint the next short `prop-<n>` id, never reusing an id present in current
+   * props, history snapshots or ids already minted in the same batch.
+   */
+  private nextPropId(reserved: ReadonlySet<string> = new Set()): string {
+    let max = 0;
+    const scan = (props: readonly HubProp[]): void => {
+      for (const prop of props) {
+        const match = /^prop-(\d+)$/.exec(prop.id);
+        if (!match) continue;
+        const value = Number(match[1]);
+        if (Number.isSafeInteger(value) && value > max) max = value;
+      }
+    };
+    scan(this.state.props);
+    for (const entry of this.state.history) scan(entry.props);
+    const taken = (candidate: string): boolean =>
+      reserved.has(candidate) ||
+      this.state.props.some((prop) => prop.id === candidate) ||
+      this.state.history.some((entry) => entry.props.some((prop) => prop.id === candidate));
+    for (let attempt = 0; attempt < MAX_PROP_ID_ATTEMPTS; attempt += 1) {
+      const candidate = `prop-${max + 1 + attempt}`;
+      if (!taken(candidate)) return candidate;
+    }
+    return `prop-${this.newId().toLowerCase().replace(/[^a-z0-9._-]/g, "-")}`.slice(0, 128);
+  }
+
+  private handleMove(context: CommandContext<HubSave>): CommandResult {
+    const payload = context.command.payload;
+    if (
+      !isRecord(payload) ||
+      typeof payload.x !== "number" ||
+      typeof payload.z !== "number" ||
+      !Number.isFinite(payload.x) ||
+      !Number.isFinite(payload.z)
+    ) {
+      return { ok: false, error: "Move needs a finite x and z target.", code: "move_invalid" };
+    }
+    if (payload.yaw !== undefined && (typeof payload.yaw !== "number" || !Number.isFinite(payload.yaw))) {
+      return { ok: false, error: "Move yaw must be a finite number of degrees.", code: "move_invalid" };
+    }
+    const pubkey = context.command.playerPubkey;
+    const session = this.sessionForPubkey(pubkey);
+    const player = this.currentPlayer(pubkey);
+    if (!session || !player) {
+      return { ok: false, error: "Join the world before moving.", code: "not_joined" };
+    }
+    const nowMs = this.now();
+    if (session.lastMoveAt !== undefined && nowMs - session.lastMoveAt < MOVE_MIN_INTERVAL_MS) {
+      return {
+        ok: false,
+        error: `Moves are limited to one every ${MOVE_MIN_INTERVAL_MS} ms.`,
+        code: "move_rate_limited",
+      };
+    }
+    const bounds = this.world.bounds;
+    player.x = Math.max(bounds.minX, Math.min(bounds.maxX, payload.x));
+    player.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, payload.z));
+    if (typeof payload.yaw === "number" && Number.isFinite(payload.yaw)) {
+      player.yaw = wrapYawDegrees(payload.yaw);
+    }
+    player.updatedAt = context.now;
+    session.lastMoveAt = nowMs;
+    this.grid.upsert({ id: `player:${pubkey}`, x: player.x, z: player.z, pubkey });
+    this.markDirty();
+    this.refreshInterest(context.now);
+    return { ok: true, result: { x: player.x, z: player.z, yaw: player.yaw } };
+  }
+
+  private handleChat(context: CommandContext<HubSave>): CommandResult {
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.text !== "string") {
+      return { ok: false, error: "Chat needs text.", code: "invalid_payload" };
+    }
+    const pubkey = context.command.playerPubkey;
+    if (this.moderation?.isMuted(pubkey)) {
+      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
+    }
+    const text = payload.text.trim();
+    if (text.length === 0) {
+      return { ok: false, error: "Write a message before sending.", code: "chat_empty" };
+    }
+    if (CHAT_CONTROL_CHARS_TEST.test(text)) {
+      return { ok: false, error: "Chat must be a single line of plain text.", code: "invalid_chat_text" };
+    }
+    if ([...text].length > this.settings.chat.maxLength) {
+      return {
+        ok: false,
+        error: `Chat can be at most ${this.settings.chat.maxLength} characters.`,
+        code: "chat_too_long",
+      };
+    }
+    const session = this.sessionForPubkey(pubkey);
+    if (!session) {
+      return { ok: false, error: "Join the world before chatting.", code: "not_joined" };
+    }
+    const nowMs = this.now();
+    if (session.lastChatAt !== undefined && nowMs - session.lastChatAt < this.settings.chat.minIntervalMs) {
+      return {
+        ok: false,
+        error: `Chat is limited to one message every ${this.settings.chat.minIntervalMs} ms.`,
+        code: "chat_rate_limited",
+      };
+    }
+    session.lastChatAt = nowMs;
+    const name = this.playerName(pubkey);
+    const data: HubChatEventData = { from: pubkey, name, text, at: context.now };
+    this.broadcastEvent({ type: HUB_CHAT_EVENT, data });
+    return { ok: true, result: data };
+  }
+
+  private handleSubmitPrompt(context: CommandContext<HubSave>): CommandResult {
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.text !== "string") {
+      return { ok: false, error: "A prompt needs text.", code: "invalid_payload" };
+    }
+    const pubkey = context.command.playerPubkey;
+    if (this.moderation?.isMuted(pubkey)) {
+      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
+    }
+    const text = payload.text.trim();
+    if (text.length === 0) {
+      return { ok: false, error: "Type a prompt first.", code: "prompt_empty" };
+    }
+    if ([...text].length > MAX_PROMPT_LENGTH) {
+      return {
+        ok: false,
+        error: `Prompts can be at most ${MAX_PROMPT_LENGTH} characters.`,
+        code: "prompt_too_long",
+      };
+    }
+    const parsed = parseHubPrompt(text);
+    if (!parsed.ok) return { ok: false, error: parsed.message, code: parsed.reason };
+    if (parsed.action === "edit") return this.applyEdits(pubkey, parsed.ops, context.now, text);
+    if (parsed.action === "rollback") {
+      return this.rollbackTo(pubkey, parsed.toRevision, context.now, { prompt: text });
+    }
+    if (this.state.revision === 0) {
+      return { ok: false, error: "There is nothing to undo yet.", code: "nothing_to_undo" };
+    }
+    return this.rollbackTo(pubkey, this.state.revision - 1, context.now, { prompt: text });
+  }
+
+  private handleEdit(context: CommandContext<HubSave>): CommandResult {
+    const payload = context.command.payload;
+    if (!isRecord(payload) || !Array.isArray(payload.ops)) {
+      return { ok: false, error: "An edit needs an ops array.", code: "invalid_payload" };
+    }
+    const pubkey = context.command.playerPubkey;
+    if (this.moderation?.isMuted(pubkey)) {
+      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
+    }
+    return this.applyEdits(pubkey, payload.ops, context.now);
+  }
+
+  private handleRollback(context: CommandContext<HubSave>): CommandResult {
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.toRevision !== "number" || !Number.isInteger(payload.toRevision)) {
+      return { ok: false, error: "rollback needs an integer toRevision.", code: "invalid_payload" };
+    }
+    const pubkey = context.command.playerPubkey;
+    if (this.moderation?.isMuted(pubkey)) {
+      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
+    }
+    return this.rollbackTo(pubkey, payload.toRevision, context.now);
+  }
+
+  private handleEnterPortal(context: CommandContext<HubSave>): CommandResult {
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.portalId !== "string" || payload.portalId.trim().length === 0) {
+      return { ok: false, error: "enterPortal needs a portalId.", code: "invalid_payload" };
+    }
+    const portalId = payload.portalId.trim();
+    const portal = this.world.portals.find((candidate) => candidate.id === portalId);
+    if (!portal) {
+      return { ok: false, error: `There is no portal "${portalId}" here.`, code: "portal_unknown" };
+    }
+    const view = clonePortal(portal);
+    return {
+      ok: true,
+      result: {
+        ok: true,
+        portal: {
+          id: view.id,
+          label: view.label,
+          x: view.x,
+          z: view.z,
+          yaw: view.yaw,
+          target: { kind: view.target.kind, gameName: view.target.gameName, url: view.target.url },
+        },
+      },
+    };
+  }
+
+  /** Append a revision, trim the history cap and make it durable on the next flush. */
+  private commitRevision(entry: HubRevision): void {
+    this.state.revision = entry.revision;
+    this.state.props = cloneProps(entry.props);
+    this.state.history.push(entry);
+    // Trimming drops only old entries; current props and the latest stateHash
+    // are untouched because every entry carries its own prop snapshot.
+    while (this.state.history.length > HISTORY_LIMIT) this.state.history.shift();
+    this.markDirty();
+  }
+
+  private applyEdits(pubkey: string, rawOps: unknown, now: number, prompt?: string): CommandResult {
+    const reserved = new Set<string>();
+    const applied = applyEditOps(this.state.props, rawOps, {
+      bounds: this.world.bounds,
+      newPropId: () => {
+        const id = this.nextPropId(reserved);
+        reserved.add(id);
+        return id;
+      },
+    });
+    if (!applied.ok) return { ok: false, error: applied.error, code: applied.code };
+    const revision = this.state.revision + 1;
+    const entry: HubRevision = {
+      revision,
+      at: now,
+      authorPubkey: pubkey,
+      ...(prompt === undefined ? {} : { prompt }),
+      ops: applied.ops as EditOp[],
+      stateHash: hubStateHash(revision, applied.props),
+      props: cloneProps(applied.props),
+    };
+    this.commitRevision(entry);
+    this.refreshInterest(now);
+    this.broadcastRevision(entry);
+    return { ok: true, result: { ok: true, revision, ops: applied.ops } };
+  }
+
+  private rollbackTo(
+    pubkey: string,
+    toRevision: number,
+    now: number,
+    options: { prompt?: string } = {},
+  ): CommandResult {
+    if (!Number.isInteger(toRevision) || toRevision < 0) {
+      return { ok: false, error: "rollback needs a non-negative whole revision.", code: "invalid_rollback" };
+    }
+    if (toRevision >= this.state.revision) {
+      return {
+        ok: false,
+        error: `Revision ${toRevision} is not older than the current revision ${this.state.revision}.`,
+        code: "invalid_rollback",
+      };
+    }
+    const target = this.state.history.find((entry) => entry.revision === toRevision);
+    if (!target) {
+      return { ok: false, error: `Revision ${toRevision} is not in the history.`, code: "revision_not_found" };
+    }
+    const revision = this.state.revision + 1;
+    const restored = cloneProps(target.props);
+    const entry: HubRevision = {
+      revision,
+      at: now,
+      authorPubkey: pubkey,
+      ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
+      ops: [],
+      rollbackOf: toRevision,
+      stateHash: hubStateHash(revision, restored),
+      props: restored,
+    };
+    this.commitRevision(entry);
+    this.refreshInterest(now);
+    this.broadcastRevision(entry);
+    return { ok: true, result: { ok: true, revision, rollbackOf: toRevision, ops: [] } };
+  }
+
+  /**
+   * Advance the world clock one bounded step, refresh interest and mark the
+   * snapshot dirty. A background flush is scheduled at most once per second of
+   * injected host time; callers that need durability await `flush()`.
+   */
+  tick(dtMs: number): void {
+    if (this.disposed) return;
+    if (!Number.isFinite(dtMs) || dtMs <= 0) return;
+    const dt = Math.min(dtMs / 1000, 1);
+    const now = this.nowSeconds();
+    this.clock.advance(dt);
+    this.state.clock = this.clock.snapshot();
+    for (const session of this.sessions.values()) this.sendInterest(session, now);
+    this.markDirty();
+    if (this.now() - this.lastSaveAttemptAt >= 1000) this.scheduleFlush();
+  }
+
+  /** Verify and consume a portal ticket on this target world (ruleset/world/shard checked by the helper). */
+  acceptPortal(
+    ticket: PortalTicket,
+    sourceManifest: SignedWorldManifest,
+    now = this.nowSeconds(),
+  ): VerificationResult {
+    const result = consumePortalTicket(ticket, {
+      ledger: this.ledger,
+      sourceManifest,
+      targetRulesetHash: this.rulesetHash,
+      targetWorldId: this.world.worldId,
+      targetShardId: this.world.shardId,
+      now,
+    });
+    if (result.ok) this.markDirty();
+    return result;
+  }
+
+  /**
+   * Issue a signed soft export. The hub exports exactly one portable field:
+   * the player's display name. The export carries no position or props.
+   */
+  createPlayerExport(playerPubkey: string, now = this.nowSeconds()): ExportEnvelope {
+    const player = this.currentPlayer(playerPubkey);
+    if (!player) throw new Error("player_not_found");
+    const soft: SoftState = softStateOfPlayer(player);
+    const entries = Object.entries(soft).map(([key, value]) => ({
+      key,
+      valueClass: "soft" as const,
+      kind: key === "displayName" ? "profile-name" : "soft",
+      value: value as JsonValue,
+    }));
+    return createExportEnvelope(
+      {
+        exportId: this.newId(),
+        playerPubkey,
+        sourceServerId: this.config.serverId,
+        sourceServerPubkey: this.config.keypair.pubkey,
+        rulesetHash: this.rulesetHash,
+        exportedAt: now,
+        payload: { schema: "creaton.world.soft.v1", schemaVersion: 1, entries },
+      },
+      this.config.keypair.secretKey,
+    );
+  }
+
+  /**
+   * Import a signed soft export under explicit mode semantics. The SDK importer
+   * verifies the envelope, refuses replay and consumes the export id only after
+   * this genre's validator accepts the map; only `displayName` is portable.
+   */
+  importSoft(options: HostedSoftImportOptions): SoftImportResult {
+    const envelope: unknown = options.envelope;
+    const playerPubkey =
+      isRecord(envelope) && typeof envelope.playerPubkey === "string" ? envelope.playerPubkey : "";
+    const existing = softStateOfPlayer(this.currentPlayer(playerPubkey));
+    const importer = new SoftStateImporter(this.ledger);
+    const result = importer.apply({
+      envelope: options.envelope,
+      mode: options.mode,
+      existing,
+      expectedPlayerPubkey: playerPubkey,
+      expectedRulesetHash: this.rulesetHash,
+      sourceManifest: options.sourceManifest,
+      ...(options.now === undefined ? {} : { now: options.now }),
+      maxAgeSeconds: this.config.maxExportAgeSeconds,
+      validate: validateHubSoftStateMap,
+    });
+    // A successful visitor snapshot also consumes the export id in the ledger,
+    // so the snapshot is marked dirty on every success path.
+    if (!result.ok) return result;
+    this.markDirty();
+    if (result.mode === "visitor-snapshot") return result;
+
+    const now = this.nowSeconds();
+    const displayName = cleanDisplayName(result.state.displayName);
+    const player: HubStoredPlayer = ensureHubPlayer(
+      this.state,
+      options.envelope.playerPubkey,
+      displayName || fallbackDisplayName(options.envelope.playerPubkey),
+      now,
+      this.world.spawn,
+    );
+    applyHubSoftState(player, result.state);
+    player.updatedAt = now;
+    // The player's name may be shown on existing history entries and in other clients' interest.
+    this.refreshInterest(now);
+    return result;
+  }
+
+  health(now = this.nowSeconds()): HostHealth {
+    return buildHostHealth({
+      serverId: this.config.serverId,
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      rulesetHash: this.rulesetHash,
+      manifestHash: this.manifestHash,
+      manifestExpiresAt: this.manifest.expiresAt,
+      startedAt: this.startedAt,
+      now,
+      tick: this.clock.tick,
+      players: this.sessions.size,
+      capacity: this.world.playerCapacity,
+    });
+  }
+
+  /** Verify that this runtime's manifest is still valid and matches the configured key. */
+  validateManifest(now = this.nowSeconds()): VerificationResult {
+    return verifyManifest(this.manifest, { now, expectedServerPubkey: this.config.keypair.pubkey });
+  }
+
+  /** Compact admin/test view; no transport or session objects. */
+  snapshotSummary(): {
+    worldId: string;
+    shardId: string;
+    players: number;
+    connected: number;
+    props: number;
+    revision: number;
+    tick: number;
+  } {
+    return {
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      players: Object.keys(this.state.players).length,
+      connected: this.sessions.size,
+      props: this.state.props.length,
+      revision: this.state.revision,
+      tick: this.clock.tick,
+    };
+  }
+
+  /** Persist and release the single-writer lock. Safe to call twice. */
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    try {
+      await this.flush();
+    } catch {
+      // flush already logged; release the lock regardless.
+    }
+    try {
+      if (this.saving) await this.saving;
+      await this.store.whenIdle?.();
+    } catch {
+      // Already logged by flush; do not block lock release on a broken disk.
+    }
+    await this.lock?.release();
+  }
+}
