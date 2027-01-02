@@ -30,7 +30,7 @@
           "x": -8,
           "z": -14,
           "yaw": 0,
-          "target": { "kind": "play", "gameName": "Arena", "url": "http://localhost:3100/play" }
+          "target": { "kind": "play", "gameName": "Arena", "url": "http://127.0.0.1:4175/play" }
         },
         {
           "id": "portal-orbs",
@@ -38,7 +38,7 @@
           "x": 8,
           "z": -14,
           "yaw": 0,
-          "target": { "kind": "play", "gameName": "Orb Collect", "url": "http://localhost:3100/play" }
+          "target": { "kind": "play", "gameName": "Orb Collect", "url": "http://127.0.0.1:4185/play" }
         }
       ]
     }

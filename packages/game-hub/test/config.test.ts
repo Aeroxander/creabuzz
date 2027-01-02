@@ -85,7 +85,13 @@ test("examples/hub.json resolves to the Commons with eight seed props and two Pl
       ["portal-orbs", "Orb Collect", "play", "Orb Collect"],
     ],
   );
-  for (const portal of world.portals) assert.match(portal.target.url, /^http:\/\/localhost:3100\/play$/);
+  assert.deepEqual(
+    world.portals.map((portal) => [portal.id, portal.target.url]),
+    [
+      ["portal-arena", "http://127.0.0.1:4175/play"],
+      ["portal-orbs", "http://127.0.0.1:4185/play"],
+    ],
+  );
 });
 
 test("seed props and portals are canonicalised (defaults, yaw wrapping, lowercase colour)", () => {
