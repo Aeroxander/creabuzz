@@ -114,7 +114,10 @@ export function verifyMatchReceipt(
     return null;
   if (typeof claims.matchKey !== "string" || claims.matchKey === "")
     return null;
-  if (typeof claims.packageId !== "string" || !/^[0-9a-f]{64}$/.test(claims.packageId))
+  if (
+    typeof claims.packageId !== "string" ||
+    !/^[0-9a-f]{64}$/.test(claims.packageId)
+  )
     return null;
   if (typeof claims.hostId !== "string" || claims.hostId === "") return null;
   if (claims.hostKind !== "first-party" && claims.hostKind !== "community")
