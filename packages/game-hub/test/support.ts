@@ -17,6 +17,8 @@ import {
   worldHostAdapter,
   type HubHostConfig,
   type HubInterestPayload,
+  type HubPlanner,
+  type HubProp,
   type HubWorldDefinition,
   type ResolvedHubHostConfig,
   type ResolvedHubWorldDefinition,
@@ -33,6 +35,18 @@ export const PLAYER_C = PLAYER_C_KEYS.pubkey;
 export const NOW = 1_800_000_000;
 
 export const ALLOW_ALL: HostedWorldModeration = { isBanned: () => false, isMuted: () => false };
+
+/** The Commons seed world from examples/hub.json (eight seed props). */
+export const HUB_SEED_PROPS: HubProp[] = [
+  { id: "seed-statue", kind: "statue", x: 0, z: -6, yaw: 0, scale: 1.4, color: "#c9c2b6" },
+  { id: "seed-bench-w", kind: "bench", x: -5, z: 2, yaw: 90, scale: 1, color: "#8b5e3c" },
+  { id: "seed-bench-e", kind: "bench", x: 5, z: 2, yaw: 270, scale: 1, color: "#8b5e3c" },
+  { id: "seed-pillar-nw", kind: "pillar", x: -12, z: -10, yaw: 0, scale: 1.2, color: "#d9d2c5" },
+  { id: "seed-pillar-ne", kind: "pillar", x: 12, z: -10, yaw: 0, scale: 1.2, color: "#d9d2c5" },
+  { id: "seed-tree-sw", kind: "tree", x: -17, z: 12, yaw: 0, scale: 1.5, color: "#4f8a5b" },
+  { id: "seed-tree-se", kind: "tree", x: 17, z: 12, yaw: 0, scale: 1.5, color: "#4f8a5b" },
+  { id: "seed-arch", kind: "arch", x: 0, z: 12, yaw: 0, scale: 1.5, color: "#c2b280" },
+];
 
 export interface TestClock {
   now: () => number;
@@ -148,9 +162,21 @@ export async function openRuntime(
     clock?: TestClock;
     moderation?: HostedWorldModeration;
     newId?: () => string;
+    planner?: HubPlanner;
   } = {},
 ): Promise<HubRuntime> {
   const clock = options.clock ?? makeClock();
+  if (options.planner !== undefined) {
+    return HubRuntime.create({
+      config: host.config,
+      world: host.world,
+      manifest: host.manifest,
+      moderation: options.moderation ?? ALLOW_ALL,
+      now: clock.now,
+      ...(options.newId === undefined ? {} : { newId: options.newId }),
+      planner: options.planner,
+    });
+  }
   return worldHostAdapter.createRuntime({
     config: host.config,
     world: host.world,

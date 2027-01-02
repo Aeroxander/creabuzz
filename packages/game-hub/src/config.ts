@@ -8,10 +8,13 @@ import {
 import type { HostedWorldDescriptor } from "@creaton/game-world-sdk";
 import {
   MAX_ABS_COORDINATE,
+  MAX_OPS_PER_PLAN,
+  MAX_OPS_PER_PLAN_HARD,
   MAX_PORTALS,
   MAX_PROPS,
   MIN_PORTALS,
   PROP_BOUNDS_INSET,
+  isValidPropId,
   normalizeHubPortal,
   normalizeHubProp,
   normalizeYawDegrees,
@@ -53,7 +56,7 @@ export const DEFAULT_MANIFEST_TTL_SECONDS = 3600;
 export const DEFAULT_MAX_EXPORT_AGE_SECONDS = 3600;
 
 /** World feature flags advertised in the manifest and `/worlds`. */
-export const DEFAULT_HUB_FEATURES = ["presence", "portals", "chat", "prompt-edits", "revisions"] as const;
+export const DEFAULT_HUB_FEATURES = ["presence", "portals", "chat", "prompt-edits", "revisions", "prompt-plans"] as const;
 
 /**
  * Default world rules. Kept value-for-value identical to the shared default
@@ -157,6 +160,72 @@ export interface ResolvedHubWorldDefinition extends HostedWorldDescriptor {
 }
 
 /** Raw host config accepted by the generic CLI before defaults are applied. */
+export type HubPlannerMode = "deterministic" | "llm" | "off";
+
+export interface HubPlannerLlmConfig {
+  /** OpenAI-compatible base URL (for example `http://127.0.0.1:1234/v1`) or a full `/chat/completions` URL. */
+  url: string;
+  model: string;
+  timeoutMs?: number;
+}
+
+export interface HubPlannerRateConfig {
+  perPlayerMs?: number;
+  perPlayerPerMinute?: number;
+  perWorldPerMinute?: number;
+}
+
+export interface HubPlannerConfig {
+  mode?: HubPlannerMode;
+  /** The API key is read from the environment only (`HUB_PLANNER_LLM_KEY` or `FORGE_LLM_KEY`). */
+  llm?: HubPlannerLlmConfig;
+  maxOpsPerPlan?: number;
+  maxRemovesPerPlan?: number;
+  planTtlSeconds?: number;
+  minConfidence?: number;
+  minPlanIntervalMs?: number;
+  llmRate?: HubPlannerRateConfig;
+  protectedIds?: string[];
+}
+
+export interface ResolvedHubPlannerLlmConfig {
+  url: string;
+  model: string;
+  timeoutMs: number;
+  /** Environment-only secret; never serialized into manifests, `/worlds`, events or logs. */
+  key?: string;
+}
+
+export interface ResolvedHubPlannerRateConfig {
+  perPlayerMs: number;
+  perPlayerPerMinute: number;
+  perWorldPerMinute: number;
+}
+
+export interface ResolvedHubPlannerConfig {
+  mode: HubPlannerMode;
+  llm?: ResolvedHubPlannerLlmConfig;
+  maxOpsPerPlan: number;
+  maxRemovesPerPlan: number;
+  planTtlSeconds: number;
+  minConfidence: number;
+  minPlanIntervalMs: number;
+  llmRate: ResolvedHubPlannerRateConfig;
+  protectedIds: string[];
+}
+
+export const DEFAULT_PLANNER_LLM_TIMEOUT_MS = 8_000;
+export const DEFAULT_PLANNER_MAX_OPS_PER_PLAN = MAX_OPS_PER_PLAN;
+export const DEFAULT_PLANNER_MAX_REMOVES_PER_PLAN = 4;
+export const DEFAULT_PLANNER_PLAN_TTL_SECONDS = 120;
+export const DEFAULT_PLANNER_MIN_CONFIDENCE = 0.55;
+export const DEFAULT_PLANNER_MIN_PLAN_INTERVAL_MS = 500;
+export const DEFAULT_PLANNER_LLM_RATE: Readonly<ResolvedHubPlannerRateConfig> = {
+  perPlayerMs: 2_000,
+  perPlayerPerMinute: 6,
+  perWorldPerMinute: 60,
+};
+
 export interface HubHostConfig {
   serverId: string;
   /** Public base URL of this host, e.g. http://localhost:4200. */
@@ -177,6 +246,8 @@ export interface HubHostConfig {
   directoryRelayUrls?: string[];
   /** Soft imports older than this are refused. Defaults to one hour. */
   maxExportAgeSeconds?: number;
+  /** Prompt planner settings. Defaults to deterministic planning. */
+  planner?: HubPlannerConfig;
   /** Omit to open the default "The Commons" world. */
   worlds?: HubWorldDefinition[];
 }
@@ -203,6 +274,7 @@ export interface ResolvedHubHostConfig {
   offerRelayUrls: string[];
   directoryRelayUrls: string[];
   maxExportAgeSeconds: number;
+  planner: ResolvedHubPlannerConfig;
   worlds: ResolvedHubWorldDefinition[];
 }
 
@@ -547,11 +619,166 @@ function resolveRuleset(rawRuleset: Record<string, unknown>): HubRulesetSettings
   return ruleset;
 }
 
+function envString(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const value = env[name];
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? undefined : trimmed;
+}
+
+function resolvePlannerTimeout(value: unknown, source: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 50 || value > 120_000) {
+    fail(`${source} must be a number between 50 and 120000`);
+  }
+  return Math.round(value);
+}
+
+function resolvePlannerConfig(raw: unknown, env: NodeJS.ProcessEnv): ResolvedHubPlannerConfig {
+  if (raw !== undefined && !isRecord(raw)) fail("planner must be an object");
+  const planner = raw === undefined ? {} : (raw as Record<string, unknown>);
+
+  const rawMode = planner.mode;
+  if (rawMode !== undefined && rawMode !== "deterministic" && rawMode !== "llm" && rawMode !== "off") {
+    fail('planner.mode must be "deterministic", "llm" or "off"');
+  }
+  const envMode = envString(env, "HUB_PLANNER_MODE");
+  if (envMode !== undefined && envMode !== "deterministic" && envMode !== "llm" && envMode !== "off") {
+    fail('HUB_PLANNER_MODE must be "deterministic", "llm" or "off"');
+  }
+  const mode: HubPlannerMode = (rawMode as HubPlannerMode | undefined) ?? (envMode as HubPlannerMode | undefined) ?? "deterministic";
+
+  let rawLlm: Record<string, unknown> | undefined;
+  if (planner.llm !== undefined) {
+    if (!isRecord(planner.llm)) fail("planner.llm must be an object");
+    rawLlm = planner.llm;
+    if (rawLlm.key !== undefined || rawLlm.apiKey !== undefined) {
+      fail("planner.llm key must come from the environment (HUB_PLANNER_LLM_KEY or FORGE_LLM_KEY)");
+    }
+  }
+  const rawUrl = rawLlm?.url ?? envString(env, "HUB_PLANNER_LLM_URL");
+  const rawModel = rawLlm?.model ?? envString(env, "HUB_PLANNER_LLM_MODEL");
+  let llm: ResolvedHubPlannerLlmConfig | undefined;
+  if (rawUrl !== undefined || rawModel !== undefined) {
+    if (typeof rawUrl !== "string" || rawUrl.trim().length === 0) {
+      fail("planner.llm.url must be a non-empty string");
+    }
+    if (typeof rawModel !== "string" || rawModel.trim().length === 0) {
+      fail("planner.llm.model must be a non-empty string");
+    }
+    const url = rawUrl.trim();
+    const model = rawModel.trim();
+    if (url.length > MAX_LIST_ITEM_LENGTH) fail(`planner.llm.url must be at most ${MAX_LIST_ITEM_LENGTH} characters`);
+    if (model.length > 128) fail("planner.llm.model must be at most 128 characters");
+    const rawTimeout = rawLlm?.timeoutMs ?? envString(env, "HUB_PLANNER_LLM_TIMEOUT_MS");
+    let timeoutMs = DEFAULT_PLANNER_LLM_TIMEOUT_MS;
+    if (rawTimeout !== undefined) {
+      if (typeof rawTimeout === "string") {
+        const parsed = Number(rawTimeout);
+        if (!Number.isFinite(parsed)) fail("HUB_PLANNER_LLM_TIMEOUT_MS must be a number between 50 and 120000");
+        timeoutMs = resolvePlannerTimeout(parsed, "HUB_PLANNER_LLM_TIMEOUT_MS");
+      } else {
+        timeoutMs = resolvePlannerTimeout(rawTimeout, "planner.llm.timeoutMs");
+      }
+    }
+    const key = envString(env, "HUB_PLANNER_LLM_KEY") ?? envString(env, "FORGE_LLM_KEY");
+    llm = { url, model, timeoutMs, ...(key === undefined ? {} : { key }) };
+  }
+  if (mode === "llm" && llm === undefined) {
+    fail('planner.llm.url and planner.llm.model are required when planner.mode is "llm"');
+  }
+
+  const maxOpsPerPlan =
+    planner.maxOpsPerPlan === undefined
+      ? DEFAULT_PLANNER_MAX_OPS_PER_PLAN
+      : requireInteger(planner.maxOpsPerPlan, "planner.maxOpsPerPlan", 1, MAX_OPS_PER_PLAN_HARD);
+  const maxRemovesPerPlan =
+    planner.maxRemovesPerPlan === undefined
+      ? DEFAULT_PLANNER_MAX_REMOVES_PER_PLAN
+      : requireInteger(planner.maxRemovesPerPlan, "planner.maxRemovesPerPlan", 0, 8);
+  const planTtlSeconds =
+    planner.planTtlSeconds === undefined
+      ? DEFAULT_PLANNER_PLAN_TTL_SECONDS
+      : requireInteger(planner.planTtlSeconds, "planner.planTtlSeconds", 30, 300);
+
+  let minConfidence = DEFAULT_PLANNER_MIN_CONFIDENCE;
+  if (planner.minConfidence !== undefined) {
+    if (
+      typeof planner.minConfidence !== "number" ||
+      !Number.isFinite(planner.minConfidence) ||
+      planner.minConfidence < 0 ||
+      planner.minConfidence > 1
+    ) {
+      fail("planner.minConfidence must be a number between 0 and 1");
+    }
+    minConfidence = planner.minConfidence;
+  }
+
+  let minPlanIntervalMs = DEFAULT_PLANNER_MIN_PLAN_INTERVAL_MS;
+  if (planner.minPlanIntervalMs !== undefined) {
+    if (
+      typeof planner.minPlanIntervalMs !== "number" ||
+      !Number.isFinite(planner.minPlanIntervalMs) ||
+      planner.minPlanIntervalMs < 0 ||
+      planner.minPlanIntervalMs > 60_000
+    ) {
+      fail("planner.minPlanIntervalMs must be a number between 0 and 60000");
+    }
+    minPlanIntervalMs = planner.minPlanIntervalMs;
+  }
+
+  let llmRate: ResolvedHubPlannerRateConfig = { ...DEFAULT_PLANNER_LLM_RATE };
+  if (planner.llmRate !== undefined) {
+    if (!isRecord(planner.llmRate)) fail("planner.llmRate must be an object");
+    const rate = planner.llmRate;
+    const perPlayerMs =
+      rate.perPlayerMs === undefined
+        ? DEFAULT_PLANNER_LLM_RATE.perPlayerMs
+        : requireInteger(rate.perPlayerMs, "planner.llmRate.perPlayerMs", 0, 60_000);
+    const perPlayerPerMinute =
+      rate.perPlayerPerMinute === undefined
+        ? DEFAULT_PLANNER_LLM_RATE.perPlayerPerMinute
+        : requireInteger(rate.perPlayerPerMinute, "planner.llmRate.perPlayerPerMinute", 1, 600);
+    const perWorldPerMinute =
+      rate.perWorldPerMinute === undefined
+        ? DEFAULT_PLANNER_LLM_RATE.perWorldPerMinute
+        : requireInteger(rate.perWorldPerMinute, "planner.llmRate.perWorldPerMinute", 1, 6000);
+    llmRate = { perPlayerMs, perPlayerPerMinute, perWorldPerMinute };
+  }
+
+  const protectedIds: string[] = [];
+  if (planner.protectedIds !== undefined) {
+    if (!Array.isArray(planner.protectedIds)) fail("planner.protectedIds must be an array of prop ids");
+    if (planner.protectedIds.length > 256) fail("planner.protectedIds supports at most 256 entries");
+    const seen = new Set<string>();
+    for (const id of planner.protectedIds) {
+      if (!isValidPropId(id)) fail("planner.protectedIds entries must be valid prop ids");
+      if (!seen.has(id)) {
+        seen.add(id);
+        protectedIds.push(id);
+      }
+    }
+  }
+
+  return {
+    mode,
+    ...(llm === undefined ? {} : { llm }),
+    maxOpsPerPlan,
+    maxRemovesPerPlan,
+    planTtlSeconds,
+    minConfidence,
+    minPlanIntervalMs,
+    llmRate,
+    protectedIds,
+  };
+}
+
 /**
  * Resolve defaults and validate host configuration before the host opens
  * storage or sockets. Omitted `worlds` opens the single default hub world.
+ * `env` supplies planner environment overrides (the host adapter passes
+ * `process.env`; tests pass an explicit object or omit it).
  */
-export function resolveHostConfig(config: HubHostConfig): ResolvedHubHostConfig {
+export function resolveHostConfig(config: HubHostConfig, env: NodeJS.ProcessEnv = {}): ResolvedHubHostConfig {
   if (!isRecord(config)) fail("config must be an object");
   const serverId = requireTrimmedString(config.serverId, "serverId", MAX_SERVER_ID_LENGTH);
   const url = requireTrimmedString(config.url, "url", MAX_LIST_ITEM_LENGTH);
@@ -588,6 +815,7 @@ export function resolveHostConfig(config: HubHostConfig): ResolvedHubHostConfig 
   const adminToken = optionalRawString(config.adminToken, "adminToken", MAX_ADMIN_TOKEN_LENGTH);
   const origins =
     config.origins === undefined ? [...DEFAULT_HOST_ORIGINS] : resolveStringList(config.origins, "origins");
+  const planner = resolvePlannerConfig(config.planner, env);
 
   const rawWorlds: unknown = config.worlds === undefined ? DEFAULT_HUB_WORLDS : config.worlds;
   if (!Array.isArray(rawWorlds) || rawWorlds.length === 0) fail("at least one world is required");
@@ -616,6 +844,7 @@ export function resolveHostConfig(config: HubHostConfig): ResolvedHubHostConfig 
     offerRelayUrls: resolveStringList(config.offerRelayUrls, "offerRelayUrls"),
     directoryRelayUrls: resolveStringList(config.directoryRelayUrls, "directoryRelayUrls"),
     maxExportAgeSeconds,
+    planner,
     worlds,
   };
 }

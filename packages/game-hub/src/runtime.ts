@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import {
   createExportEnvelope,
@@ -39,7 +39,23 @@ import {
   type WorldEvent,
 } from "@creaton/game-world-sdk";
 import { runtimeSettings, type HubRuntimeSettings, type ResolvedHubHostConfig, type ResolvedHubWorldDefinition } from "./config.js";
-import { MAX_PROMPT_LENGTH, parseHubPrompt } from "./prompt.js";
+import {
+  DEFAULT_PLAN_SUGGESTIONS,
+  PROMPT_PLAN_HELP,
+  assemblePlan,
+  createDeterministicHubPlanner,
+  createOpenAiHubPlanner,
+  sanitizePlanText,
+  summarizePlanOps,
+  validatePlanOps,
+  type HubPlan,
+  type HubPlanProvider,
+  type HubPlanner,
+  type LlmPlanFields,
+  type LlmPlanReply,
+  type PlannerWorldContext,
+} from "./planner.js";
+import { MAX_PROMPT_LENGTH, PROMPT_HELP, parseHubPrompt } from "./prompt.js";
 import {
   CHAT_CONTROL_CHARS_TEST,
   HISTORY_LIMIT,
@@ -63,6 +79,7 @@ import {
   type HubPortal,
   type HubProp,
   type HubRevision,
+  type HubRevisionPlan,
   type HubSave,
   type HubStoredPlayer,
 } from "./state.js";
@@ -72,12 +89,17 @@ export const MODERATION_KICK_CLOSE_CODE = 4001;
 
 export const HUB_CHAT_EVENT = "hub:chat" as const;
 export const HUB_REVISION_EVENT = "hub:revision" as const;
+export const HUB_PLAN_EVENT = "hub:plan" as const;
 
 /** Minimum milliseconds between two accepted `move` commands from one player. */
 export const MOVE_MIN_INTERVAL_MS = 50;
 
 const PUBKEY_RE = /^[0-9a-f]{64}$/;
 const MAX_PROP_ID_ATTEMPTS = 16;
+const MAX_STORED_PLANS = 64;
+const MAX_RATE_ENTRIES = 2048;
+const PLAN_AUDIT_LIMIT = 100;
+const PLAN_RATE_WINDOW_MS = 60_000;
 
 /** Public view of one connected player in an interest payload. `players` excludes the receiver. */
 export type HubPlayerView = { pubkey: string; name: string; x: number; z: number; yaw: number };
@@ -111,8 +133,39 @@ export type HubRevisionEventData = {
   authorName: string;
   prompt?: string;
   rollbackOf?: number;
+  plan?: HubRevisionPlan;
   opCount: number;
 };
+
+/** Private `world:event` data for `hub:plan`, sent only to the requesting player. */
+export type HubPlanEventData =
+  | { planId: string; status: "ready"; plan: HubPlan }
+  | { planId: string; status: "failed"; code: string; error: string };
+
+export type StoredPlanStatus = "pending" | "ready" | "failed" | "applied" | "cancelled";
+
+interface StoredPlan {
+  planId: string;
+  authorPubkey: string;
+  prompt: string;
+  baseRevision: number;
+  baseStateHash: string;
+  createdAt: number;
+  expiresAt: number;
+  status: StoredPlanStatus;
+  plan?: HubPlan;
+  abort?: AbortController;
+  failure?: { code: string; error: string };
+}
+
+export interface HubPlanAuditEntry {
+  planId: string;
+  authorPubkey: string;
+  promptHash: string;
+  provider: HubPlanProvider;
+  outcome: string;
+  at: number;
+}
 
 /** Persistence seam matching the SDK store, plus optional drain support. */
 export interface HubRuntimeStore extends SnapshotStore<HubSave> {
@@ -143,6 +196,8 @@ export interface HubRuntimeCreateParams {
   storePath?: string;
   lockPath?: string;
   validate?: (value: unknown) => value is HubSave;
+  /** Override the prompt planner provider (tests inject a fake). */
+  planner?: HubPlanner;
 }
 
 interface HubSession {
@@ -203,6 +258,14 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
   private readonly now: () => number;
   private readonly newId: () => string;
   private readonly grid: InterestGrid<HubGridEntity>;
+  private readonly plannerMode: "deterministic" | "llm" | "off";
+  private readonly planner: HubPlanner | undefined;
+  private readonly plans = new Map<string, StoredPlan>();
+  private readonly activePlanByPubkey = new Map<string, string>();
+  private readonly lastDeterministicPlanAt = new Map<string, number>();
+  private readonly llmCallTimesByPubkey = new Map<string, number[]>();
+  private llmCallTimesWorld: number[] = [];
+  private readonly planAudit: HubPlanAuditEntry[] = [];
   /** Serializes command execution so check/apply/cache-set is one ordered step. */
   private commandQueue: Promise<void> = Promise.resolve();
   private dirty = false;
@@ -223,6 +286,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     now: () => number;
     newId: () => string;
     moderation?: HostedWorldModeration;
+    planner?: HubPlanner;
   }) {
     this.world = params.world;
     this.config = params.config;
@@ -255,6 +319,22 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     this.router.register("edit", (context) => this.handleEdit(context));
     this.router.register("rollback", (context) => this.handleRollback(context));
     this.router.register("enterPortal", (context) => this.handleEnterPortal(context));
+    this.router.register("planPrompt", (context) => this.handlePlanPrompt(context));
+    this.router.register("applyPlan", (context) => this.handleApplyPlan(context));
+    this.router.register("cancelPlan", (context) => this.handleCancelPlan(context));
+    this.router.register("getPlan", (context) => this.handleGetPlan(context));
+    this.plannerMode = params.config.planner.mode;
+    if (this.plannerMode !== "off") {
+      if (params.planner) {
+        this.planner = params.planner;
+      } else if (this.plannerMode === "llm" && params.config.planner.llm) {
+        this.planner = createOpenAiHubPlanner(params.config.planner.llm);
+      } else {
+        this.planner = createDeterministicHubPlanner();
+      }
+    } else {
+      this.planner = undefined;
+    }
   }
 
   /**
@@ -325,6 +405,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
         now,
         newId: params.newId ?? (() => randomUUID()),
         ...(params.moderation === undefined ? {} : { moderation: params.moderation }),
+        ...(params.planner === undefined ? {} : { planner: params.planner }),
       });
     } catch (error) {
       await lock?.release().catch(() => undefined);
@@ -375,6 +456,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       authorName: this.authorNameFor(revision),
       ...(revision.prompt === undefined ? {} : { prompt: revision.prompt }),
       ...(revision.rollbackOf === undefined ? {} : { rollbackOf: revision.rollbackOf }),
+      ...(revision.plan === undefined ? {} : { plan: { ...revision.plan } }),
       opCount: revision.ops.length,
     };
   }
@@ -448,9 +530,23 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       authorName: this.authorNameFor(revision),
       ...(revision.prompt === undefined ? {} : { prompt: revision.prompt }),
       ...(revision.rollbackOf === undefined ? {} : { rollbackOf: revision.rollbackOf }),
+      ...(revision.plan === undefined ? {} : { plan: { ...revision.plan } }),
       opCount: revision.ops.length,
     };
-    this.broadcastEvent({ type: HUB_REVISION_EVENT, data });
+    this.broadcastEvent({ type: HUB_REVISION_EVENT, data: data as unknown as JsonValue });
+  }
+
+  /** Send one private `world:event` to a single player's session. Returns whether a session received it. */
+  private sendEventTo(pubkey: string, event: WorldEvent): boolean {
+    const session = this.sessionForPubkey(pubkey);
+    if (!session) return false;
+    try {
+      session.transport.send("world:event", event);
+      return true;
+    } catch (error) {
+      console.error(`game-hub: failed to send event to ${session.sessionId}`, error);
+      return false;
+    }
   }
 
   markDirty(): void {
@@ -866,6 +962,679 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     };
   }
 
+  /** Bounded in-memory planner audit ring (last 100 plans, never persisted). */
+  recentPlanAudit(): HubPlanAuditEntry[] {
+    return this.planAudit.map((entry) => ({ ...entry }));
+  }
+
+  private recordPlanAudit(
+    planId: string,
+    authorPubkey: string,
+    prompt: string,
+    provider: HubPlanProvider,
+    outcome: string,
+  ): void {
+    const promptHash = createHash("sha256").update(prompt).digest("hex");
+    this.planAudit.push({ planId, authorPubkey, promptHash, provider, outcome, at: this.nowSeconds() });
+    while (this.planAudit.length > PLAN_AUDIT_LIMIT) this.planAudit.shift();
+  }
+
+  /**
+   * Current prop ids placed by one player, derived from revision snapshots:
+   * a prop that first appears in a revision authored by the player belongs to
+   * them until another revision removes it. Pure and restart-safe.
+   */
+  private placedPropIdsBy(pubkey: string): string[] {
+    if (this.state.history.length === 0) return [];
+    const owner = new Map<string, string>();
+    let previous = new Set<string>(this.state.history[0]!.props.map((prop) => prop.id));
+    for (let index = 1; index < this.state.history.length; index += 1) {
+      const entry = this.state.history[index]!;
+      const ids = new Set(entry.props.map((prop) => prop.id));
+      for (const id of ids) {
+        if (!previous.has(id)) owner.set(id, entry.authorPubkey);
+      }
+      for (const id of previous) {
+        if (!ids.has(id)) owner.delete(id);
+      }
+      previous = ids;
+    }
+    return this.state.props.filter((prop) => owner.get(prop.id) === pubkey).map((prop) => prop.id);
+  }
+
+  private buildPlannerContext(pubkey: string): PlannerWorldContext {
+    const plannerConfig = this.config.planner;
+    return {
+      revision: this.state.revision,
+      bounds: { ...this.world.bounds },
+      props: cloneProps(this.state.props),
+      placedByPlayer: this.placedPropIdsBy(pubkey),
+      maxOps: plannerConfig.maxOpsPerPlan,
+      maxRemoves: plannerConfig.maxRemovesPerPlan,
+      protectedIds: [...plannerConfig.protectedIds],
+      minConfidence: plannerConfig.minConfidence,
+    };
+  }
+
+  private mintPlanId(): string {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const raw = this.newId().replace(/[^0-9a-fA-F]/g, "").toLowerCase();
+      const hex = raw.length >= 16 ? raw.slice(0, 16) : raw.padEnd(16, "0");
+      const planId = `plan-${hex}`;
+      if (!this.plans.has(planId)) return planId;
+    }
+    return `plan-${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  }
+
+  /** Drop expired plans and keep the store bounded; aborting any in-flight pending fetch. */
+  private prunePlans(nowSeconds: number): void {
+    for (const [planId, stored] of this.plans) {
+      if (stored.expiresAt <= nowSeconds) {
+        if (stored.status === "pending") stored.abort?.abort();
+        this.plans.delete(planId);
+        if (this.activePlanByPubkey.get(stored.authorPubkey) === planId) {
+          this.activePlanByPubkey.delete(stored.authorPubkey);
+        }
+      }
+    }
+    while (this.plans.size > MAX_STORED_PLANS) {
+      const oldestId = this.plans.keys().next().value as string | undefined;
+      if (oldestId === undefined) break;
+      const stored = this.plans.get(oldestId);
+      if (stored?.status === "pending") stored.abort?.abort();
+      this.plans.delete(oldestId);
+      if (stored && this.activePlanByPubkey.get(stored.authorPubkey) === oldestId) {
+        this.activePlanByPubkey.delete(stored.authorPubkey);
+      }
+    }
+  }
+
+  private cancelActivePlan(pubkey: string): void {
+    const previousId = this.activePlanByPubkey.get(pubkey);
+    if (previousId === undefined) return;
+    const stored = this.plans.get(previousId);
+    if (stored && (stored.status === "pending" || stored.status === "ready")) {
+      if (stored.status === "pending") stored.abort?.abort();
+      stored.abort = undefined;
+      stored.status = "cancelled";
+      this.recordPlanAudit(stored.planId, stored.authorPubkey, stored.prompt, stored.plan?.provider ?? "llm", "replaced");
+    }
+    this.activePlanByPubkey.delete(pubkey);
+  }
+
+  private checkDeterministicRate(pubkey: string): boolean {
+    const nowMs = this.now();
+    const last = this.lastDeterministicPlanAt.get(pubkey);
+    if (last !== undefined && nowMs - last < this.config.planner.minPlanIntervalMs) return false;
+    this.lastDeterministicPlanAt.set(pubkey, nowMs);
+    if (this.lastDeterministicPlanAt.size > MAX_RATE_ENTRIES) {
+      for (const key of this.lastDeterministicPlanAt.keys()) {
+        if (key !== pubkey) {
+          this.lastDeterministicPlanAt.delete(key);
+          break;
+        }
+      }
+    }
+    return true;
+  }
+
+  private checkLlmRate(pubkey: string): boolean {
+    const nowMs = this.now();
+    const cutoff = nowMs - PLAN_RATE_WINDOW_MS;
+    const perPlayer = (this.llmCallTimesByPubkey.get(pubkey) ?? []).filter((at) => at > cutoff);
+    const world = this.llmCallTimesWorld.filter((at) => at > cutoff);
+    this.llmCallTimesWorld = world;
+    this.llmCallTimesByPubkey.set(pubkey, perPlayer);
+    if (this.llmCallTimesByPubkey.size > MAX_RATE_ENTRIES) {
+      for (const key of this.llmCallTimesByPubkey.keys()) {
+        if (key !== pubkey) {
+          this.llmCallTimesByPubkey.delete(key);
+          break;
+        }
+      }
+    }
+    const last = perPlayer[perPlayer.length - 1];
+    if (last !== undefined && nowMs - last < this.config.planner.llmRate.perPlayerMs) return false;
+    if (perPlayer.length >= this.config.planner.llmRate.perPlayerPerMinute) return false;
+    if (world.length >= this.config.planner.llmRate.perWorldPerMinute) return false;
+    perPlayer.push(nowMs);
+    world.push(nowMs);
+    this.llmCallTimesByPubkey.set(pubkey, perPlayer);
+    this.llmCallTimesWorld = world;
+    return true;
+  }
+
+  private looksLikeMalformedV0(text: string): boolean {
+    const normalized = text.trim().toLowerCase().replace(/\s+/g, " ");
+    if (/^(?:place|move)\s+.+\s+(?:at|to)\s+/.test(normalized)) return true;
+    if (/^remove\s+\S+\s+\S+/.test(normalized)) return true;
+    if (/^remove\s*$/.test(normalized)) return true;
+    if (/^rollback(?:\s|$)/.test(normalized)) return true;
+    if (/^undo\s+\S+/.test(normalized)) return true;
+    return false;
+  }
+
+  private storeReadyPlan(pubkey: string, plan: HubPlan, outcome: string): void {
+    this.cancelActivePlan(pubkey);
+    const stored: StoredPlan = {
+      planId: plan.planId,
+      authorPubkey: pubkey,
+      prompt: plan.prompt,
+      baseRevision: plan.baseRevision,
+      baseStateHash: plan.baseStateHash,
+      createdAt: plan.createdAt,
+      expiresAt: plan.expiresAt,
+      status: "ready",
+      plan,
+    };
+    this.plans.set(plan.planId, stored);
+    this.activePlanByPubkey.set(pubkey, plan.planId);
+    this.recordPlanAudit(plan.planId, pubkey, plan.prompt, plan.provider, outcome);
+  }
+
+  private finishDeterministicPlan(
+    pubkey: string,
+    text: string,
+    ctx: PlannerWorldContext,
+    candidate: { ops: EditOp[]; confidence: number; summary: string; notes: string[] },
+  ): CommandResult {
+    if (!this.checkDeterministicRate(pubkey)) {
+      return { ok: false, error: "Wait a moment before planning another change.", code: "plan_rate_limited" };
+    }
+    const planId = this.mintPlanId();
+    const built = assemblePlan({
+      planId,
+      baseRevision: this.state.revision,
+      baseStateHash: hubStateHash(this.state.revision, this.state.props),
+      prompt: text,
+      status: "ready",
+      ops: candidate.ops,
+      summary: candidate.summary,
+      notes: candidate.notes,
+      provider: "deterministic",
+      confidence: candidate.confidence,
+      nowSeconds: this.nowSeconds(),
+      ttlSeconds: this.config.planner.planTtlSeconds,
+      bounds: this.world.bounds,
+      currentProps: ctx.props,
+      maxOps: this.config.planner.maxOpsPerPlan,
+      maxRemoves: this.config.planner.maxRemovesPerPlan,
+      protectedIds: this.config.planner.protectedIds,
+      minConfidence: this.config.planner.minConfidence,
+    });
+    if (!built.ok) return { ok: false, error: built.error, code: built.code };
+    this.storeReadyPlan(pubkey, built.plan, built.plan.status === "ready" ? "ready" : "needs_clarification");
+    return { ok: true, result: { ok: true, status: "ready", plan: built.plan } as unknown as JsonValue };
+  }
+
+  private finishDeterministicClarify(
+    pubkey: string,
+    text: string,
+    ctx: PlannerWorldContext,
+    question: string,
+    suggestions: string[],
+    summary?: string,
+  ): CommandResult {
+    if (!this.checkDeterministicRate(pubkey)) {
+      return { ok: false, error: "Wait a moment before planning another change.", code: "plan_rate_limited" };
+    }
+    const planId = this.mintPlanId();
+    const built = assemblePlan({
+      planId,
+      baseRevision: this.state.revision,
+      baseStateHash: hubStateHash(this.state.revision, this.state.props),
+      prompt: text,
+      status: "needs_clarification",
+      ops: [],
+      summary: summary ?? "Needs a clearer request.",
+      notes: [],
+      question,
+      suggestions,
+      provider: "deterministic",
+      confidence: 0.5,
+      nowSeconds: this.nowSeconds(),
+      ttlSeconds: this.config.planner.planTtlSeconds,
+      bounds: this.world.bounds,
+      currentProps: ctx.props,
+      maxOps: this.config.planner.maxOpsPerPlan,
+      maxRemoves: this.config.planner.maxRemovesPerPlan,
+      protectedIds: this.config.planner.protectedIds,
+      minConfidence: this.config.planner.minConfidence,
+    });
+    if (!built.ok) return { ok: false, error: built.error, code: built.code };
+    this.storeReadyPlan(pubkey, built.plan, "needs_clarification");
+    return { ok: true, result: { ok: true, status: "ready", plan: built.plan } as unknown as JsonValue };
+  }
+
+  private startLlmPlan(pubkey: string, text: string, ctx: PlannerWorldContext): CommandResult {
+    if (!this.checkLlmRate(pubkey)) {
+      return { ok: false, error: "The planner is busy or rate limited. Wait a moment and try again.", code: "plan_rate_limited" };
+    }
+    const planId = this.mintPlanId();
+    const nowSeconds = this.nowSeconds();
+    const createdAt = Math.floor(nowSeconds);
+    const expiresAt = createdAt + this.config.planner.planTtlSeconds;
+    const stored: StoredPlan = {
+      planId,
+      authorPubkey: pubkey,
+      prompt: text,
+      baseRevision: this.state.revision,
+      baseStateHash: hubStateHash(this.state.revision, this.state.props),
+      createdAt,
+      expiresAt,
+      status: "pending",
+      abort: new AbortController(),
+    };
+    this.cancelActivePlan(pubkey);
+    this.plans.set(planId, stored);
+    this.activePlanByPubkey.set(pubkey, planId);
+    this.recordPlanAudit(planId, pubkey, text, "llm", "pending");
+    setImmediate(() => {
+      void this.runLlmPlan(stored, ctx);
+    });
+    return { ok: true, result: { ok: true, status: "pending", planId } };
+  }
+
+
+  private async runLlmPlan(stored: StoredPlan, ctx: PlannerWorldContext): Promise<void> {
+    const planner = this.planner;
+    if (!planner?.llm) {
+      this.failLlmPlan(stored, "planner_disabled", "The planner is not available on this host.");
+      return;
+    }
+    const signal = stored.abort?.signal ?? new AbortController().signal;
+    let reply: LlmPlanReply;
+    try {
+      reply = await planner.llm(stored.prompt, ctx, signal);
+    } catch {
+      if (signal.aborted) return;
+      reply = { ok: false, code: "planner_unavailable", error: "The planner could not be reached. Try again." };
+    }
+    if (signal.aborted) return;
+    const current = this.plans.get(stored.planId);
+    if (!current || current !== stored || current.status !== "pending") return;
+    if (this.disposed) return;
+    if (Math.floor(this.nowSeconds()) >= stored.expiresAt) return;
+    if (!reply.ok) {
+      this.failLlmPlan(stored, reply.code, reply.error);
+      return;
+    }
+    const built = this.buildLlmPlan(stored, ctx, reply);
+    if (!built.ok) {
+      this.failLlmPlan(stored, built.code, built.error);
+      return;
+    }
+    const still = this.plans.get(stored.planId);
+    if (!still || still !== stored || still.status !== "pending" || signal.aborted) return;
+    stored.plan = built.plan;
+    stored.status = "ready";
+    stored.abort = undefined;
+    this.recordPlanAudit(
+      stored.planId,
+      stored.authorPubkey,
+      stored.prompt,
+      "llm",
+      built.plan.status === "ready" ? "ready" : "needs_clarification",
+    );
+    this.sendEventTo(stored.authorPubkey, {
+      type: HUB_PLAN_EVENT,
+      data: { planId: stored.planId, status: "ready", plan: built.plan } as unknown as JsonValue,
+    });
+  }
+
+  private failLlmPlan(stored: StoredPlan, code: string, error: string): void {
+    const current = this.plans.get(stored.planId);
+    if (!current || current !== stored || current.status !== "pending") return;
+    const safeError = sanitizePlanText(error, 200) || "The planner failed. Try again.";
+    stored.status = "failed";
+    stored.failure = { code, error: safeError };
+    stored.abort = undefined;
+    if (this.activePlanByPubkey.get(stored.authorPubkey) === stored.planId) {
+      this.activePlanByPubkey.delete(stored.authorPubkey);
+    }
+    this.recordPlanAudit(stored.planId, stored.authorPubkey, stored.prompt, "llm", `failed:${code}`);
+    this.sendEventTo(stored.authorPubkey, {
+      type: HUB_PLAN_EVENT,
+      data: { planId: stored.planId, status: "failed", code, error: safeError },
+    });
+  }
+
+
+  private buildLlmPlan(
+    stored: StoredPlan,
+    ctx: PlannerWorldContext,
+    reply: LlmPlanFields,
+  ): { ok: true; plan: HubPlan } | { ok: false; code: string; error: string } {
+    if (typeof reply.summary !== "string") {
+      return { ok: false, code: "planner_invalid_output", error: "The planner summary must be text." };
+    }
+    if (!Array.isArray(reply.notes) || reply.notes.some((note) => typeof note !== "string")) {
+      return { ok: false, code: "planner_invalid_output", error: "The planner notes must be a list of text." };
+    }
+    if (
+      typeof reply.confidence !== "number" ||
+      !Number.isFinite(reply.confidence) ||
+      reply.confidence < 0 ||
+      reply.confidence > 1
+    ) {
+      return { ok: false, code: "planner_invalid_output", error: "The planner confidence must be between 0 and 1." };
+    }
+    if (reply.clarify !== undefined && typeof reply.clarify !== "string") {
+      return { ok: false, code: "planner_invalid_output", error: "The planner clarify field must be text." };
+    }
+    const model = this.config.planner.llm?.model ?? "custom";
+    const stale =
+      stored.baseRevision !== this.state.revision ||
+      stored.baseStateHash !== hubStateHash(stored.baseRevision, this.state.props);
+    const base = {
+      planId: stored.planId,
+      baseRevision: stored.baseRevision,
+      baseStateHash: stored.baseStateHash,
+      prompt: stored.prompt,
+      summary: reply.summary,
+      notes: reply.notes,
+      provider: "llm" as const,
+      model,
+      confidence: reply.confidence,
+      nowSeconds: this.nowSeconds(),
+      ttlSeconds: this.config.planner.planTtlSeconds,
+      bounds: this.world.bounds,
+      currentProps: ctx.props,
+      maxOps: this.config.planner.maxOpsPerPlan,
+      maxRemoves: this.config.planner.maxRemovesPerPlan,
+      protectedIds: this.config.planner.protectedIds,
+      minConfidence: this.config.planner.minConfidence,
+      stale,
+    };
+    const clarify = typeof reply.clarify === "string" ? reply.clarify.trim() : "";
+    if (clarify.length > 0) {
+      return assemblePlan({
+        ...base,
+        status: "needs_clarification",
+        ops: [],
+        question: clarify,
+        suggestions: [...DEFAULT_PLAN_SUGGESTIONS],
+      });
+    }
+    if (!Array.isArray(reply.ops) || reply.ops.length === 0) {
+      return assemblePlan({
+        ...base,
+        status: "needs_clarification",
+        ops: [],
+        question: reply.summary || "Can you describe the change more specifically?",
+        suggestions: [...DEFAULT_PLAN_SUGGESTIONS],
+      });
+    }
+    const validated = validatePlanOps(reply.ops, { maxOps: this.config.planner.maxOpsPerPlan });
+    if (!validated.ok) return validated;
+    return assemblePlan({
+      ...base,
+      status: "ready",
+      ops: validated.ops,
+    });
+  }
+
+  private handlePlanPrompt(context: CommandContext<HubSave>): CommandResult {
+    if (this.plannerMode === "off" || !this.planner) {
+      return { ok: false, error: "The prompt planner is disabled on this host.", code: "planner_disabled" };
+    }
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.text !== "string") {
+      return { ok: false, error: "A prompt needs text.", code: "invalid_payload" };
+    }
+    const pubkey = context.command.playerPubkey;
+    if (this.moderation?.isMuted(pubkey)) {
+      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
+    }
+    const text = payload.text.trim();
+    if (text.length === 0) {
+      return { ok: false, error: "Type a prompt first.", code: "prompt_empty" };
+    }
+    if ([...text].length > MAX_PROMPT_LENGTH) {
+      return { ok: false, error: `Prompts can be at most ${MAX_PROMPT_LENGTH} characters.`, code: "prompt_too_long" };
+    }
+    this.prunePlans(this.nowSeconds());
+    const ctx = this.buildPlannerContext(pubkey);
+    const heuristic = this.planner.deterministic(text, ctx);
+    if (heuristic.kind === "refuse") {
+      return { ok: false, error: heuristic.error, code: heuristic.code };
+    }
+
+    const parsed = parseHubPrompt(text);
+    if (parsed.ok && (parsed.action === "undo" || parsed.action === "rollback")) {
+      return {
+        ok: false,
+        error: "Use the undo or rollback command instead; plans cannot roll back the world.",
+        code: "use_rollback_command",
+      };
+    }
+    if (parsed.ok && parsed.action === "edit") {
+      return this.finishDeterministicPlan(pubkey, text, ctx, {
+        ops: parsed.ops,
+        confidence: 1,
+        summary: summarizePlanOps(parsed.ops),
+        notes: [],
+      });
+    }
+
+    if (heuristic.kind === "ops") {
+      return this.finishDeterministicPlan(pubkey, text, ctx, heuristic);
+    }
+    if (this.plannerMode === "llm" && this.planner.llm) {
+      return this.startLlmPlan(pubkey, text, ctx);
+    }
+    if (heuristic.kind === "clarify") {
+      return this.finishDeterministicClarify(
+        pubkey,
+        text,
+        ctx,
+        heuristic.question,
+        heuristic.suggestions,
+        heuristic.summary,
+      );
+    }
+    if (this.looksLikeMalformedV0(text)) {
+      return {
+        ok: false,
+        error: `Unrecognized prompt. ${PROMPT_HELP} ${PROMPT_PLAN_HELP}`,
+        code: "unrecognized_prompt",
+      };
+    }
+    return this.finishDeterministicClarify(pubkey, text, ctx, "What would you like to change?", [
+      ...DEFAULT_PLAN_SUGGESTIONS,
+    ]);
+  }
+
+  private async handleApplyPlan(context: CommandContext<HubSave>): Promise<CommandResult> {
+    if (this.plannerMode === "off") {
+      return { ok: false, error: "The prompt planner is disabled on this host.", code: "planner_disabled" };
+    }
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.planId !== "string" || payload.planId.trim().length === 0) {
+      return { ok: false, error: "applyPlan needs a planId.", code: "invalid_payload" };
+    }
+    const planId = payload.planId.trim();
+    const pubkey = context.command.playerPubkey;
+    if (this.moderation?.isMuted(pubkey)) {
+      return { ok: false, error: "You are muted by a host moderator.", code: "muted" };
+    }
+    const stored = this.plans.get(planId);
+    if (!stored) {
+      return { ok: false, error: "That plan no longer exists. Ask for it again.", code: "plan_not_found" };
+    }
+    if (stored.authorPubkey !== pubkey) {
+      return { ok: false, error: "That plan belongs to another player.", code: "plan_not_owner" };
+    }
+    if (stored.status === "applied") {
+      return { ok: false, error: "That plan was already applied.", code: "plan_consumed" };
+    }
+    if (stored.status === "cancelled") {
+      return { ok: false, error: "That plan was cancelled.", code: "plan_cancelled" };
+    }
+    if (stored.status === "failed" || stored.status === "pending") {
+      return { ok: false, error: "That plan is not ready to apply.", code: "plan_not_ready" };
+    }
+    const plan = stored.plan;
+    if (!plan) {
+      return { ok: false, error: "That plan is not ready to apply.", code: "plan_not_ready" };
+    }
+    if (Math.floor(this.nowSeconds()) >= stored.expiresAt) {
+      return { ok: false, error: "That plan expired. Ask again.", code: "plan_expired" };
+    }
+    if (stored.baseRevision !== this.state.revision) {
+      return {
+        ok: false,
+        error: `The world changed since this plan was made (now revision ${this.state.revision}). Ask again.`,
+        code: "plan_stale",
+      };
+    }
+    if (stored.baseStateHash !== hubStateHash(stored.baseRevision, this.state.props)) {
+      return {
+        ok: false,
+        error: `The world changed since this plan was made (now revision ${this.state.revision}). Ask again.`,
+        code: "plan_stale",
+      };
+    }
+    const validated = validatePlanOps(plan.ops, { maxOps: this.config.planner.maxOpsPerPlan });
+    if (!validated.ok) return { ok: false, error: validated.error, code: validated.code };
+    const reserved = new Set<string>();
+    const applied = applyEditOps(this.state.props, validated.ops, {
+      bounds: this.world.bounds,
+      newPropId: () => {
+        const id = this.nextPropId(reserved);
+        reserved.add(id);
+        return id;
+      },
+      maxOps: this.config.planner.maxOpsPerPlan,
+    });
+    if (!applied.ok) return { ok: false, error: applied.error, code: applied.code };
+    const afterIds = new Set(applied.props.map((prop) => prop.id));
+    const removedIds = this.state.props.filter((prop) => !afterIds.has(prop.id)).map((prop) => prop.id);
+    if (
+      removedIds.length > this.config.planner.maxRemovesPerPlan ||
+      removedIds.length > this.state.props.length / 2
+    ) {
+      return {
+        ok: false,
+        error: "That plan would remove too many props. Use Restore in World history instead.",
+        code: "plan_too_destructive",
+      };
+    }
+    const protectedHit = removedIds.find((id) => this.config.planner.protectedIds.includes(id));
+    if (protectedHit !== undefined) {
+      return {
+        ok: false,
+        error: `Prop "${protectedHit}" is protected and cannot be removed by a plan.`,
+        code: "plan_protected_prop",
+      };
+    }
+    const revision = this.state.revision + 1;
+    const revisionPlan: HubRevisionPlan = {
+      planId: plan.planId,
+      provider: plan.provider,
+      ...(plan.model === undefined ? {} : { model: plan.model }),
+      confidence: plan.confidence,
+    };
+    const entry: HubRevision = {
+      revision,
+      at: context.now,
+      authorPubkey: pubkey,
+      prompt: plan.prompt,
+      ops: applied.ops as EditOp[],
+      plan: revisionPlan,
+      stateHash: hubStateHash(revision, applied.props),
+      props: cloneProps(applied.props),
+    };
+    const committed = await this.commitRevisionDurable(entry);
+    if (!committed.ok) return committed.result;
+    stored.status = "applied";
+    stored.abort = undefined;
+    if (this.activePlanByPubkey.get(pubkey) === stored.planId) {
+      this.activePlanByPubkey.delete(pubkey);
+    }
+    this.recordPlanAudit(stored.planId, pubkey, stored.prompt, plan.provider, "applied");
+    this.refreshInterest(context.now);
+    this.broadcastRevision(entry);
+    return {
+      ok: true,
+      result: {
+        ok: true,
+        revision,
+        ops: applied.ops,
+        planId: plan.planId,
+        summary: plan.summary,
+        plan: revisionPlan,
+      } as unknown as JsonValue,
+    };
+  }
+
+  private handleCancelPlan(context: CommandContext<HubSave>): CommandResult {
+    if (this.plannerMode === "off") {
+      return { ok: false, error: "The prompt planner is disabled on this host.", code: "planner_disabled" };
+    }
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.planId !== "string" || payload.planId.trim().length === 0) {
+      return { ok: false, error: "cancelPlan needs a planId.", code: "invalid_payload" };
+    }
+    const planId = payload.planId.trim();
+    const pubkey = context.command.playerPubkey;
+    const stored = this.plans.get(planId);
+    if (!stored) {
+      return { ok: false, error: "That plan no longer exists.", code: "plan_not_found" };
+    }
+    if (stored.authorPubkey !== pubkey) {
+      return { ok: false, error: "That plan belongs to another player.", code: "plan_not_owner" };
+    }
+    if (stored.status === "applied") {
+      return {
+        ok: true,
+        result: { ok: true, planId: stored.planId, cancelled: false, alreadyApplied: true },
+      };
+    }
+    if (stored.status === "cancelled") {
+      return { ok: true, result: { ok: true, planId: stored.planId, cancelled: true } };
+    }
+    if (stored.status === "pending") stored.abort?.abort();
+    stored.abort = undefined;
+    stored.status = "cancelled";
+    if (this.activePlanByPubkey.get(pubkey) === stored.planId) {
+      this.activePlanByPubkey.delete(pubkey);
+    }
+    this.recordPlanAudit(stored.planId, pubkey, stored.prompt, stored.plan?.provider ?? "llm", "cancelled");
+    return { ok: true, result: { ok: true, planId: stored.planId, cancelled: true } };
+  }
+
+  private handleGetPlan(context: CommandContext<HubSave>): CommandResult {
+    if (this.plannerMode === "off") {
+      return { ok: false, error: "The prompt planner is disabled on this host.", code: "planner_disabled" };
+    }
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.planId !== "string" || payload.planId.trim().length === 0) {
+      return { ok: false, error: "getPlan needs a planId.", code: "invalid_payload" };
+    }
+    const planId = payload.planId.trim();
+    const pubkey = context.command.playerPubkey;
+    const stored = this.plans.get(planId);
+    if (!stored) {
+      return { ok: false, error: "That plan no longer exists.", code: "plan_not_found" };
+    }
+    if (stored.authorPubkey !== pubkey) {
+      return { ok: false, error: "That plan belongs to another player.", code: "plan_not_owner" };
+    }
+    const expired = Math.floor(this.nowSeconds()) >= stored.expiresAt;
+    return {
+      ok: true,
+      result: {
+        ok: true,
+        planId: stored.planId,
+        status: stored.status,
+        ...(stored.plan === undefined ? {} : { plan: stored.plan }),
+        ...(stored.failure === undefined ? {} : { code: stored.failure.code, error: stored.failure.error }),
+        ...(expired ? { expired: true } : {}),
+      } as unknown as JsonValue,
+    };
+  }
+
   /** Append a revision and trim the history cap. The caller makes it durable. */
   private commitRevision(entry: HubRevision): void {
     this.state.revision = entry.revision;
@@ -987,6 +1756,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     if (!Number.isFinite(dtMs) || dtMs <= 0) return;
     const dt = Math.min(dtMs / 1000, 1);
     const now = this.nowSeconds();
+    this.prunePlans(now);
     this.clock.advance(dt);
     this.state.clock = this.clock.snapshot();
     for (const session of this.sessions.values()) this.sendInterest(session, now);
@@ -1130,6 +1900,11 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    for (const stored of this.plans.values()) {
+      if (stored.status === "pending") stored.abort?.abort();
+    }
+    this.plans.clear();
+    this.activePlanByPubkey.clear();
     try {
       await this.flush();
     } catch {

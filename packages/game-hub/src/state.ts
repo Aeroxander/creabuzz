@@ -12,6 +12,8 @@ export const MAX_PROPS = 64;
 export const MAX_PORTALS = 8;
 export const MIN_PORTALS = 2;
 export const MAX_OPS_PER_EDIT = 8;
+export const MAX_OPS_PER_PLAN = 12;
+export const MAX_OPS_PER_PLAN_HARD = 24;
 export const MAX_PROMPT_LENGTH = 280;
 export const MAX_PROP_ID_LENGTH = 128;
 export const MAX_PORTAL_LABEL_LENGTH = 80;
@@ -109,6 +111,14 @@ export type EditOp =
   | { op: "removeProp"; id: string }
   | { op: "setProp"; id: string; x?: number; z?: number; yaw?: number; scale?: number; color?: string };
 
+/** Provenance attached to a revision committed from a validated prompt plan. */
+export interface HubRevisionPlan {
+  planId: string;
+  provider: "deterministic" | "llm";
+  model?: string;
+  confidence: number;
+}
+
 /**
  * One applied revision. `props` is the complete prop list after the revision;
  * it is persisted (not sent to clients) so rollback stays possible after the
@@ -121,6 +131,7 @@ export interface HubRevision {
   prompt?: string;
   ops: EditOp[];
   rollbackOf?: number;
+  plan?: HubRevisionPlan;
   stateHash: string;
   props: HubProp[];
 }
@@ -406,6 +417,8 @@ export interface ApplyOpsOptions {
   bounds: HubBounds;
   /** Mint a unique prop id; called once per accepted placeProp. */
   newPropId: () => string;
+  /** Maximum ops accepted in one batch. Defaults to MAX_OPS_PER_EDIT; hard cap MAX_OPS_PER_PLAN_HARD. */
+  maxOps?: number;
 }
 
 function fail(code: string, error: string): Rejected {
@@ -413,17 +426,22 @@ function fail(code: string, error: string): Rejected {
 }
 
 /**
- * Validate a batch of 1..8 edit ops and apply them to a copy of the current
- * props. The whole batch is atomic: any invalid op returns an error and leaves
- * the caller's prop list untouched. Ops are applied in order on the working copy.
+ * Validate a batch of 1..maxOps (default 8) edit ops and apply them to a copy
+ * of the current props. The whole batch is atomic: any invalid op returns an
+ * error and leaves the caller's prop list untouched. Ops are applied in order
+ * on the working copy.
  */
 export function applyEditOps(
   current: readonly HubProp[],
   rawOps: unknown,
   options: ApplyOpsOptions,
 ): ApplyOpsResult {
-  if (!Array.isArray(rawOps) || rawOps.length < 1 || rawOps.length > MAX_OPS_PER_EDIT) {
-    return fail("invalid_ops", `An edit needs between 1 and ${MAX_OPS_PER_EDIT} ops.`);
+  const maxOps =
+    options.maxOps === undefined
+      ? MAX_OPS_PER_EDIT
+      : Math.max(1, Math.min(MAX_OPS_PER_PLAN_HARD, Math.floor(options.maxOps)));
+  if (!Array.isArray(rawOps) || rawOps.length < 1 || rawOps.length > maxOps) {
+    return fail("invalid_ops", `An edit needs between 1 and ${maxOps} ops.`);
   }
   const working = cloneProps(current);
   const normalized: EditOp[] = [];
@@ -690,10 +708,25 @@ function isValidPropList(value: unknown): value is HubProp[] {
 }
 
 function isValidOps(value: unknown): value is EditOp[] {
-  if (!Array.isArray(value) || value.length > MAX_OPS_PER_EDIT) return false;
+  if (!Array.isArray(value) || value.length > MAX_OPS_PER_PLAN_HARD) return false;
   for (const op of value) {
     if (!isPlainObject(op) || typeof op.op !== "string" || !OP_NAMES.has(op.op)) return false;
   }
+  return true;
+}
+
+const PLAN_ID_RE = /^plan-[0-9a-f]{16}$/;
+
+function isValidRevisionPlan(value: unknown): value is HubRevisionPlan {
+  if (!isPlainObject(value)) return false;
+  if (typeof value.planId !== "string" || !PLAN_ID_RE.test(value.planId)) return false;
+  if (value.provider !== "deterministic" && value.provider !== "llm") return false;
+  if (value.model !== undefined) {
+    if (typeof value.model !== "string" || value.model.trim().length === 0 || value.model.length > 128) return false;
+    if (value.provider !== "llm") return false;
+  }
+  if (typeof value.confidence !== "number" || !Number.isFinite(value.confidence)) return false;
+  if (value.confidence < 0 || value.confidence > 1) return false;
   return true;
 }
 
@@ -709,15 +742,19 @@ function isValidRevisionEntry(value: unknown, previousRevision: number | null): 
     }
   }
   if (!isValidOps(value.ops)) return false;
+  if (value.plan !== undefined && !isValidRevisionPlan(value.plan)) return false;
   const isRollback = value.rollbackOf !== undefined;
   if (isRollback) {
     if (typeof value.rollbackOf !== "number" || !Number.isInteger(value.rollbackOf) || value.rollbackOf < 0) return false;
     if (value.rollbackOf >= value.revision) return false;
     if (value.ops.length !== 0) return false;
+    if (value.plan !== undefined) return false;
   } else if (value.revision === 0) {
     if (value.ops.length !== 0) return false;
-  } else if (value.ops.length < 1 || value.ops.length > MAX_OPS_PER_EDIT) {
-    return false;
+    if (value.plan !== undefined) return false;
+  } else {
+    const maxOps = value.plan === undefined ? MAX_OPS_PER_EDIT : MAX_OPS_PER_PLAN_HARD;
+    if (value.ops.length < 1 || value.ops.length > maxOps) return false;
   }
   if (!isValidPropList(value.props)) return false;
   if (typeof value.stateHash !== "string" || !RULESET_HASH_RE.test(value.stateHash)) return false;
@@ -788,6 +825,7 @@ export interface HubHistoryView {
   authorName: string;
   prompt?: string;
   rollbackOf?: number;
+  plan?: HubRevisionPlan;
   opCount: number;
 }
 
