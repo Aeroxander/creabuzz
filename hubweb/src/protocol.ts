@@ -81,6 +81,83 @@ interface HubSelfView {
   yaw: number;
 }
 
+type HubPlanProvider = "deterministic" | "llm";
+type HubPlanStatus = "ready" | "needs_clarification";
+type HubPlanField = "x" | "z" | "yaw" | "scale" | "color";
+
+/** Provenance stamped on a revision committed from a prompt plan. */
+export interface HubPlanProvenance {
+  planId: string;
+  provider: HubPlanProvider;
+  model?: string;
+  confidence: number;
+}
+
+interface HubPlanTransform {
+  x: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  color: string;
+}
+
+interface HubPlanAdded {
+  tempId: string;
+  kind: PropKind;
+  x: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  color: string;
+}
+
+interface HubPlanRemoved {
+  id: string;
+  kind: PropKind;
+  x: number;
+  z: number;
+}
+
+interface HubPlanChanged {
+  id: string;
+  kind: PropKind;
+  before: HubPlanTransform;
+  after: HubPlanTransform;
+  fields: HubPlanField[];
+}
+
+export interface HubPlanDiff {
+  added: HubPlanAdded[];
+  removed: HubPlanRemoved[];
+  changed: HubPlanChanged[];
+  propCountBefore: number;
+  propCountAfter: number;
+}
+
+/** Host-owned plan preview (see packages/game-hub README, "Prompt planner"). */
+export interface HubPlan {
+  planId: string;
+  baseRevision: number;
+  baseStateHash: string;
+  prompt: string;
+  status: HubPlanStatus;
+  ops: Record<string, unknown>[];
+  summary: string;
+  notes: string[];
+  question?: string;
+  suggestions?: string[];
+  provider: HubPlanProvider;
+  model?: string;
+  confidence: number;
+  createdAt: number;
+  expiresAt: number;
+  requiresConfirm: boolean;
+  diff: HubPlanDiff;
+  previewProps: HubProp[];
+  warnings: string[];
+  stale?: boolean;
+}
+
 export interface HubHistoryEntry {
   revision: number;
   at: number;
@@ -88,6 +165,7 @@ export interface HubHistoryEntry {
   authorName: string;
   prompt?: string;
   rollbackOf?: number;
+  plan?: HubPlanProvenance;
   opCount: number;
 }
 
@@ -118,12 +196,25 @@ interface HubRevisionEvent {
   authorName: string;
   prompt?: string;
   rollbackOf?: number;
+  plan?: HubPlanProvenance;
   opCount: number;
 }
+
+/** Private `hub:plan` event, sent only to the player who asked for the plan. */
+type HubPlanEvent =
+  | { type: "hub:plan"; planId: string; status: "ready"; plan: HubPlan }
+  | {
+      type: "hub:plan";
+      planId: string;
+      status: "failed";
+      code: string;
+      error: string;
+    };
 
 export type HubEvent =
   | { type: "hub:chat"; chat: HubChatMessage }
   | { type: "hub:revision"; revision: HubRevisionEvent }
+  | HubPlanEvent
   | { type: "unknown"; typeName: string };
 
 export interface HubWorldEntry {
@@ -279,6 +370,8 @@ function parseHistoryEntry(raw: unknown): HubHistoryEntry | null {
   if (prompt !== null) entry.prompt = prompt;
   const rollbackOf = finiteNumber(raw.rollbackOf);
   if (rollbackOf !== null) entry.rollbackOf = rollbackOf;
+  const plan = parsePlanProvenance(raw.plan);
+  if (plan !== null) entry.plan = plan;
   return entry;
 }
 
@@ -380,9 +473,293 @@ export function parseWorldEvent(raw: unknown): HubEvent | null {
     if (prompt !== null) event.prompt = prompt;
     const rollbackOf = finiteNumber(fields.rollbackOf);
     if (rollbackOf !== null) event.rollbackOf = rollbackOf;
+    const plan = parsePlanProvenance(fields.plan);
+    if (plan !== null) event.plan = plan;
     return { type: "hub:revision", revision: event };
   }
+  if (typeName === "hub:plan") {
+    const planId = nonEmptyString(fields.planId);
+    if (planId === null) return null;
+    if (fields.status === "ready") {
+      const plan = parsePlan(fields.plan);
+      if (plan === null || plan.planId !== planId) return null;
+      return { type: "hub:plan", planId, status: "ready", plan };
+    }
+    if (fields.status === "failed") {
+      return {
+        type: "hub:plan",
+        planId,
+        status: "failed",
+        code: nonEmptyString(fields.code) ?? "planner_failed",
+        error:
+          boundedPlanText(fields.error, 200) ??
+          "The planner failed. Try again.",
+      };
+    }
+    return null;
+  }
   return { type: "unknown", typeName };
+}
+
+const PLAN_FIELDS: readonly HubPlanField[] = [
+  "x",
+  "z",
+  "yaw",
+  "scale",
+  "color",
+];
+const PLAN_FIELD_SET: ReadonlySet<string> = new Set(PLAN_FIELDS);
+const MAX_PLAN_NOTES = 6;
+const MAX_PLAN_WARNINGS = 6;
+const MAX_PLAN_SUGGESTIONS = 4;
+const MAX_PLAN_OPS = 24;
+const MAX_PLAN_SUMMARY = 200;
+const MAX_PLAN_NOTE = 160;
+const MAX_PLAN_SUGGESTION = 80;
+const MAX_PLAN_WARNING = 200;
+const MAX_PLAN_MODEL = 128;
+
+function boundedPlanText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.length > maxLength ? trimmed.slice(0, maxLength) : trimmed;
+}
+
+function parsePlanProvider(value: unknown): HubPlanProvider | null {
+  return value === "deterministic" || value === "llm" ? value : null;
+}
+
+function parsePlanKind(value: unknown): PropKind | null {
+  return typeof value === "string" && PROP_KIND_SET.has(value)
+    ? (value as PropKind)
+    : null;
+}
+
+function parsePlanColor(value: unknown): string {
+  return typeof value === "string" && COLOR_RE.test(value)
+    ? value.toLowerCase()
+    : DEFAULT_PROP_COLOR;
+}
+
+function parsePlanScale(value: unknown): number {
+  return Math.min(3, Math.max(0.5, finiteNumber(value) ?? 1));
+}
+
+function parsePlanTransform(raw: unknown): HubPlanTransform | null {
+  if (!isRecord(raw)) return null;
+  const x = finiteNumber(raw.x);
+  const z = finiteNumber(raw.z);
+  if (x === null || z === null) return null;
+  return {
+    x,
+    z,
+    yaw: normalizeYaw(finiteNumber(raw.yaw) ?? 0),
+    scale: parsePlanScale(raw.scale),
+    color: parsePlanColor(raw.color),
+  };
+}
+
+/** Defensive parse of a `HubPlanDiff`; malformed rows are dropped, never thrown. */
+export function parsePlanDiff(raw: unknown): HubPlanDiff | null {
+  if (!isRecord(raw)) return null;
+  const added: HubPlanAdded[] = [];
+  if (Array.isArray(raw.added)) {
+    for (const item of raw.added) {
+      if (!isRecord(item)) continue;
+      const tempId = nonEmptyString(item.tempId);
+      const kind = parsePlanKind(item.kind);
+      const x = finiteNumber(item.x);
+      const z = finiteNumber(item.z);
+      if (tempId === null || kind === null || x === null || z === null)
+        continue;
+      added.push({
+        tempId,
+        kind,
+        x,
+        z,
+        yaw: normalizeYaw(finiteNumber(item.yaw) ?? 0),
+        scale: parsePlanScale(item.scale),
+        color: parsePlanColor(item.color),
+      });
+    }
+  }
+  const removed: HubPlanRemoved[] = [];
+  if (Array.isArray(raw.removed)) {
+    for (const item of raw.removed) {
+      if (!isRecord(item)) continue;
+      const id = nonEmptyString(item.id);
+      const kind = parsePlanKind(item.kind);
+      const x = finiteNumber(item.x);
+      const z = finiteNumber(item.z);
+      if (id === null || kind === null || x === null || z === null) continue;
+      removed.push({ id, kind, x, z });
+    }
+  }
+  const changed: HubPlanChanged[] = [];
+  if (Array.isArray(raw.changed)) {
+    for (const item of raw.changed) {
+      if (!isRecord(item)) continue;
+      const id = nonEmptyString(item.id);
+      const kind = parsePlanKind(item.kind);
+      const before = parsePlanTransform(item.before);
+      const after = parsePlanTransform(item.after);
+      if (id === null || kind === null || before === null || after === null)
+        continue;
+      const fields: HubPlanField[] = [];
+      if (Array.isArray(item.fields)) {
+        for (const field of item.fields) {
+          if (
+            typeof field === "string" &&
+            PLAN_FIELD_SET.has(field) &&
+            !fields.includes(field as HubPlanField)
+          ) {
+            fields.push(field as HubPlanField);
+          }
+        }
+      }
+      if (fields.length === 0) {
+        for (const field of PLAN_FIELDS) {
+          const differs =
+            field === "x"
+              ? before.x !== after.x
+              : field === "z"
+                ? before.z !== after.z
+                : field === "yaw"
+                  ? before.yaw !== after.yaw
+                  : field === "scale"
+                    ? before.scale !== after.scale
+                    : before.color !== after.color;
+          if (differs) fields.push(field);
+        }
+      }
+      changed.push({ id, kind, before, after, fields });
+    }
+  }
+  const before = finiteNumber(raw.propCountBefore);
+  const after = finiteNumber(raw.propCountAfter);
+  const propCountBefore = before === null ? 0 : Math.max(0, Math.trunc(before));
+  const propCountAfter =
+    after === null ? propCountBefore : Math.max(0, Math.trunc(after));
+  return {
+    added,
+    removed,
+    changed,
+    propCountBefore,
+    propCountAfter,
+  };
+}
+
+/** Defensive parse of the revision provenance block (`plan` on a revision). */
+function parsePlanProvenance(raw: unknown): HubPlanProvenance | null {
+  if (!isRecord(raw)) return null;
+  const planId = nonEmptyString(raw.planId);
+  const provider = parsePlanProvider(raw.provider);
+  if (planId === null || provider === null) return null;
+  const confidenceRaw = finiteNumber(raw.confidence) ?? 0;
+  const confidence = Math.min(1, Math.max(0, confidenceRaw));
+  const model = boundedPlanText(raw.model, MAX_PLAN_MODEL);
+  return {
+    planId,
+    provider,
+    confidence,
+    ...(model !== null && provider === "llm" ? { model } : {}),
+  };
+}
+
+/** Defensive parse of a host plan; missing or malformed required fields return null. */
+export function parsePlan(raw: unknown): HubPlan | null {
+  if (!isRecord(raw)) return null;
+  const planId = nonEmptyString(raw.planId);
+  const baseRevision = finiteNumber(raw.baseRevision);
+  const status =
+    raw.status === "ready" || raw.status === "needs_clarification"
+      ? raw.status
+      : null;
+  const provider = parsePlanProvider(raw.provider);
+  if (
+    planId === null ||
+    baseRevision === null ||
+    status === null ||
+    provider === null
+  )
+    return null;
+  const diff = parsePlanDiff(raw.diff);
+  if (diff === null) return null;
+
+  const notes: string[] = [];
+  if (Array.isArray(raw.notes)) {
+    for (const note of raw.notes) {
+      if (notes.length >= MAX_PLAN_NOTES) break;
+      const text = boundedPlanText(note, MAX_PLAN_NOTE);
+      if (text !== null) notes.push(text);
+    }
+  }
+  const suggestions: string[] = [];
+  if (Array.isArray(raw.suggestions)) {
+    for (const suggestion of raw.suggestions) {
+      if (suggestions.length >= MAX_PLAN_SUGGESTIONS) break;
+      const text = boundedPlanText(suggestion, MAX_PLAN_SUGGESTION);
+      if (text !== null) suggestions.push(text);
+    }
+  }
+  const ops: Record<string, unknown>[] = [];
+  if (Array.isArray(raw.ops)) {
+    for (const op of raw.ops) {
+      if (ops.length >= MAX_PLAN_OPS) break;
+      if (isRecord(op)) ops.push(op);
+    }
+  }
+  const warnings: string[] = [];
+  if (Array.isArray(raw.warnings)) {
+    for (const warning of raw.warnings) {
+      if (warnings.length >= MAX_PLAN_WARNINGS) break;
+      const text = boundedPlanText(warning, MAX_PLAN_WARNING);
+      if (text !== null) warnings.push(text);
+    }
+  }
+  const previewProps = Array.isArray(raw.previewProps)
+    ? raw.previewProps
+        .map(parseProp)
+        .filter((prop): prop is HubProp => prop !== null)
+    : [];
+  const confidenceRaw = finiteNumber(raw.confidence) ?? 0;
+  const confidence = Math.min(1, Math.max(0, confidenceRaw));
+  const createdAt = finiteNumber(raw.createdAt) ?? 0;
+  const expiresAt = finiteNumber(raw.expiresAt) ?? createdAt;
+  const question = boundedPlanText(raw.question, MAX_PLAN_SUMMARY);
+  const model =
+    provider === "llm" ? boundedPlanText(raw.model, MAX_PLAN_MODEL) : null;
+  const requiresConfirm =
+    typeof raw.requiresConfirm === "boolean"
+      ? raw.requiresConfirm
+      : diff.removed.length >= 2 ||
+        diff.removed.some((prop) => prop.id.startsWith("seed-")) ||
+        confidence < 0.8;
+  const plan: HubPlan = {
+    planId,
+    baseRevision,
+    baseStateHash:
+      typeof raw.baseStateHash === "string" ? raw.baseStateHash : "",
+    prompt: typeof raw.prompt === "string" ? raw.prompt.trim() : "",
+    status,
+    ops,
+    summary: boundedPlanText(raw.summary, MAX_PLAN_SUMMARY) ?? "",
+    notes,
+    provider,
+    confidence,
+    createdAt,
+    expiresAt,
+    requiresConfirm,
+    diff,
+    previewProps,
+    warnings,
+  };
+  if (question !== null) plan.question = question;
+  if (suggestions.length > 0) plan.suggestions = suggestions;
+  if (model !== null) plan.model = model;
+  if (raw.stale === true) plan.stale = true;
+  return plan;
 }
 
 /** World info from a verified `/worlds` entry, falling back to the signed manifest gameplay block. */
@@ -558,6 +935,158 @@ export function portalOutcome(result: HubCommandResult): PortalOutcome {
     };
   }
   return { ok: true, portal };
+}
+
+export type PlanPromptOutcome =
+  | { ok: true; status: "ready"; plan: HubPlan }
+  | { ok: true; status: "pending"; planId: string }
+  | { ok: false; reason?: string; message?: string };
+
+function flatRecord(result: HubCommandResult): Record<string, unknown> | null {
+  return isRecord(result.raw) ? result.raw : null;
+}
+
+/** Read a `planPrompt` result: deterministic ready plan or LLM pending plan id. */
+export function parsePlanPromptOutcome(
+  result: HubCommandResult,
+): PlanPromptOutcome {
+  const nested = nestedPayload(result);
+  if (!result.ok || (nested && nested.ok === false)) {
+    return { ok: false, ...failureFromResult(result, "plan_failed") };
+  }
+  const flat = flatRecord(result);
+  const payload = nested ?? flat;
+  if (!payload) {
+    return {
+      ok: false,
+      reason: "invalid_plan_response",
+      message: "The host sent an unreadable plan reply.",
+    };
+  }
+  if (payload.status === "ready") {
+    const plan = parsePlan(payload.plan ?? flat?.plan);
+    if (plan === null) {
+      return {
+        ok: false,
+        reason: "invalid_plan_response",
+        message: "The host sent an unreadable plan.",
+      };
+    }
+    return { ok: true, status: "ready", plan };
+  }
+  if (payload.status === "pending") {
+    const planId =
+      nonEmptyString(payload.planId) ?? nonEmptyString(flat?.planId);
+    if (planId === null) {
+      return {
+        ok: false,
+        reason: "invalid_plan_response",
+        message: "The host did not send a plan id.",
+      };
+    }
+    return { ok: true, status: "pending", planId };
+  }
+  return {
+    ok: false,
+    reason: "invalid_plan_response",
+    message: "The host sent an unreadable plan reply.",
+  };
+}
+
+export type ApplyPlanOutcome =
+  | {
+      ok: true;
+      revision?: number;
+      ops: Record<string, unknown>[];
+      planId?: string;
+      summary?: string;
+      plan?: HubPlanProvenance;
+    }
+  | { ok: false; reason?: string; message?: string };
+
+/** Read an `applyPlan` result: the new revision, applied ops and plan provenance. */
+export function parseApplyPlanOutcome(
+  result: HubCommandResult,
+): ApplyPlanOutcome {
+  const nested = nestedPayload(result);
+  if (!result.ok) {
+    return { ok: false, ...failureFromResult(result, "plan_apply_failed") };
+  }
+  if (nested && nested.ok === false) {
+    return { ok: false, ...readFailure(nested, "plan_apply_failed") };
+  }
+  const flat = flatRecord(result);
+  const payload = nested ?? flat;
+  if (!payload) {
+    return {
+      ok: false,
+      reason: "invalid_plan_response",
+      message: "The host sent an unreadable reply.",
+    };
+  }
+  const revision =
+    finiteNumber(payload.revision) ?? finiteNumber(flat?.revision);
+  const opsRaw = Array.isArray(payload.ops)
+    ? payload.ops
+    : Array.isArray(flat?.ops)
+      ? flat.ops
+      : [];
+  const ops = opsRaw.filter((op): op is Record<string, unknown> =>
+    isRecord(op),
+  );
+  const planId =
+    nonEmptyString(payload.planId) ?? nonEmptyString(flat?.planId) ?? undefined;
+  const summary =
+    boundedPlanText(payload.summary, MAX_PLAN_SUMMARY) ??
+    boundedPlanText(flat?.summary, MAX_PLAN_SUMMARY) ??
+    undefined;
+  const plan = parsePlanProvenance(payload.plan ?? flat?.plan) ?? undefined;
+  const outcome: ApplyPlanOutcome = { ok: true, ops };
+  if (revision !== null) outcome.revision = revision;
+  if (planId !== undefined) outcome.planId = planId;
+  if (summary !== undefined) outcome.summary = summary;
+  if (plan !== undefined) outcome.plan = plan;
+  return outcome;
+}
+
+export type CancelPlanOutcome =
+  | {
+      ok: true;
+      planId?: string;
+      cancelled: boolean;
+      alreadyApplied: boolean;
+    }
+  | { ok: false; reason?: string; message?: string };
+
+/** Read a `cancelPlan` result (`cancelled: true` or `alreadyApplied: true`). */
+export function parseCancelPlanOutcome(
+  result: HubCommandResult,
+): CancelPlanOutcome {
+  const nested = nestedPayload(result);
+  if (!result.ok) {
+    return { ok: false, ...failureFromResult(result, "plan_cancel_failed") };
+  }
+  if (nested && nested.ok === false) {
+    return { ok: false, ...readFailure(nested, "plan_cancel_failed") };
+  }
+  const flat = flatRecord(result);
+  const payload = nested ?? flat;
+  if (!payload) {
+    return {
+      ok: false,
+      reason: "invalid_plan_response",
+      message: "The host sent an unreadable reply.",
+    };
+  }
+  const planId =
+    nonEmptyString(payload.planId) ?? nonEmptyString(flat?.planId) ?? undefined;
+  const outcome: CancelPlanOutcome = {
+    ok: true,
+    cancelled: payload.cancelled === true,
+    alreadyApplied: payload.alreadyApplied === true,
+  };
+  if (planId !== undefined) outcome.planId = planId;
+  return outcome;
 }
 
 /** Display text for a failed prompt/edit outcome. */

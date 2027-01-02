@@ -5,8 +5,13 @@ import {
   describePromptFailure,
   describeRevision,
   hubWorldInfoFromEntry,
+  parseApplyPlanOutcome,
+  parseCancelPlanOutcome,
   parseCommandResult,
   parseInterest,
+  parsePlan,
+  parsePlanDiff,
+  parsePlanPromptOutcome,
   parseProp,
   parseWorldEvent,
   portalOutcome,
@@ -331,4 +336,482 @@ test("describeRevision and clampToBounds", () => {
     clampToBounds(30, -30, { minX: -24, maxX: 24, minZ: -24, maxZ: 24 }),
     { x: 24, z: -24 },
   );
+});
+
+const PLAN_ID = "plan-0123456789abcdef";
+const PLAN_DIFF = {
+  added: [
+    {
+      tempId: "new-1",
+      kind: "cube",
+      x: 1.5,
+      z: -2,
+      yaw: 90,
+      scale: 1,
+      color: "#3b82f6",
+    },
+  ],
+  removed: [{ id: "seed-tree-sw", kind: "tree", x: -17, z: 12 }],
+  changed: [
+    {
+      id: "seed-bench-w",
+      kind: "bench",
+      before: { x: -5, z: 2, yaw: 90, scale: 1, color: "#8b5e3c" },
+      after: { x: -5, z: 2, yaw: 90, scale: 1, color: "#3b82f6" },
+      fields: ["color"],
+    },
+  ],
+  propCountBefore: 8,
+  propCountAfter: 8,
+};
+
+function readyPlanPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    planId: PLAN_ID,
+    baseRevision: 3,
+    baseStateHash: "a".repeat(64),
+    prompt: "make the benches blue",
+    status: "ready",
+    ops: [
+      { op: "setProp", id: "seed-bench-w", color: "#3b82f6" },
+      { op: "setProp", id: "seed-bench-e", color: "#3b82f6" },
+    ],
+    summary: "Makes the benches blue.",
+    notes: ["Matched the two benches."],
+    provider: "deterministic",
+    confidence: 0.9,
+    createdAt: 1767312000,
+    expiresAt: 1767312120,
+    requiresConfirm: false,
+    diff: PLAN_DIFF,
+    previewProps: [
+      { ...PROP, id: "seed-bench-w", color: "#3b82f6" },
+      { ...PROP, id: "new-1", kind: "cube", x: 1.5, z: -2, color: "#3b82f6" },
+    ],
+    warnings: [],
+    ...overrides,
+  };
+}
+
+test("parsePlanDiff parses rows, drops malformed ones and derives missing fields", () => {
+  const diff = parsePlanDiff(PLAN_DIFF);
+  assert.ok(diff);
+  assert.equal(diff.added.length, 1);
+  assert.equal(diff.added[0]?.tempId, "new-1");
+  assert.equal(diff.added[0]?.kind, "cube");
+  assert.equal(diff.removed[0]?.id, "seed-tree-sw");
+  assert.deepEqual(diff.changed[0]?.fields, ["color"]);
+  assert.equal(diff.changed[0]?.after.color, "#3b82f6");
+  assert.equal(diff.propCountBefore, 8);
+  assert.equal(diff.propCountAfter, 8);
+
+  assert.equal(parsePlanDiff(null), null);
+  assert.equal(parsePlanDiff([]), null);
+  assert.equal(parsePlanDiff("nope"), null);
+
+  const messy = parsePlanDiff({
+    added: [
+      null,
+      { tempId: "new-1", kind: "dragon", x: 0, z: 0 },
+      { tempId: "new-2", kind: "sphere", x: "NaN", z: 0 },
+      { tempId: "new-3", kind: "sphere", x: 2, z: 3, scale: 99, color: "red" },
+    ],
+    removed: [
+      { id: "seed-x", kind: "tree" },
+      { id: "ok", kind: "tree", x: 1, z: 2 },
+    ],
+    changed: [
+      { id: "x", kind: "bench", before: "bad", after: "bad" },
+      {
+        id: "seed-bench-w",
+        kind: "bench",
+        before: { x: -5, z: 2, yaw: 90, scale: 1, color: "#8b5e3c" },
+        after: { x: -3, z: 2, yaw: 90, scale: 2, color: "#8b5e3c" },
+        fields: ["bogus", "x", "x"],
+      },
+    ],
+    propCountBefore: 3,
+  });
+  assert.ok(messy);
+  assert.equal(messy.added.length, 1);
+  assert.equal(messy.added[0]?.scale, 3);
+  assert.equal(messy.added[0]?.color, "#a8b3c7");
+  assert.equal(messy.removed.length, 1);
+  assert.equal(messy.changed.length, 1);
+  assert.deepEqual(messy.changed[0]?.fields, ["x"]);
+  assert.equal(messy.propCountBefore, 3);
+  assert.equal(messy.propCountAfter, 3);
+
+  const derived = parsePlanDiff({
+    changed: [
+      {
+        id: "seed-bench-w",
+        kind: "bench",
+        before: { x: 1, z: 2, yaw: 0, scale: 1, color: "#111111" },
+        after: { x: 1, z: 2, yaw: 180, scale: 1.5, color: "#222222" },
+      },
+    ],
+  });
+  assert.ok(derived);
+  assert.deepEqual(derived.changed[0]?.fields, ["yaw", "scale", "color"]);
+});
+
+test("parsePlan accepts ready and clarification plans and rejects malformed ones", () => {
+  const ready = parsePlan(readyPlanPayload());
+  assert.ok(ready);
+  assert.equal(ready.planId, PLAN_ID);
+  assert.equal(ready.status, "ready");
+  assert.equal(ready.provider, "deterministic");
+  assert.equal(ready.confidence, 0.9);
+  assert.equal(ready.ops.length, 2);
+  assert.equal(ready.previewProps.length, 2);
+  assert.equal(ready.requiresConfirm, false);
+  assert.equal(ready.stale, undefined);
+
+  const clarify = parsePlan(
+    readyPlanPayload({
+      status: "needs_clarification",
+      ops: [],
+      question: "What would you like to change?",
+      suggestions: ["Make the benches blue", "", "Remove all the trees"],
+      diff: {
+        added: [],
+        removed: [],
+        changed: [],
+        propCountBefore: 8,
+        propCountAfter: 8,
+      },
+      previewProps: [],
+      confidence: 0.5,
+    }),
+  );
+  assert.ok(clarify);
+  assert.equal(clarify.status, "needs_clarification");
+  assert.equal(clarify.question, "What would you like to change?");
+  assert.deepEqual(clarify.suggestions, [
+    "Make the benches blue",
+    "Remove all the trees",
+  ]);
+
+  const llm = parsePlan(
+    readyPlanPayload({
+      provider: "llm",
+      model: "fake-model",
+      stale: true,
+      confidence: 1.5,
+    }),
+  );
+  assert.ok(llm);
+  assert.equal(llm.model, "fake-model");
+  assert.equal(llm.stale, true);
+  assert.equal(llm.confidence, 1);
+  assert.equal(
+    parsePlan(readyPlanPayload({ provider: "deterministic", model: "x" }))
+      ?.model,
+    undefined,
+  );
+
+  const derivedConfirm = parsePlan(
+    readyPlanPayload({
+      requiresConfirm: undefined,
+      confidence: 0.7,
+      diff: {
+        added: [],
+        removed: [
+          { id: "seed-tree-sw", kind: "tree", x: -17, z: 12 },
+          { id: "seed-tree-se", kind: "tree", x: 17, z: 12 },
+        ],
+        changed: [],
+        propCountBefore: 8,
+        propCountAfter: 6,
+      },
+    }),
+  );
+  assert.ok(derivedConfirm);
+  assert.equal(derivedConfirm.requiresConfirm, true);
+
+  for (const bad of [
+    null,
+    undefined,
+    "plan",
+    [],
+    {},
+    readyPlanPayload({ planId: "" }),
+    readyPlanPayload({ baseRevision: "3" }),
+    readyPlanPayload({ status: "pending" }),
+    readyPlanPayload({ provider: "magic" }),
+    readyPlanPayload({ diff: null }),
+  ]) {
+    assert.equal(parsePlan(bad), null);
+  }
+});
+
+test("parsePlanPromptOutcome reads ready, pending, flat and failure shapes", () => {
+  const ready = parsePlanPromptOutcome(
+    parseCommandResult({
+      ok: true,
+      commandId: "c1",
+      status: "ready",
+      plan: readyPlanPayload(),
+      result: { ok: true, status: "ready", plan: readyPlanPayload() },
+    }),
+  );
+  assert.equal(ready.ok, true);
+  assert.ok(ready.ok && ready.status === "ready");
+  if (ready.ok && ready.status === "ready") {
+    assert.equal(ready.plan.planId, PLAN_ID);
+  }
+
+  const pending = parsePlanPromptOutcome(
+    parseCommandResult({
+      ok: true,
+      commandId: "c2",
+      result: { ok: true, status: "pending", planId: PLAN_ID },
+    }),
+  );
+  assert.deepEqual(pending, { ok: true, status: "pending", planId: PLAN_ID });
+
+  const flatPending = parsePlanPromptOutcome(
+    parseCommandResult({ ok: true, status: "pending", planId: PLAN_ID }),
+  );
+  assert.deepEqual(flatPending, {
+    ok: true,
+    status: "pending",
+    planId: PLAN_ID,
+  });
+
+  const failed = parsePlanPromptOutcome(
+    parseCommandResult({
+      ok: false,
+      error: "Use the undo command instead.",
+      code: "use_rollback_command",
+      reason: "use_rollback_command",
+    }),
+  );
+  assert.equal(failed.ok, false);
+  assert.equal(failed.reason, "use_rollback_command");
+  assert.equal(failed.message, "Use the undo command instead.");
+
+  const unreadable = parsePlanPromptOutcome(
+    parseCommandResult({
+      ok: true,
+      result: { ok: true, status: "ready", plan: { planId: "x" } },
+    }),
+  );
+  assert.equal(unreadable.ok, false);
+  assert.equal(unreadable.reason, "invalid_plan_response");
+
+  const noStatus = parsePlanPromptOutcome(
+    parseCommandResult({ ok: true, result: { ok: true } }),
+  );
+  assert.equal(noStatus.ok, false);
+});
+
+test("parseApplyPlanOutcome and parseCancelPlanOutcome read host results", () => {
+  const applied = parseApplyPlanOutcome(
+    parseCommandResult({
+      ok: true,
+      commandId: "a1",
+      revision: 4,
+      ops: [{ op: "setProp", id: "seed-bench-w", color: "#3b82f6" }],
+      planId: PLAN_ID,
+      summary: "Makes the benches blue.",
+      plan: {
+        planId: PLAN_ID,
+        provider: "deterministic",
+        confidence: 1,
+      },
+      result: {
+        ok: true,
+        revision: 4,
+        ops: [{ op: "setProp", id: "seed-bench-w", color: "#3b82f6" }],
+        planId: PLAN_ID,
+        summary: "Makes the benches blue.",
+        plan: { planId: PLAN_ID, provider: "deterministic", confidence: 1 },
+      },
+    }),
+  );
+  assert.equal(applied.ok, true);
+  if (applied.ok) {
+    assert.equal(applied.revision, 4);
+    assert.equal(applied.ops.length, 1);
+    assert.equal(applied.planId, PLAN_ID);
+    assert.equal(applied.summary, "Makes the benches blue.");
+    assert.equal(applied.plan?.provider, "deterministic");
+  }
+
+  const flat = parseApplyPlanOutcome(
+    parseCommandResult({ ok: true, revision: 5, ops: [], planId: PLAN_ID }),
+  );
+  assert.equal(flat.ok, true);
+  if (flat.ok) {
+    assert.equal(flat.revision, 5);
+    assert.deepEqual(flat.ops, []);
+  }
+
+  const stale = parseApplyPlanOutcome(
+    parseCommandResult({
+      ok: false,
+      error:
+        "The world changed since this plan was made (now revision 4). Ask again.",
+      code: "plan_stale",
+      reason: "plan_stale",
+    }),
+  );
+  assert.equal(stale.ok, false);
+  assert.equal(stale.reason, "plan_stale");
+  assert.match(stale.message ?? "", /world changed/);
+
+  const cancelled = parseCancelPlanOutcome(
+    parseCommandResult({
+      ok: true,
+      result: { ok: true, planId: PLAN_ID, cancelled: true },
+    }),
+  );
+  assert.deepEqual(cancelled, {
+    ok: true,
+    planId: PLAN_ID,
+    cancelled: true,
+    alreadyApplied: false,
+  });
+
+  const already = parseCancelPlanOutcome(
+    parseCommandResult({
+      ok: true,
+      planId: PLAN_ID,
+      cancelled: false,
+      alreadyApplied: true,
+    }),
+  );
+  assert.equal(already.ok, true);
+  if (already.ok) {
+    assert.equal(already.cancelled, false);
+    assert.equal(already.alreadyApplied, true);
+  }
+
+  const cancelFailed = parseCancelPlanOutcome(
+    parseCommandResult({
+      ok: false,
+      error: "That plan belongs to another player.",
+      code: "plan_not_owner",
+    }),
+  );
+  assert.equal(cancelFailed.ok, false);
+  assert.equal(cancelFailed.reason, "plan_not_owner");
+});
+
+test("parseWorldEvent accepts hub:plan and revision plan provenance, ignoring malformed events", () => {
+  const ready = parseWorldEvent({
+    type: "hub:plan",
+    data: { planId: PLAN_ID, status: "ready", plan: readyPlanPayload() },
+  });
+  assert.ok(ready && ready.type === "hub:plan");
+  if (ready && ready.type === "hub:plan") {
+    assert.equal(ready.planId, PLAN_ID);
+    assert.equal(ready.status, "ready");
+    if (ready.status === "ready")
+      assert.equal(ready.plan.summary, "Makes the benches blue.");
+  }
+
+  const failed = parseWorldEvent({
+    type: "hub:plan",
+    data: {
+      planId: PLAN_ID,
+      status: "failed",
+      code: "planner_timeout",
+      error: "The planner took too long. Try again or rephrase.",
+    },
+  });
+  assert.ok(failed && failed.type === "hub:plan");
+  if (failed && failed.type === "hub:plan" && failed.status === "failed") {
+    assert.equal(failed.code, "planner_timeout");
+    assert.equal(
+      failed.error,
+      "The planner took too long. Try again or rephrase.",
+    );
+  }
+
+  const flat = parseWorldEvent({
+    type: "hub:plan",
+    planId: PLAN_ID,
+    status: "failed",
+    code: "planner_http_500",
+    error: "boom",
+  });
+  assert.ok(flat && flat.type === "hub:plan" && flat.status === "failed");
+
+  assert.equal(
+    parseWorldEvent({
+      type: "hub:plan",
+      data: { planId: PLAN_ID, status: "ready", plan: { planId: "other" } },
+    }),
+    null,
+  );
+  assert.equal(
+    parseWorldEvent({
+      type: "hub:plan",
+      data: { planId: "", status: "failed", code: "x" },
+    }),
+    null,
+  );
+  assert.equal(
+    parseWorldEvent({
+      type: "hub:plan",
+      data: { planId: PLAN_ID, status: "weird" },
+    }),
+    null,
+  );
+  assert.equal(parseWorldEvent(null), null);
+
+  const revisionEvent = parseWorldEvent({
+    type: "hub:revision",
+    data: {
+      revision: 4,
+      authorPubkey: PUBKEY_A,
+      authorName: "Alice",
+      prompt: "make the benches blue",
+      opCount: 2,
+      plan: {
+        planId: PLAN_ID,
+        provider: "llm",
+        model: "fake-model",
+        confidence: 0.86,
+      },
+    },
+  });
+  assert.ok(revisionEvent && revisionEvent.type === "hub:revision");
+  if (revisionEvent && revisionEvent.type === "hub:revision") {
+    assert.equal(revisionEvent.revision.plan?.provider, "llm");
+    assert.equal(revisionEvent.revision.plan?.model, "fake-model");
+    assert.equal(revisionEvent.revision.plan?.confidence, 0.86);
+  }
+
+  const parsedInterest = parseInterest(
+    interestPayload({
+      history: [
+        ...HISTORY,
+        {
+          revision: 2,
+          at: 1767312100,
+          authorPubkey: PUBKEY_A,
+          authorName: "Alice",
+          prompt: "make the benches blue",
+          opCount: 2,
+          plan: { planId: PLAN_ID, provider: "deterministic", confidence: 1 },
+        },
+        {
+          revision: 3,
+          at: 1767312110,
+          authorPubkey: PUBKEY_A,
+          authorName: "Alice",
+          opCount: 1,
+          plan: { planId: PLAN_ID, provider: "magic", confidence: 1 },
+        },
+      ],
+    }),
+  );
+  assert.ok(parsedInterest);
+  assert.equal(parsedInterest.history.length, 4);
+  assert.equal(parsedInterest.history[2]?.plan?.provider, "deterministic");
+  assert.equal(parsedInterest.history[3]?.plan, undefined);
 });
