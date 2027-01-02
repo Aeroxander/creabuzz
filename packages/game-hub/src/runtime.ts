@@ -783,7 +783,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     return { ok: true, result: data };
   }
 
-  private handleSubmitPrompt(context: CommandContext<HubSave>): CommandResult {
+  private async handleSubmitPrompt(context: CommandContext<HubSave>): Promise<CommandResult> {
     const payload = context.command.payload;
     if (!isRecord(payload) || typeof payload.text !== "string") {
       return { ok: false, error: "A prompt needs text.", code: "invalid_payload" };
@@ -815,7 +815,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     return this.rollbackTo(pubkey, this.state.revision - 1, context.now, { prompt: text });
   }
 
-  private handleEdit(context: CommandContext<HubSave>): CommandResult {
+  private async handleEdit(context: CommandContext<HubSave>): Promise<CommandResult> {
     const payload = context.command.payload;
     if (!isRecord(payload) || !Array.isArray(payload.ops)) {
       return { ok: false, error: "An edit needs an ops array.", code: "invalid_payload" };
@@ -827,7 +827,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     return this.applyEdits(pubkey, payload.ops, context.now);
   }
 
-  private handleRollback(context: CommandContext<HubSave>): CommandResult {
+  private async handleRollback(context: CommandContext<HubSave>): Promise<CommandResult> {
     const payload = context.command.payload;
     if (!isRecord(payload) || typeof payload.toRevision !== "number" || !Number.isInteger(payload.toRevision)) {
       return { ok: false, error: "rollback needs an integer toRevision.", code: "invalid_payload" };
@@ -866,7 +866,7 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     };
   }
 
-  /** Append a revision, trim the history cap and make it durable on the next flush. */
+  /** Append a revision and trim the history cap. The caller makes it durable. */
   private commitRevision(entry: HubRevision): void {
     this.state.revision = entry.revision;
     this.state.props = cloneProps(entry.props);
@@ -877,7 +877,40 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
     this.markDirty();
   }
 
-  private applyEdits(pubkey: string, rawOps: unknown, now: number, prompt?: string): CommandResult {
+  /**
+   * Apply a revision in memory and persist it before returning. An acknowledged
+   * edit, prompt or rollback is on disk, so an abrupt kill cannot lose it. If
+   * the durable write fails, the in-memory state is rolled back to the previous
+   * revision and the command fails with `storage_unavailable` (failed commands
+   * are not cached, so a retry applies once when storage recovers).
+   */
+  private async commitRevisionDurable(
+    entry: HubRevision,
+  ): Promise<{ ok: true } | { ok: false; result: CommandResult }> {
+    const previousRevision = this.state.revision;
+    const previousProps = this.state.props;
+    const previousHistory = this.state.history.slice();
+    this.commitRevision(entry);
+    try {
+      await this.flush();
+    } catch {
+      this.state.revision = previousRevision;
+      this.state.props = previousProps;
+      this.state.history = previousHistory;
+      this.markDirty();
+      return {
+        ok: false,
+        result: {
+          ok: false,
+          error: "The host could not save this revision. Nothing changed; try again.",
+          code: "storage_unavailable",
+        },
+      };
+    }
+    return { ok: true };
+  }
+
+  private async applyEdits(pubkey: string, rawOps: unknown, now: number, prompt?: string): Promise<CommandResult> {
     const reserved = new Set<string>();
     const applied = applyEditOps(this.state.props, rawOps, {
       bounds: this.world.bounds,
@@ -898,18 +931,19 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       stateHash: hubStateHash(revision, applied.props),
       props: cloneProps(applied.props),
     };
-    this.commitRevision(entry);
+    const committed = await this.commitRevisionDurable(entry);
+    if (!committed.ok) return committed.result;
     this.refreshInterest(now);
     this.broadcastRevision(entry);
     return { ok: true, result: { ok: true, revision, ops: applied.ops } };
   }
 
-  private rollbackTo(
+  private async rollbackTo(
     pubkey: string,
     toRevision: number,
     now: number,
     options: { prompt?: string } = {},
-  ): CommandResult {
+  ): Promise<CommandResult> {
     if (!Number.isInteger(toRevision) || toRevision < 0) {
       return { ok: false, error: "rollback needs a non-negative whole revision.", code: "invalid_rollback" };
     }
@@ -936,7 +970,8 @@ export class HubRuntime implements HostedWorldRuntime<ResolvedHubWorldDefinition
       stateHash: hubStateHash(revision, restored),
       props: restored,
     };
-    this.commitRevision(entry);
+    const committed = await this.commitRevisionDurable(entry);
+    if (!committed.ok) return committed.result;
     this.refreshInterest(now);
     this.broadcastRevision(entry);
     return { ok: true, result: { ok: true, revision, rollbackOf: toRevision, ops: [] } };

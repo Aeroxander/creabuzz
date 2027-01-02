@@ -441,12 +441,28 @@ test("a failed flush keeps the world dirty for retry and blocks admitting a join
     assert.deepEqual(joined.result, { ok: true });
 
     // A failed edit flush keeps the state dirty; the next flush persists it.
+    // A failed durable write fails the edit with storage_unavailable and rolls
+    // the in-memory revision back; a retry applies it once.
     await withMutedErrors(async () => {
+      store.failNext = 1;
+      const failed = await runtime.handleCommand(
+        "s-b",
+        commandFor(runtime, PLAYER_B, "submitPrompt", { text: "place bench at 4 -3" }, clock.nowSeconds()),
+      );
+      assert.equal(failed.ok, false);
+      if (!failed.ok) assert.equal(failed.code, "storage_unavailable");
+      assert.equal(runtime.state.revision, 0);
+      assert.deepEqual(runtime.state.props.map((prop) => prop.id), ["seed-bench"]);
+
       const placed = await runtime.handleCommand(
         "s-b",
         commandFor(runtime, PLAYER_B, "submitPrompt", { text: "place bench at 4 -3" }, clock.nowSeconds()),
       );
       assert.equal(placed.ok, true);
+      if (placed.ok) assert.equal((placed as any).revision, 1);
+
+      // A background flush failure keeps the world dirty for retry.
+      runtime.markDirty();
       store.failNext = 1;
       await assert.rejects(runtime.flush(), /disk full/);
       await runtime.flush();
@@ -454,6 +470,63 @@ test("a failed flush keeps the world dirty for retry and blocks admitting a join
     const saved = JSON.parse(await readFile(pathForStore, "utf8")) as HubSave;
     assert.equal(saved.revision, 1);
     assert.deepEqual(saved.props.map((prop) => prop.id), ["seed-bench", "prop-1"]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("an acknowledged edit, prompt and rollback are already on disk when the command resolves", async (t) => {
+  const dir = await tempDir(t);
+  const clock = makeClock();
+  const host = buildHost(dir, { worlds: [WORLD] });
+  const runtime = await openRuntime(host, { clock });
+  const readDisk = async (): Promise<HubSave> =>
+    JSON.parse(await readFile(savePath(dir), "utf8")) as HubSave;
+  try {
+    await joinAs(runtime, new MockTransport(), PLAYER_A_KEYS, "Ada", clock, { sessionId: "s-a" });
+
+    const placed = await edit(runtime, "s-a", clock, "submitPrompt", { text: "place bench at 4 -3" });
+    assert.equal(placed.ok, true);
+    let disk = await readDisk();
+    assert.equal(disk.revision, 1);
+    assert.deepEqual(disk.props.map((prop) => prop.id), ["seed-bench", "prop-1"]);
+    assert.equal(disk.history[disk.history.length - 1]!.prompt, "place bench at 4 -3");
+    assert.equal(disk.history[disk.history.length - 1]!.stateHash, hubStateHash(1, disk.props));
+
+    const edited = await edit(runtime, "s-a", clock, "edit", {
+      ops: [{ op: "setProp", id: "prop-1", x: 6, yaw: 45 }],
+    });
+    assert.equal(edited.ok, true);
+    disk = await readDisk();
+    assert.equal(disk.revision, 2);
+    assert.equal(disk.props[1]!.x, 6);
+    assert.equal(disk.props[1]!.yaw, 45);
+
+    const rolled = await edit(runtime, "s-a", clock, "rollback", { toRevision: 0 });
+    assert.equal(rolled.ok, true);
+    disk = await readDisk();
+    assert.equal(disk.revision, 3);
+    assert.deepEqual(disk.props.map((prop) => prop.id), ["seed-bench"]);
+    assert.equal(disk.history[disk.history.length - 1]!.rollbackOf, 0);
+
+    const undone = await edit(runtime, "s-a", clock, "submitPrompt", { text: "undo" });
+    assert.equal(undone.ok, true);
+    disk = await readDisk();
+    assert.equal(disk.revision, 4);
+    assert.deepEqual(disk.props.map((prop) => prop.id), ["seed-bench", "prop-1"]);
+
+    // Every acked revision in a burst is on disk before its response returns,
+    // with no explicit flush and no tick-driven save in between.
+    for (let index = 0; index < 12; index += 1) {
+      const result = await edit(runtime, "s-a", clock, "edit", {
+        ops: [{ op: "setProp", id: "prop-1", x: index + 1 }],
+      });
+      assert.equal(result.ok, true, `edit ${index}`);
+      disk = await readDisk();
+      assert.equal(disk.revision, 5 + index, `disk revision after edit ${index}`);
+      assert.equal(disk.props[1]!.x, index + 1);
+      assert.equal(disk.history[disk.history.length - 1]!.revision, 5 + index);
+    }
   } finally {
     await runtime.dispose();
   }

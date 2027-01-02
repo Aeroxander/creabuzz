@@ -196,6 +196,14 @@ admitting the session; a storage failure returns `auth_ledger_unavailable` and a
 `tick(dtMs)` advances the clock (bounded to 1 s), refreshes interest for every session, marks
 dirty and schedules a background flush at most once per second of injected time.
 
+**Durable acknowledgements.** `submitPrompt`, `edit` and `rollback` persist the new revision
+through the same atomic `JsonFileStore` write **before** the command resolves, so an
+acknowledged edit survives an abrupt `SIGKILL` (not only a graceful `SIGTERM`). If the write
+fails, the in-memory revision is rolled back to the previous one and the command returns
+`storage_unavailable` (failed commands are not cached, so a retry applies the edit once when
+storage recovers). `move` and `chat` stay non-blocking on disk; the periodic tick flush and
+`dispose()` persist player positions.
+
 ## Commands
 
 All commands go through `handleCommand` / `CommandEnvelope` with a joined session and
@@ -220,7 +228,8 @@ with `reason` mirroring `code`.
 | `enterPortal` | `{ portalId }` | `{ ok: true, portal: { id, label, x, z, yaw, target } }` — no state change | `invalid_payload`, `portal_unknown` |
 
 `placeProp`/`setProp` errors are reported with the codes above; `prompt_empty`,
-`nothing_to_undo` are prompt/undo specific. Edit batches are atomic: if any op fails, none is
+`nothing_to_undo` are prompt/undo specific, and `storage_unavailable` means the durable write
+failed and nothing changed. Edit batches are atomic: if any op fails, none is
 applied and the revision does not move. A muted player may join, read, move and use portals,
 but `chat`, `submitPrompt`, `edit` and `rollback` return `muted`. Banned players are refused
 at join before their proof is consumed. `kick(pubkey, reason)` closes the transport (code
@@ -302,7 +311,7 @@ devDependency and the `dev:hub` script.
 
 ```sh
 pnpm --filter @creaton/game-hub check   # tsc --noEmit
-pnpm --filter @creaton/game-hub test    # 43 tests, tsx --test test/*.test.ts
+pnpm --filter @creaton/game-hub test    # 44 tests, tsx --test test/*.test.ts
 ```
 
 Suites: `config.test.ts` (defaults, shared ruleset hash, `examples/hub.json`, canonicalisation,
@@ -311,8 +320,8 @@ messages), `runtime.test.ts` (join proofs, interest, move clamp/rate-limit/filte
 mute, portals, tick, kick, identity), `revisions.test.ts` (place/undo/move/remove, failure
 codes, atomic batches, rollback, idempotency, history caps, 64-prop ceiling, stateHash),
 `persistence.test.ts` (save shape, restart, lock, tampered snapshots, foreign ruleset/world/
-tick rate, flush retry, auth-ledger-before-admit, trimming, soft exports/imports, portal
-nonces, health).
+tick rate, durable pre-ack writes, failed-write rollback, auth-ledger-before-admit, trimming,
+soft exports/imports, portal nonces, health).
 
 Negative controls run on 2027-01-02 (full log:
 `~/.capy/artifacts/captain-capytain/logs/negative-control-crea-13.txt`):
@@ -322,3 +331,4 @@ Negative controls run on 2027-01-02 (full log:
 | `PROP_BOUNDS_INSET` 1 → 0 in `src/state.ts` | 2 failures (`world validation …` / `prompt and edit failures …`), 41 pass; restored → 43 pass |
 | rollback guard `>=` → `>` in `src/runtime.ts` | 1 failure (`rollback command and prompt …`), 42 pass; restored → 43 pass |
 | prompt number regex accepts `1e3` in `src/prompt.ts` | 1 failure (`unrecognized prompts …`), 42 pass; restored → 43 pass |
+| pre-ack `await this.flush()` removed from `commitRevisionDurable` in `src/runtime.ts` (D3 control) | 2 failures (`an acknowledged edit, prompt and rollback are already on disk …` — disk revision 0 vs expected 1; `a failed flush keeps the world dirty …`), 42 pass; restored → 44 pass |
